@@ -3234,8 +3234,40 @@ describe('updateNodePosition and updateNodePositions', () => {
     expect(api.pinned).toBeUndefined()
   })
 
-  it('updateNodePosition does not push to undo stack', () => {
+  it('a finished move is one undo step, and undo puts it back', () => {
     useWorkspaceStore.getState().updateNodePosition('alice', 42, 99)
+    expect(useWorkspaceStore.getState().undoStack).toHaveLength(1)
+    useWorkspaceStore.getState().undo()
+    const alice = useWorkspaceStore.getState().workspace!.views.systemLandscapeViews[0].elements.find(e => e.id === 'alice')!
+    expect(alice).toMatchObject({ x: 0, y: 0 })
+    expect(alice.pinned).toBeUndefined()
+  })
+
+  it('moving several elements in one call is a single undo step', () => {
+    useWorkspaceStore.getState().updateNodePositions([
+      { id: 'alice', x: 10, y: 20 },
+      { id: 'api', x: 200, y: 300 },
+    ])
+    expect(useWorkspaceStore.getState().undoStack).toHaveLength(1)
+    useWorkspaceStore.getState().undo()
+    const view = useWorkspaceStore.getState().workspace!.views.systemLandscapeViews[0]
+    expect(view.elements.find(e => e.id === 'alice')).toMatchObject({ x: 0, y: 0 })
+    expect(view.elements.find(e => e.id === 'api')).toMatchObject({ x: 100, y: 0 })
+  })
+
+  it('records nothing when nothing moved, or only locked elements would', () => {
+    useWorkspaceStore.getState().updateNodePositions([])
+    useWorkspaceStore.getState().updateNodePosition('alice', 0, 0)
+    useWorkspaceStore.getState().updateNodePosition('nobody', 5, 5)
+    expect(useWorkspaceStore.getState().undoStack).toHaveLength(0)
+
+    useWorkspaceStore.setState((s) => { s.workspace!.views.systemLandscapeViews[0].elements[0].locked = true })
+    useWorkspaceStore.getState().updateNodePosition('alice', 42, 99)
+    expect(useWorkspaceStore.getState().undoStack).toHaveLength(0)
+    expect(useWorkspaceStore.getState().workspace!.views.systemLandscapeViews[0].elements[0]).toMatchObject({ x: 0, y: 0 })
+
+    useWorkspaceStore.setState((s) => { s.workspace!.views.systemLandscapeViews[0].locked = true })
+    useWorkspaceStore.getState().updateNodePosition('api', 1, 1)
     expect(useWorkspaceStore.getState().undoStack).toHaveLength(0)
   })
 

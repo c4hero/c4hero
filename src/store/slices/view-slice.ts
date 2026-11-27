@@ -43,6 +43,34 @@ export function clearUnlockedPositions(view: View): void {
   }
 }
 
+/**
+ * Move elements in the active view: a finished drag (one card, a
+ * multi-selection, a group or the scope boundary), an align, or a Zoom-mode
+ * move. Called once per gesture with every element it moved, so the gesture
+ * is exactly one undo step. Nothing is recorded when nothing actually moved
+ * (a click, a drag back to the start). A locked view freezes every node, and
+ * locked nodes are the backstop for any path that moves them without a drag
+ * handle.
+ */
+function moveInActiveView(s: WorkspaceState, updates: { id: string; x: number; y: number }[]): void {
+  if (!s.workspace || !s.activeViewKey || updates.length === 0) return
+  const view = findViewHelper(s.workspace, s.activeViewKey)
+  if (!view || view.locked) return
+  const byId = new Map(updates.map((u) => [u.id, u]))
+  const moving = view.elements.filter((el) => {
+    const u = byId.get(el.id)
+    return u !== undefined && !el.locked && (el.x !== u.x || el.y !== u.y)
+  })
+  if (moving.length === 0) return
+  pushUndoSnapshot(s)
+  for (const el of moving) {
+    const u = byId.get(el.id)!
+    el.x = u.x
+    el.y = u.y
+    el.pinned = true
+  }
+}
+
 export const createViewSlice: StateCreator<
   WorkspaceState,
   [['zustand/immer', never]],
@@ -162,44 +190,9 @@ export const createViewSlice: StateCreator<
     return newKey
   },
 
-  updateNodePosition: (nodeId, x, y) => set((s) => {
-    if (!s.workspace || !s.activeViewKey) return
-    for (const key of VIEW_ARRAY_KEYS) {
-      const view = (s.workspace.views[key] ?? []).find(v => v.key === s.activeViewKey)
-      if (!view) continue
-      // A locked view freezes every node, locked or not.
-      if (view.locked) return
-      const el = view.elements.find(e => e.id === nodeId)
-      if (!el) return
-      // Locked nodes are marked undraggable in React Flow; this is the backstop
-      // for any path that moves nodes without going through a drag handle.
-      if (el.locked) return
-      el.x = x
-      el.y = y
-      el.pinned = true
-      return
-    }
-    // Don't push undo for every drag position — too noisy
-  }),
+  updateNodePosition: (nodeId, x, y) => set((s) => { moveInActiveView(s, [{ id: nodeId, x, y }]) }),
 
-  updateNodePositions: (updates) => set((s) => {
-    if (!s.workspace || !s.activeViewKey) return
-    const updateMap = new Map(updates.map(u => [u.id, u]))
-    for (const key of VIEW_ARRAY_KEYS) {
-      const view = (s.workspace.views[key] ?? []).find(v => v.key === s.activeViewKey)
-      if (!view) continue
-      if (view.locked) return
-      for (const el of view.elements) {
-        if (el.locked) continue
-        const u = updateMap.get(el.id)
-        if (!u) continue
-        el.x = u.x
-        el.y = u.y
-        el.pinned = true
-      }
-      return
-    }
-  }),
+  updateNodePositions: (updates) => set((s) => { moveInActiveView(s, updates) }),
 
   syncAutoLayoutPositions: (viewKey, updates) => set((s) => {
     if (!s.workspace || updates.size === 0) return
