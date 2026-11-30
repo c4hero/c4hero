@@ -2,7 +2,7 @@ import { beforeEach, describe, expect, it, vi } from 'vitest'
 import { getCommands } from '@/lib/commands'
 import { createBigBankSample } from '@/lib/templates'
 import { getActiveView, useWorkspaceStore } from '@/store/workspace'
-import { canvasMenuSections, menuTargetFor, selectForMenu, type CanvasMenuTarget } from './canvasContextMenu'
+import { canvasMenuSections, menuTargetFor, selectForMenu, type CanvasMenuTarget } from './canvasMenuModel'
 
 const zoomInto = vi.fn()
 const sectionsFor = (target: CanvasMenuTarget, canZoomInto = (id: string) => id === 'internetBanking') => {
