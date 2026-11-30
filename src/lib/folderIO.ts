@@ -4,6 +4,7 @@ import { readTextFileWithLimit, writeFileIfChanged } from '@/lib/fileIO'
 import { isRecord } from '@/lib/guards'
 import { recordSelfDslWrite, recordSelfSidecarWrite } from '@/lib/saveCoordinator'
 import type { WatchedSnapshot } from '@/lib/fileWatch'
+import { getLocalCollection, isLocalFolderHandle, listLocalCollections } from '@/lib/localFolders'
 
 const log = createLogger('folderIO')
 
@@ -370,7 +371,8 @@ export async function writeTextFileAt(relPath: string, content: string): Promise
 
 /** Persist a directory handle to IndexedDB keyed by folder name */
 export async function persistDirHandle(): Promise<void> {
-  if (!currentDirHandle) return
+  // A served folder is found again by name from the server, not from IndexedDB.
+  if (!currentDirHandle || isLocalFolderHandle(currentDirHandle)) return
   try {
     const db = await openDB()
     const tx = db.transaction(STORE_NAME, 'readwrite')
@@ -390,6 +392,12 @@ export async function persistDirHandle(): Promise<void> {
  *  - If folder is gone or permission denied: returns null.
  */
 export async function restoreDirHandleByName(name: string): Promise<FileSystemDirectoryHandle | null> {
+  // A folder the server was started with (C4HERO_FOLDER) needs no permission.
+  const local = await getLocalCollection(name)
+  if (local) {
+    currentDirHandle = local
+    return local
+  }
   try {
     const db = await openDB()
     const tx = db.transaction(STORE_NAME, 'readonly')
@@ -427,6 +435,13 @@ export async function restoreDirHandleByName(name: string): Promise<FileSystemDi
 
 /** Restore directory handle from IndexedDB if permission is still granted */
 export async function restoreDirHandle(): Promise<FileSystemDirectoryHandle | null> {
+  // A server started with C4HERO_FOLDER is about that folder: prefer it.
+  const [first] = await listLocalCollections()
+  const local = first ? await getLocalCollection(first) : null
+  if (local) {
+    currentDirHandle = local
+    return local
+  }
   try {
     const db = await openDB()
     const tx = db.transaction(STORE_NAME, 'readonly')
@@ -545,9 +560,10 @@ export async function handleExistsInIDB(name: string): Promise<boolean> {
 
 /** Filter a list of recent folder names to only those we have a stored handle for */
 export async function filterValidRecentFolders(names: string[]): Promise<string[]> {
+  const served = new Set(await listLocalCollections())
   const results = await Promise.all(names.map(async name => ({
     name,
-    valid: await handleExistsInIDB(name),
+    valid: served.has(name) || await handleExistsInIDB(name),
   })))
   return results.filter(r => r.valid).map(r => r.name)
 }

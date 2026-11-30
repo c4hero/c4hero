@@ -5,14 +5,20 @@ import { VitePWA } from 'vite-plugin-pwa'
 import path from 'path'
 import { execSync } from 'child_process'
 import { readFileSync } from 'fs'
+import { localFoldersPlugin, parseLocalFolders } from './plugins/localFolders.ts'
 
 const commitHash = execSync('git rev-parse --short HEAD').toString().trim()
 const appVersion = JSON.parse(readFileSync(path.resolve(__dirname, 'package.json'), 'utf8')).version
+// Folders of .dsl files the dev and preview servers open as collections
+// without a picker (see plugins/localFolders.ts). Relative paths resolve
+// against C4HERO_FOLDER_BASE when a wrapper script sets it, else the cwd.
+const localFolders = parseLocalFolders(process.env.C4HERO_FOLDER, process.env.C4HERO_FOLDER_BASE ?? process.cwd())
 
 export default defineConfig({
   plugins: [
     react(),
     tailwindcss(),
+    localFoldersPlugin(localFolders),
     // Strip dev-only CSP relaxations from index.html in production builds.
     // Vite's HMR client uses eval() and a websocket connection, so the dev
     // server needs `unsafe-eval` in script-src and `ws:`/`wss:` in connect-src.
@@ -59,6 +65,9 @@ export default defineConfig({
   define: {
     __COMMIT_HASH__: JSON.stringify(commitHash),
     __APP_VERSION__: JSON.stringify(appVersion),
+    // Only a server started with C4HERO_FOLDER has the local folder API, so
+    // other builds (the hosted app) never ask for it.
+    __C4HERO_LOCAL_FOLDERS__: JSON.stringify(localFolders.length > 0),
   },
   resolve: {
     alias: {

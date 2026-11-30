@@ -62,7 +62,7 @@ The full catalogue lives in [`docs/FEATURES.md`](docs/FEATURES.md). How the code
 
 c4hero runs in any modern browser. **Folder collections** rely on the [File System Access API](https://developer.mozilla.org/en-US/docs/Web/API/File_System_Access_API), which is currently only available in Chromium browsers (Chrome, Edge, Brave, Arc, Opera).
 
-In Firefox and Safari you can still open and edit a single `.dsl` file at a time, export PNG / SVG / DSL / interactive HTML, and use every other feature. When folder workflows aren't supported, c4hero automatically falls back to the single-file flow.
+In Firefox and Safari you can still open and edit a single `.dsl` file at a time, export PNG / SVG / DSL / interactive HTML, and use every other feature. When folder workflows aren't supported, c4hero automatically falls back to the single-file flow. A folder served by a local dev server started with `C4HERO_FOLDER` (see [Open your own folder of models](#open-your-own-folder-of-models)) works in every browser.
 
 ## Local development
 
@@ -80,6 +80,41 @@ npm run dev
 ```
 
 The Vite dev server runs on `http://localhost:3004` with `strictPort: true`.
+
+### Open your own folder of models
+
+To keep your C4 models in your own project and edit them in c4hero without
+picking the folder each time, start the server with `C4HERO_FOLDER` set to that
+folder:
+
+```bash
+C4HERO_FOLDER=../my-project/docs/c4 npm run dev
+```
+
+c4hero opens straight into that folder as a collection, and saves go back to
+its files. Deep links (`/collection/<folder name>/<workspace>/<view>`) work
+after a reload and in every browser, Firefox and Safari included, because the
+dev server reads and writes the folder rather than the browser.
+
+- Several folders: separate them with `:` (`;` on Windows). Each is a
+  collection named after its folder, so the names must differ; the first is
+  opened on start.
+- Relative paths resolve against the directory `npm run dev` runs in, or
+  against `C4HERO_FOLDER_BASE` when a wrapper script sets it.
+- `npm run preview` serves the folders too.
+- Only those folders are reachable: paths cannot leave them (no `..`, no
+  symlinks pointing out), and requests from other origins are refused. The
+  server refuses to start with `--host` while a folder is served, so it is
+  never reachable from the network.
+
+From another project, a script can start it for you, for example in that
+project's `package.json`:
+
+```json
+"scripts": {
+  "c4": "C4HERO_FOLDER=$PWD/docs/c4 npm --prefix ../c4hero run dev"
+}
+```
 
 ### Available commands
 

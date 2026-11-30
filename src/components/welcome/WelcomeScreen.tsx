@@ -20,6 +20,7 @@ import {
   folderExists,
 } from '@/lib/folderIO'
 import { getRecentFolders, addRecentFolder, pruneRecentFolders, removeRecentFolder } from '@/lib/fileIO'
+import { isLocalFolderHandle, listLocalCollections, takeAutoOpenCollection } from '@/lib/localFolders'
 import { parseDSL, serializeDSL } from '@/lib/dsl'
 import { sidecarName } from '@/lib/sidecar'
 import { parseWorkspaceDocument, loadWorkspaceDocument } from '@/lib/workspaceDocument'
@@ -62,7 +63,7 @@ export default function WelcomeScreen({ initialView }: { initialView?: 'startup'
 
   // If we have a slug in URL but no dir handle, try to restore
   useEffect(() => {
-    if (urlSlug && !getCurrentDirHandle()) {
+    if (urlSlug && getCurrentDirHandle()?.name !== urlSlug) {
       restoreDirHandleByName(urlSlug).then(async (handle) => {
         if (handle) {
           setFolderWorkspaces(await listCurrentDSLFiles())
@@ -74,7 +75,9 @@ export default function WelcomeScreen({ initialView }: { initialView?: 'startup'
   // eslint-disable-next-line react-hooks/exhaustive-deps
   }, [urlSlug])
 
-  const view = !hasFolderAccess()
+  // A folder served by the dev server (C4HERO_FOLDER) works without the
+  // File System Access API, so it gets the collection view in every browser.
+  const view = !hasFolderAccess() && !isLocalFolderHandle(getCurrentDirHandle())
     ? 'startup'
     : initialView ?? (getCurrentDirHandle() !== null ? 'collection' : 'startup')
 
@@ -479,6 +482,27 @@ export default function WelcomeScreen({ initialView }: { initialView?: 'startup'
 
   const dirHandle = getCurrentDirHandle()
   const [recentFolders, setRecentFolders] = useState(getRecentFolders)
+
+  // On mount: list the folders the server was started with (C4HERO_FOLDER)
+  // among the recents, and open the first one on the page's first visit to
+  // the start screen, so `C4HERO_FOLDER=./c4 npm run dev` lands in it.
+  useEffect(() => {
+    let cancelled = false
+    ;(async () => {
+      const served = await listLocalCollections()
+      if (cancelled || served.length === 0) return
+      const known = new Set(getRecentFolders().map((f) => f.name))
+      for (const name of [...served].reverse()) {
+        if (!known.has(name)) addRecentFolder({ name, path: name })
+      }
+      setRecentFolders(getRecentFolders())
+      if (initialView !== 'startup') return
+      const first = await takeAutoOpenCollection()
+      if (first && !cancelled) await handleOpenRecent(first)
+    })()
+    return () => { cancelled = true }
+  // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, [])
 
   // On mount: filter out recents whose IDB handle no longer exists
   useEffect(() => {

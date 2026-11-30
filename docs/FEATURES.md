@@ -26,6 +26,7 @@ A more detailed reference for what c4hero ships. The README is the elevator pitc
 
 - **Import C4-PlantUML and Mermaid C4.** Paste or drop a `.puml` file or a Mermaid `C4Context` / `C4Container` / `C4Component` block; the dialog auto-detects the format, previews the counts, lists every skipped line with its number, and loads an editable canvas that saves as Structurizr DSL. Boundaries become nesting or groups; `_Ext` / `Db` / `Queue` variants map to location, tags and shapes. Styling macros, sprites, deployment nodes and dynamic steps are reported and skipped.
 - **Folder collections** (Chromium browsers): open a folder of `.dsl` files, pick a workspace, and edit. Saves write back to disk via the File System Access API.
+- **Served folders** (all browsers): start the dev server with `C4HERO_FOLDER=path/to/models npm run dev` and c4hero opens that folder as a collection with no picker; reads and saves go through the dev server, so it also works in Firefox and Safari, and deep links survive a reload. Paths are confined to the folder and other origins are refused.
 - **Single-file mode** (all browsers): open a `.dsl` file directly. Saves either go back to the source handle (where supported) or trigger a download.
 - **Recent collections / files** are remembered in `localStorage` and re-openable from the welcome screen.
 - **Crash recovery**: the active workspace is mirrored to `localStorage`. If the tab crashes or you close it mid-edit, the next launch offers to restore.

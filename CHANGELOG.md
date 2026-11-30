@@ -9,6 +9,14 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ### Added
 
+- **Open a folder of models from the command line.** Start the dev server
+  with `C4HERO_FOLDER=path/to/models npm run dev` and c4hero opens that folder
+  as a collection, with no folder picker. The dev (and preview) server reads
+  and writes the folder for the app, so saves land on disk, deep links work
+  after a reload, and it works in Firefox and Safari too. Several folders can
+  be served at once. Only those folders are reachable, and requests from
+  other origins are refused. A project that keeps its C4 models in its own
+  repository can start c4hero on them with one npm script.
 - **Nodes show the logo of their technology.** A container or component whose
   technology names a well-known tool (Kotlin, React, .NET, PostgreSQL, Kafka,
   Redis and about 150 others) shows that tool's logo beside its name, so the

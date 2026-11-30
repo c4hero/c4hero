@@ -1,5 +1,7 @@
 declare const __COMMIT_HASH__: string
 declare const __APP_VERSION__: string
+/** True when the server was started with C4HERO_FOLDER (see plugins/localFolders.ts). */
+declare const __C4HERO_LOCAL_FOLDERS__: boolean
 
 // File System Access API extensions not yet in TypeScript lib
 interface FileSystemHandle {
