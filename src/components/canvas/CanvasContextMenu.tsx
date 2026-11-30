@@ -1,7 +1,7 @@
 import { Fragment, useEffect, useLayoutEffect, useRef } from 'react'
 import { createPortal } from 'react-dom'
 import { useArrowNav } from '@/hooks/useArrowNav'
-import type { CanvasMenuItem } from './canvasContextMenu'
+import type { CanvasMenuItem } from './canvasMenuModel'
 
 const MARGIN = 8
 
