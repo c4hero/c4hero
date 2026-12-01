@@ -217,7 +217,7 @@ export function readPerspectivesBlock(
         const name = nameWord.value.trim()
         const description = descWord.value
         const value = valueWord?.value ? valueWord.value : undefined
-        if (!name) continue
+        if (!name || !description.trim()) continue
 
         const entry: Perspective = value !== undefined
             ? { name, description, value }

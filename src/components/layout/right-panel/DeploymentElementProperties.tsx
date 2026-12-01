@@ -73,6 +73,8 @@ export default function DeploymentElementProperties({ sel, onClose }: {
             <div className="pt-1">
               <FieldLabel>Perspectives</FieldLabel>
               <PerspectivesEditor
+                key={id}
+                targetKey={id}
                 perspectives={sel.instance.perspectives}
                 onUpdate={(perspectives) => updateDeploymentElement(sel.environment, id, { perspectives })}
               />
@@ -119,6 +121,8 @@ export default function DeploymentElementProperties({ sel, onClose }: {
             <div>
               <FieldLabel>Perspectives</FieldLabel>
               <PerspectivesEditor
+                key={id}
+                targetKey={id}
                 perspectives={sel.element.perspectives}
                 onUpdate={(perspectives) => updateDeploymentElement(sel.environment, id, { perspectives })}
               />

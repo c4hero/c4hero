@@ -68,8 +68,8 @@ export function normalizePerspectives(
     const name = raw.name.trim()
     if (!name) continue
     const description = raw.description.trim()
+    if (!description) continue
     const value = raw.value?.trim() || undefined
-    if (!description && !value) continue
     const key = name.toLowerCase()
     if (!byKey.has(key)) order.push(key)
     byKey.set(key, value !== undefined ? { name, description, value } : { name, description })

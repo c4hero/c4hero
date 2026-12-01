@@ -1703,4 +1703,27 @@ describe.skipIf(!CLI_AVAILABLE)('Structurizr CLI perspectives conformance', () =
             { name: 'Tier', description: 'Critical', value: 'T0' },
         ])
     })
+
+    it('omits perspectives with an empty description even when a value is set so Structurizr accepts the DSL', () => {
+        const { workspace } = parseDSL(`
+            workspace "No Empty Desc" {
+                model {
+                    sys = softwareSystem "API"
+                }
+                views {
+                    systemLandscape "Landscape" {
+                        include *
+                    }
+                }
+            }
+        `)
+        workspace.model.softwareSystems[0].perspectives = [
+            { name: 'Latency', description: '', value: '80ms' },
+            { name: 'Security', description: 'mTLS enforced', value: 'High' },
+        ]
+        const dsl = serializeDSL(workspace)
+        expect(dsl).not.toContain('"Latency"')
+        expect(dsl).toContain('"Security" "mTLS enforced" "High"')
+        expect(validate(dsl)).toBeNull()
+    })
 })

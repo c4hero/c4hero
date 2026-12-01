@@ -26,7 +26,7 @@ describe('perspectives helpers', () => {
     expect(findPerspective(list, null)).toBeUndefined()
   })
 
-  it('normalizes whitespace, drops blank entries, and deduplicates case-insensitively (last wins)', () => {
+  it('normalizes whitespace, drops blank names/descriptions, and deduplicates case-insensitively (last wins)', () => {
     const normalized = normalizePerspectives([
       { name: ' Security ', description: 'Old desc' },
       { name: '   ', description: 'Ignored' },
@@ -36,7 +36,6 @@ describe('perspectives helpers', () => {
     ])
     expect(normalized).toEqual([
       { name: 'security', description: 'OAuth2 + mTLS', value: 'High' },
-      { name: 'Cost', description: '', value: '$500/mo' },
     ])
     expect(normalizePerspectives([])).toBeUndefined()
   })

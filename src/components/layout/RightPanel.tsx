@@ -496,6 +496,8 @@ function ElementProperties({ element, onClose }: { element: ModelElement; onClos
             <div>
               <FieldLabel>Perspectives</FieldLabel>
               <PerspectivesEditor
+                key={element.id}
+                targetKey={element.id}
                 perspectives={element.perspectives}
                 disabled={sourceReadOnly}
                 onUpdate={(perspectives) => updateElement(element.id, { perspectives })}
@@ -839,6 +841,8 @@ function RelationshipProperties({ relationship, onClose }: { relationship: Relat
         <div>
           <FieldLabel>Perspectives</FieldLabel>
           <PerspectivesEditor
+            key={relationship.id}
+            targetKey={relationship.id}
             perspectives={relationship.perspectives}
             onUpdate={(perspectives) => updateRelationship(relationship.id, { perspectives })}
           />

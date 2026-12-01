@@ -58,10 +58,71 @@ describe('PerspectivesEditor', () => {
 
   it('hides edit and add controls when disabled but still allows toggling lens', () => {
     const items = [{ name: 'Security', description: 'mTLS' }]
-    render(<PerspectivesEditor perspectives={items} onUpdate={() => {}} disabled />)
+    render(<PerspectivesEditor targetKey="el-1" perspectives={items} onUpdate={() => {}} disabled />)
     expect(screen.queryByRole('button', { name: /add perspective/i })).toBeNull()
     expect(screen.queryByLabelText('Edit Security perspective')).toBeNull()
     fireEvent.click(screen.getByLabelText('View Security lens on canvas'))
     expect(useWorkspaceStore.getState().activePerspective).toBe('Security')
+  })
+
+  it('discards an open edit draft when the selected target changes', () => {
+    const trackingPerspectives = [{ name: 'Reliability', description: '99.95% SLA', value: 'High' }]
+    let webAppPerspectives = [{ name: 'Performance', description: 'TTFB < 100ms', value: '100ms' }]
+
+    const { rerender } = render(
+      <PerspectivesEditor
+        targetKey="tracking-api"
+        perspectives={trackingPerspectives}
+        onUpdate={() => {}}
+      />,
+    )
+
+    // Begin editing Tracking API's perspective
+    fireEvent.click(screen.getByLabelText('Edit Reliability perspective'))
+    expect(screen.getByLabelText('Edit perspective name')).toBeTruthy()
+    fireEvent.change(screen.getByLabelText('Edit perspective description'), { target: { value: 'Unsaved draft' } })
+
+    // Switch selection to Web App while edit is still open
+    rerender(
+      <PerspectivesEditor
+        targetKey="web-app"
+        perspectives={webAppPerspectives}
+        onUpdate={(next) => { webAppPerspectives = next ?? [] }}
+      />,
+    )
+
+    // Edit form must be closed and Web App's perspective intact
+    expect(screen.queryByLabelText('Save perspective')).toBeNull()
+    expect(screen.getByText('Performance')).toBeTruthy()
+    expect(screen.queryByText('Reliability')).toBeNull()
+    expect(webAppPerspectives).toEqual([{ name: 'Performance', description: 'TTFB < 100ms', value: '100ms' }])
+  })
+
+  it('requires a non-empty description even when value is provided', () => {
+    let saved = false
+    render(
+      <PerspectivesEditor
+        targetKey="el-1"
+        perspectives={[{ name: 'Latency', description: 'p99 under 80ms', value: '80ms' }]}
+        onUpdate={() => { saved = true }}
+      />,
+    )
+
+    // Add form: value alone cannot save
+    fireEvent.click(screen.getByRole('button', { name: /add perspective/i }))
+    fireEvent.change(screen.getByLabelText('Perspective name'), { target: { value: 'Cost' } })
+    fireEvent.change(screen.getByLabelText('Perspective value'), { target: { value: '$500/mo' } })
+    const addBtn = screen.getByLabelText('Add perspective') as HTMLButtonElement
+    expect(addBtn.disabled).toBe(true)
+    fireEvent.click(addBtn)
+    expect(saved).toBe(false)
+
+    // Edit form: clearing description disables Save even when value remains
+    fireEvent.click(screen.getByLabelText('Edit Latency perspective'))
+    fireEvent.change(screen.getByLabelText('Edit perspective description'), { target: { value: '   ' } })
+    const saveBtn = screen.getByLabelText('Save perspective') as HTMLButtonElement
+    expect(saveBtn.disabled).toBe(true)
+    fireEvent.click(saveBtn)
+    expect(saved).toBe(false)
   })
 })

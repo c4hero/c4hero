@@ -1438,7 +1438,8 @@ class SerializerContext {
     }
 
     /** Perspectives that survive DSL string encoding without becoming blank.
-     *  Structurizr requires a non-blank name and either a description or value. */
+     *  Structurizr requires both a non-blank name and a non-blank description
+     *  ("A description must be specified"); value is optional. */
     private emittablePerspectives(perspectives?: readonly Perspective[]): Perspective[] {
         if (!perspectives || perspectives.length === 0) return []
         const result: Perspective[] = []
@@ -1446,7 +1447,7 @@ class SerializerContext {
             const name = this.escapeString(p.name.trim())
             const description = this.escapeString(p.description.trim())
             const value = p.value !== undefined ? this.escapeString(p.value.trim()) : ''
-            if (!name || (!description && !value)) continue
+            if (!name || !description) continue
             result.push(value ? { name, description, value } : { name, description })
         }
         return result

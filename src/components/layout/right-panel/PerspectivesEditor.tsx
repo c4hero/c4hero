@@ -10,6 +10,9 @@ import {
 } from '@/lib/perspectives'
 
 interface PerspectivesEditorProps {
+  /** Stable identifier of the element/relationship being edited. Changing it
+   *  discards any open add/edit draft so edits never leak onto the next selection. */
+  targetKey?: string
   perspectives?: Perspective[]
   onUpdate: (perspectives: Perspective[] | undefined) => void
   disabled?: boolean
@@ -29,13 +32,14 @@ const inputStyle: React.CSSProperties = {
 /** Editor for Structurizr `perspectives { <name> <description> [value] }`
  *  attached to an element, deployment element, or relationship. Clicking a
  *  perspective's eye icon toggles that Perspective Lens across the canvas. */
-export default function PerspectivesEditor({ perspectives, onUpdate, disabled }: PerspectivesEditorProps) {
+export default function PerspectivesEditor({ targetKey, perspectives, onUpdate, disabled }: PerspectivesEditorProps) {
   const workspace = useWorkspaceStore((s) => s.workspace)
   const activePerspective = useWorkspaceStore((s) => s.activePerspective)
   const toggleActivePerspective = useWorkspaceStore((s) => s.toggleActivePerspective)
   const listId = useId()
 
   const items = useMemo(() => perspectives ?? [], [perspectives])
+  const [prevTargetKey, setPrevTargetKey] = useState(targetKey)
   const [adding, setAdding] = useState(false)
   const [name, setName] = useState('')
   const [description, setDescription] = useState('')
@@ -45,6 +49,18 @@ export default function PerspectivesEditor({ perspectives, onUpdate, disabled }:
   const [editName, setEditName] = useState('')
   const [editDescription, setEditDescription] = useState('')
   const [editValue, setEditValue] = useState('')
+
+  if (prevTargetKey !== targetKey) {
+    setPrevTargetKey(targetKey)
+    setAdding(false)
+    setName('')
+    setDescription('')
+    setValue('')
+    setEditingIndex(null)
+    setEditName('')
+    setEditDescription('')
+    setEditValue('')
+  }
 
   const existingLower = useMemo(
     () => new Set(items.map((p) => p.name.trim().toLowerCase())),
@@ -64,7 +80,7 @@ export default function PerspectivesEditor({ perspectives, onUpdate, disabled }:
     return out
   }, [workspace, existingLower])
 
-  const canSaveNew = name.trim().length > 0 && (description.trim().length > 0 || value.trim().length > 0)
+  const canSaveNew = name.trim().length > 0 && description.trim().length > 0
 
   const handleAdd = () => {
     if (!canSaveNew || disabled) return
@@ -95,7 +111,7 @@ export default function PerspectivesEditor({ perspectives, onUpdate, disabled }:
     const trimmedName = editName.trim()
     const trimmedDesc = editDescription.trim()
     const trimmedVal = editValue.trim() || undefined
-    if (!trimmedName || (!trimmedDesc && !trimmedVal)) return
+    if (!trimmedName || !trimmedDesc) return
     const withoutOld = items.filter((_, i) => i !== editingIndex)
     const next = upsertPerspective(withoutOld, {
       name: trimmedName,
@@ -122,7 +138,7 @@ export default function PerspectivesEditor({ perspectives, onUpdate, disabled }:
             const isLensActive = activePerspective?.toLowerCase() === p.name.toLowerCase()
 
             if (editingIndex === idx) {
-              const canCommit = editName.trim().length > 0 && (editDescription.trim().length > 0 || editValue.trim().length > 0)
+              const canCommit = editName.trim().length > 0 && editDescription.trim().length > 0
               return (
                 <div
                   key={`${p.name}-${idx}`}
