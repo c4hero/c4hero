@@ -1,11 +1,12 @@
 import type { StateCreator } from 'zustand'
 import type { WorkspaceState } from '../workspace-types'
-import type { DeploymentEnvironment, DeploymentNode, InfrastructureNode, Workspace } from '@/types/model'
+import type { ContainerInstance, DeploymentEnvironment, DeploymentNode, InfrastructureNode, SoftwareSystemInstance, Workspace } from '@/types/model'
 import { nanoid, pushUndoSnapshot } from '../internals'
 import { expandDeploymentElements, walkDeploymentNodes } from '@/lib/deployment'
 import { restoreViewElement } from '../workspace-helpers'
 import { withDeploymentDescendants } from '@/lib/dsl/wildcard'
 import { TECH_ICON_PROPERTY } from '@/lib/techIcons/registry'
+import { normalizePerspectives, perspectivesEqual } from '@/lib/perspectives'
 
 function envByName(ws: Workspace, environment: string): DeploymentEnvironment | undefined {
   return (ws.model.deploymentEnvironments ?? []).find(e => e.name === environment)
@@ -179,12 +180,27 @@ export const createDeploymentSlice: StateCreator<
     const env = envByName(s.workspace, environment)
     if (!env) return
     let target: DeploymentNode | InfrastructureNode | undefined
+    let instanceTarget: ContainerInstance | SoftwareSystemInstance | undefined
     walkDeploymentNodes(env, (node) => {
       if (node.id === id) target = node
       for (const infra of node.infrastructureNodes) {
         if (infra.id === id) target = infra
       }
+      for (const ci of node.containerInstances) {
+        if (ci.id === id) instanceTarget = ci
+      }
+      for (const si of node.softwareSystemInstances) {
+        if (si.id === id) instanceTarget = si
+      }
     })
+    if (instanceTarget) {
+      if (!('perspectives' in patch)) return
+      const normalized = normalizePerspectives(patch.perspectives)
+      if (perspectivesEqual(instanceTarget.perspectives, normalized)) return
+      pushUndoSnapshot(s)
+      instanceTarget.perspectives = normalized
+      return
+    }
     if (!target) return
     let changed = false
     const name = patch.name?.trim()
@@ -192,6 +208,8 @@ export const createDeploymentSlice: StateCreator<
     if ('technology' in patch && patch.technology !== target.technology) { changed = true }
     if ('description' in patch && patch.description !== target.description) { changed = true }
     if ('icon' in patch && (patch.icon || undefined) !== target.properties[TECH_ICON_PROPERTY]) { changed = true }
+    const nextPerspectives = 'perspectives' in patch ? normalizePerspectives(patch.perspectives) : undefined
+    if ('perspectives' in patch && !perspectivesEqual(target.perspectives, nextPerspectives)) { changed = true }
     if (!changed) return
     pushUndoSnapshot(s)
     if (name) target.name = name
@@ -201,6 +219,7 @@ export const createDeploymentSlice: StateCreator<
       if (patch.icon) target.properties[TECH_ICON_PROPERTY] = patch.icon
       else delete target.properties[TECH_ICON_PROPERTY]
     }
+    if ('perspectives' in patch) target.perspectives = nextPerspectives
   }),
 
   renameDeploymentElement: (environment, id, name) => set((s) => {

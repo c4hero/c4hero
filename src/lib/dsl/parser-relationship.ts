@@ -3,7 +3,7 @@
 import type { Relationship } from '@/types/model'
 import { isInteractionStyle, isLineStyle } from '@/types/model'
 import type { ContextAwareParser } from './parser'
-import { readPropertyBlock, setUserProperty } from './parser'
+import { readPropertyBlock, readPerspectivesBlock, setUserProperty } from './parser'
 
 export function parseRelationship(p: ContextAwareParser): Relationship | null {
     // Both endpoints may be qualified paths (`mpng.gatewayApi`,
@@ -93,6 +93,16 @@ export function parseRelationship(p: ContextAwareParser): Relationship | null {
                     p.advance()
                     readPropertyBlock(p, rel, (key, value) => setUserProperty(rel.properties, key, value))
                     if (p.check('RBRACE')) p.advance()
+                }
+                continue
+            }
+            if (p.peekType() === 'KEYWORD' && p.peekValue().toLowerCase() === 'perspectives') {
+                p.advance()
+                p.skipNewlines()
+                if (p.match('LBRACE')) {
+                    readPerspectivesBlock(p, rel)
+                    p.skipNewlines()
+                    p.expect('RBRACE')
                 }
                 continue
             }

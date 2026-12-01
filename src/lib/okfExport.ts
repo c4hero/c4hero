@@ -5,6 +5,7 @@ import type {
   DeploymentNode,
   InfrastructureNode,
   ModelElement,
+  Perspective,
   Relationship,
   SoftwareSystem,
   View,
@@ -449,6 +450,7 @@ function elementConcept(
   ]
   const body = [
     el.description ? blockText(el.description) : '',
+    perspectivesSection(el.perspectives),
     relationshipTable(ctx, el.id),
     ...sections,
     viewList(ctx, el.id),
@@ -459,6 +461,18 @@ function elementConcept(
     description: el.description,
     content: document(fields, `# ${el.name}`, body),
   }
+}
+
+function perspectivesSection(perspectives?: readonly Perspective[]): BodySection {
+  if (!perspectives || perspectives.length === 0) return ''
+  const lines = perspectives
+    .filter((p) => p.name.trim())
+    .map((p) => {
+      const val = p.value?.trim() ? ` (${escapeInline(p.value.trim())})` : ''
+      const desc = p.description.trim() ? `: ${escapeInline(p.description.trim())}` : ''
+      return `- **${escapeInline(p.name.trim())}**${val}${desc}`
+    })
+  return lines.length > 0 ? section('Perspectives', lines.join('\n')) : ''
 }
 
 function environmentConcept(ctx: Ctx, env: DeploymentEnvironment): Concept {

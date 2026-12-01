@@ -6,6 +6,8 @@ import NodeHandles from './NodeHandles'
 import TechIconTile from './TechIconTile'
 import { useNodeTechIcon } from './useNodeTechIcon'
 import { resolveTechIcon } from '@/lib/techIcons/registry'
+import { useWorkspaceStore } from '@/store/workspace'
+import { findPerspective, perspectiveColor } from '@/lib/perspectives'
 
 const INFRA_COLOR = 'var(--color-type-infra, var(--color-text-muted))'
 const INFRA_BORDER = 'var(--color-border-infra, var(--color-border))'
@@ -19,6 +21,8 @@ export interface InfrastructureNodeData {
  *  through BaseC4Node / the selection + inspector paths. */
 function InfrastructureNode({ data }: NodeProps & { data: InfrastructureNodeData }) {
   const { infra } = data
+  const activePerspective = useWorkspaceStore((s) => s.activePerspective)
+  const matchedPerspective = findPerspective(infra.perspectives, activePerspective)
   const technology = infra.technology
   // Technology logo in place of the server glyph (TEA-383), as on C4 nodes.
   const iconSlug = resolveTechIcon(infra.properties, technology)
@@ -78,6 +82,46 @@ function InfrastructureNode({ data }: NodeProps & { data: InfrastructureNodeData
           </span>
         ))}
       </div>
+
+      {matchedPerspective && (
+        <div
+          className="c4-perspective-callout"
+          data-perspective-badge={matchedPerspective.name}
+          title={`${matchedPerspective.name}${matchedPerspective.value ? ` (${matchedPerspective.value})` : ''}${matchedPerspective.description ? `: ${matchedPerspective.description}` : ''}`}
+          style={{
+            marginTop: 8,
+            padding: '5px 7px',
+            borderRadius: 6,
+            borderLeft: `2.5px solid ${perspectiveColor(matchedPerspective.name)}`,
+            background: `color-mix(in srgb, ${perspectiveColor(matchedPerspective.name)} 14%, transparent)`,
+            display: 'flex',
+            flexDirection: 'column',
+            gap: 2,
+          }}
+        >
+          <div style={{ display: 'flex', alignItems: 'center', gap: 5, fontSize: 10, fontWeight: 700, color: perspectiveColor(matchedPerspective.name) }}>
+            <span style={{ textTransform: 'uppercase', letterSpacing: '0.05em' }}>{matchedPerspective.name}</span>
+            {matchedPerspective.value && (
+              <span
+                style={{
+                  marginLeft: 'auto',
+                  padding: '1px 5px',
+                  borderRadius: 4,
+                  background: `color-mix(in srgb, ${perspectiveColor(matchedPerspective.name)} 22%, transparent)`,
+                  fontWeight: 700,
+                }}
+              >
+                {matchedPerspective.value}
+              </span>
+            )}
+          </div>
+          {matchedPerspective.description && (
+            <span className="line-clamp-2" style={{ fontSize: 11, lineHeight: 1.35, color: 'var(--color-text-primary)' }}>
+              {matchedPerspective.description}
+            </span>
+          )}
+        </div>
+      )}
 
       <NodeHandles />
     </div>

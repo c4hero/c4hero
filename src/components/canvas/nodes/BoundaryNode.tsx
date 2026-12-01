@@ -3,6 +3,8 @@ import type { NodeProps } from '@xyflow/react'
 import { useWorkspaceStore } from '@/store/workspace'
 import TechIcon from '@/components/shared/TechIcon'
 import type { TechIconSlug } from '@/lib/techIcons/registry'
+import type { Perspective } from '@/types/model'
+import { findPerspective, perspectiveBadgeText, perspectiveColor } from '@/lib/perspectives'
 import { useNodeTechIcon } from './useNodeTechIcon'
 
 interface BoundaryNodeData {
@@ -14,11 +16,15 @@ interface BoundaryNodeData {
   deploymentNodeId?: string
   /** Deployment nodes only: the technology logo beside the title (TEA-383). */
   iconSlug?: TechIconSlug
+  /** Deployment nodes only: perspectives declared on this node. */
+  perspectives?: Perspective[]
 }
 
 const BOUNDARY_TITLE_COLOR = 'var(--canvas-boundary-title, var(--color-text-dim))'
 
 function BoundaryNode({ data, selected }: NodeProps & { data: BoundaryNodeData }) {
+  const activePerspective = useWorkspaceStore((s) => s.activePerspective)
+  const matchedPerspective = findPerspective(data.perspectives, activePerspective)
   const emptyTitle = data.deploymentNodeId
     ? 'Add instances to this node'
     : data.typeLabel === 'Software System'
@@ -66,6 +72,29 @@ function BoundaryNode({ data, selected }: NodeProps & { data: BoundaryNodeData }
             </span>
           )}
           {data.name}
+          {matchedPerspective && (
+            <span
+              data-perspective-badge={matchedPerspective.name}
+              title={`${matchedPerspective.name}${matchedPerspective.value ? ` (${matchedPerspective.value})` : ''}${matchedPerspective.description ? `: ${matchedPerspective.description}` : ''}`}
+              style={{
+                display: 'inline-flex',
+                alignItems: 'center',
+                gap: 4,
+                padding: '1px 6px',
+                borderRadius: 999,
+                fontSize: 10,
+                fontWeight: 600,
+                background: `color-mix(in srgb, ${perspectiveColor(matchedPerspective.name)} 18%, transparent)`,
+                border: `1px solid color-mix(in srgb, ${perspectiveColor(matchedPerspective.name)} 45%, transparent)`,
+                color: perspectiveColor(matchedPerspective.name),
+                maxWidth: 220,
+                overflow: 'hidden',
+                textOverflow: 'ellipsis',
+              }}
+            >
+              {perspectiveBadgeText(matchedPerspective, 36)}
+            </span>
+          )}
         </span>
         <span style={{
           fontSize: 'var(--text-xxs)',

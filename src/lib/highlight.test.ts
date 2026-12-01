@@ -155,3 +155,34 @@ describe('pickHighlightReason', () => {
     expect(pickHighlightReason(baseContainer, { ...emptyFilters, techs: ['go'] })).toBe('go')
   })
 })
+
+describe('perspective lens filtering', () => {
+  const withSecurity: Container = {
+    ...baseContainer,
+    perspectives: [{ name: 'Security', description: 'mTLS enforced', value: 'High' }],
+  }
+  const relWithSecurity: Relationship = {
+    id: 'r-sec',
+    sourceId: 'a',
+    destinationId: 'b',
+    tags: [],
+    properties: {},
+    perspectives: [{ name: 'Security', description: 'TLS 1.3' }],
+  }
+
+  it('activates highlight when perspective is set', () => {
+    expect(highlightActive({ ...emptyFilters, perspective: 'Security' })).toBe(true)
+    expect(highlightActive({ ...emptyFilters, perspective: null })).toBe(false)
+  })
+
+  it('matches elements by perspective name (case-insensitive)', () => {
+    expect(isHighlighted(withSecurity, { ...emptyFilters, perspective: 'security' })).toBe(true)
+    expect(isHighlighted(withSecurity, { ...emptyFilters, perspective: 'Cost' })).toBe(false)
+    expect(isHighlighted(baseContainer, { ...emptyFilters, perspective: 'Security' })).toBe(false)
+  })
+
+  it('matches relationships by perspective name', () => {
+    expect(isHighlightedRel(relWithSecurity, { ...emptyFilters, perspective: 'Security' })).toBe(true)
+    expect(isHighlightedRel(relWithSecurity, { ...emptyFilters, perspective: 'Cost' })).toBe(false)
+  })
+})

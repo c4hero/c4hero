@@ -307,6 +307,32 @@ describe('the exported viewer, running', () => {
     expect(stage.querySelector('.node[data-id="web"]')!.classList.contains('dim')).toBe(true)
   })
 
+  it('renders a perspective lens picker, filters nodes, and shows perspectives in details', () => {
+    const ws = shop()
+    ws.model.softwareSystems[0].containers[0].perspectives = [
+      { name: 'Security', description: 'CSP + OAuth2', value: 'High' },
+    ]
+    const html = exportWorkspaceAsHtml(ws)
+    expect(html).toContain('id="lens"')
+    const { window, document } = dom(html)
+    click(document, document.querySelector('.tab[data-view="Containers"]')!)
+
+    const lens = document.getElementById('lens') as HTMLSelectElement
+    lens.value = 'Security'
+    lens.dispatchEvent(new window.Event('change', { bubbles: true }))
+
+    const stage = document.querySelector('.stage:not([hidden])')!
+    expect(stage.querySelector('.node[data-id="web"]')!.classList.contains('hit')).toBe(true)
+    expect(stage.querySelector('.node[data-id="db"]')!.classList.contains('dim')).toBe(true)
+
+    click(document, stage.querySelector('.node[data-id="web"]')!)
+    const details = document.getElementById('details') as HTMLElement
+    expect(details.textContent).toContain('Perspectives')
+    expect(details.textContent).toContain('Security')
+    expect(details.textContent).toContain('CSP + OAuth2')
+    expect(details.textContent).toContain('High')
+  })
+
   it('clears the search, then the selection, on Escape', () => {
     const { window, document } = dom(exportWorkspaceAsHtml(shop()))
     const search = document.getElementById('q') as HTMLInputElement

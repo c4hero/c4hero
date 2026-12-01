@@ -23,6 +23,7 @@ import type {
     SoftwareSystemInstance,
     PropertyDeclaration,
     PropertyLayout,
+    Perspective,
     WorkspaceDirective,
 } from '@/types/model'
 import { IDENTIFIER_PATTERN, dslIdentifierForm } from '@/lib/identifier'
@@ -1157,6 +1158,7 @@ class SerializerContext {
         if (node.instances !== undefined) this.emit(`instances ${/^\d+$/.test(node.instances) ? node.instances : `"${this.escapeString(node.instances)}"`}`)
         if (node.url) this.emit(`url "${this.escapeString(node.url)}"`)
         if (propertyBlock) this.serializePropertyBlock(propertyBlock)
+        this.emitPerspectives(this.emittablePerspectives(node.perspectives))
 
         for (const infra of node.infrastructureNodes) {
             this.serializeInfrastructureNode(infra, owner)
@@ -1185,7 +1187,8 @@ class SerializerContext {
         const varName = this.idToVar.get(infra.id)
         const extraTags = this.getExtraTags(infra.tags, ['Element', 'Infrastructure Node'])
         const propertyBlock = this.deploymentPropertyBlock(infra, owner)
-        const hasBlock = !!infra.url || propertyBlock !== null
+        const perspectives = this.emittablePerspectives(infra.perspectives)
+        const hasBlock = !!infra.url || propertyBlock !== null || perspectives.length > 0
 
         const parts: string[] = []
         parts.push('infrastructureNode')
@@ -1204,6 +1207,7 @@ class SerializerContext {
             this.depth++
             if (infra.url) this.emit(`url "${this.escapeString(infra.url)}"`)
             if (propertyBlock) this.serializePropertyBlock(propertyBlock)
+            this.emitPerspectives(perspectives)
             this.depth--
             this.emit('}')
         } else {
@@ -1223,7 +1227,8 @@ class SerializerContext {
         const extraTags = this.getExtraTags(inst.tags, defaultTags)
         const url = inst.url
         const propertyBlock = this.deploymentPropertyBlock(inst, owner)
-        const hasBlock = !!url || propertyBlock !== null
+        const perspectives = this.emittablePerspectives(inst.perspectives)
+        const hasBlock = !!url || propertyBlock !== null || perspectives.length > 0
 
         const parts: string[] = [keyword, ref]
         if (extraTags) parts.push(`"${extraTags}"`)
@@ -1234,6 +1239,7 @@ class SerializerContext {
             this.depth++
             if (url) this.emit(`url "${this.escapeString(url)}"`)
             if (propertyBlock) this.serializePropertyBlock(propertyBlock)
+            this.emitPerspectives(perspectives)
             this.depth--
             this.emit('}')
         } else {
@@ -1247,7 +1253,8 @@ class SerializerContext {
         const props = this.elementProperties(person)
         const propertyBlock = this.propertyBlock(props, person.propertyLayout, person.sourcePath ?? null, true, person.location)
         const hasProperties = propertyBlock !== null
-        const hasBlock = !!person.url || hasProperties || this.elementDirectives(person).length > 0
+        const perspectives = this.emittablePerspectives(person.perspectives)
+        const hasBlock = !!person.url || hasProperties || perspectives.length > 0 || this.elementDirectives(person).length > 0
 
         const parts: string[] = []
         parts.push('person')
@@ -1265,6 +1272,7 @@ class SerializerContext {
             for (const d of this.elementDirectives(person)) this.emit(d)
             if (person.url) this.emit(`url "${this.escapeString(person.url)}"`)
             if (propertyBlock) this.serializePropertyBlock(propertyBlock)
+            this.emitPerspectives(perspectives)
             this.depth--
             this.emit('}')
         } else {
@@ -1278,7 +1286,8 @@ class SerializerContext {
         const props = this.elementProperties(sys)
         const propertyBlock = this.propertyBlock(props, sys.propertyLayout, sys.sourcePath ?? null, true, sys.location)
         const hasProperties = propertyBlock !== null
-        const hasBody = sys.containers.length > 0 || !!sys.url || hasProperties || this.elementDirectives(sys).length > 0
+        const perspectives = this.emittablePerspectives(sys.perspectives)
+        const hasBody = sys.containers.length > 0 || !!sys.url || hasProperties || perspectives.length > 0 || this.elementDirectives(sys).length > 0
 
         const parts: string[] = []
         parts.push('softwareSystem')
@@ -1297,6 +1306,7 @@ class SerializerContext {
             for (const d of this.elementDirectives(sys)) this.emit(d)
             if (sys.url) this.emit(`url "${this.escapeString(sys.url)}"`)
             if (propertyBlock) this.serializePropertyBlock(propertyBlock)
+            this.emitPerspectives(perspectives)
 
             const scope = this.containerGroups.get(sys.id)
             if (scope) this.serializeGroupScope(scope, container => this.serializeContainer(container))
@@ -1314,7 +1324,8 @@ class SerializerContext {
         const props = this.elementProperties(container)
         const propertyBlock = this.propertyBlock(props, container.propertyLayout, container.sourcePath ?? null, true)
         const hasProperties = propertyBlock !== null
-        const hasBody = container.components.length > 0 || !!container.url || hasProperties || this.elementDirectives(container).length > 0
+        const perspectives = this.emittablePerspectives(container.perspectives)
+        const hasBody = container.components.length > 0 || !!container.url || hasProperties || perspectives.length > 0 || this.elementDirectives(container).length > 0
 
         const parts: string[] = []
         parts.push('container')
@@ -1336,6 +1347,7 @@ class SerializerContext {
             for (const d of this.elementDirectives(container)) this.emit(d)
             if (container.url) this.emit(`url "${this.escapeString(container.url)}"`)
             if (propertyBlock) this.serializePropertyBlock(propertyBlock)
+            this.emitPerspectives(perspectives)
             const scope = this.componentGroups.get(container.id)
             if (scope) this.serializeGroupScope(scope, comp => this.serializeComponent(comp))
 
@@ -1352,7 +1364,8 @@ class SerializerContext {
         const props = this.elementProperties(comp)
         const propertyBlock = this.propertyBlock(props, comp.propertyLayout, comp.sourcePath ?? null, true)
         const hasProperties = propertyBlock !== null
-        const hasBlock = !!comp.url || hasProperties || this.elementDirectives(comp).length > 0
+        const perspectives = this.emittablePerspectives(comp.perspectives)
+        const hasBlock = !!comp.url || hasProperties || perspectives.length > 0 || this.elementDirectives(comp).length > 0
 
         const parts: string[] = []
         parts.push('component')
@@ -1373,6 +1386,7 @@ class SerializerContext {
             for (const d of this.elementDirectives(comp)) this.emit(d)
             if (comp.url) this.emit(`url "${this.escapeString(comp.url)}"`)
             if (propertyBlock) this.serializePropertyBlock(propertyBlock)
+            this.emitPerspectives(perspectives)
             this.depth--
             this.emit('}')
         } else {
@@ -1395,15 +1409,16 @@ class SerializerContext {
         const props = this.relationshipProperties(rel)
         const propertyBlock = this.propertyBlock(props, rel.propertyLayout, rel.sourcePath ?? null)
         const hasProperties = propertyBlock !== null
-        const needsBlock = !!rel.url || hasProperties
+        const perspectives = this.emittablePerspectives(rel.perspectives)
+        const needsBlock = !!rel.url || hasProperties || perspectives.length > 0
 
         if (needsBlock) {
-            // Use block form when url or properties (including the folded-in
-            // lineStyle/interactionStyle) are present
+            // Use block form when url, properties, or perspectives are present
             this.emit(`${parts.join(' ')} {`)
             this.depth++
             if (rel.url) this.emit(`url "${this.escapeString(rel.url)}"`)
             if (propertyBlock) this.serializePropertyBlock(propertyBlock)
+            this.emitPerspectives(perspectives)
             if (extraTags) this.emit(`tags "${extraTags}"`)
             this.depth--
             this.emit('}')
@@ -1420,6 +1435,37 @@ class SerializerContext {
         } else {
             this.emit(parts.join(' '))
         }
+    }
+
+    /** Perspectives that survive DSL string encoding without becoming blank.
+     *  Structurizr requires a non-blank name and either a description or value. */
+    private emittablePerspectives(perspectives?: readonly Perspective[]): Perspective[] {
+        if (!perspectives || perspectives.length === 0) return []
+        const result: Perspective[] = []
+        for (const p of perspectives) {
+            const name = this.escapeString(p.name.trim())
+            const description = this.escapeString(p.description.trim())
+            const value = p.value !== undefined ? this.escapeString(p.value.trim()) : ''
+            if (!name || (!description && !value)) continue
+            result.push(value ? { name, description, value } : { name, description })
+        }
+        return result
+    }
+
+    /** Emit an already-escaped `perspectives { ... }` block if non-empty. */
+    private emitPerspectives(items: readonly Perspective[]): void {
+        if (items.length === 0) return
+        this.emit('perspectives {')
+        this.depth++
+        for (const item of items) {
+            if (item.value) {
+                this.emit(`"${item.name}" "${item.description}" "${item.value}"`)
+            } else {
+                this.emit(`"${item.name}" "${item.description}"`)
+            }
+        }
+        this.depth--
+        this.emit('}')
     }
 
     // ─── Views ──────────────────────────────────────────────────────

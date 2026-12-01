@@ -12,6 +12,8 @@ import { CENTER_SLOT, handleSlot } from '../handleSlots'
 import { snapToNode } from './edgeAnchors'
 import { getEdgeLabelDensity, truncateEdgeLabel } from './relationshipEdgeLabels'
 import { markerIdSuffix } from './edgeMarkers'
+import { useWorkspaceStore } from '@/store/workspace'
+import { findPerspective, perspectiveBadgeText, perspectiveColor } from '@/lib/perspectives'
 
 interface RelationshipEdgeData {
   sourceScale?: number
@@ -62,6 +64,8 @@ function RelationshipEdge({
 }: EdgeProps & { data?: RelationshipEdgeData }) {
   const relationship = data?.relationship
   const relStyle = data?.relationshipStyle
+  const activePerspective = useWorkspaceStore((s) => s.activePerspective)
+  const matchedPerspective = findPerspective(relationship?.perspectives, activePerspective)
   const semanticScale = Math.min(data?.sourceScale ?? 1, data?.targetScale ?? 1)
   const order = data?.order
   // Dynamic-view steps may override the model relationship's description.
@@ -210,8 +214,8 @@ function RelationshipEdge({
           </div>
         </EdgeLabelRenderer>
       )}
-      {/* Label — shown when either description or technology is present */}
-      {(effectiveDescription || relationship?.technology) && (
+      {/* Label — shown when description, technology, or an active perspective match is present */}
+      {(effectiveDescription || relationship?.technology || matchedPerspective) && (
         <EdgeLabelRenderer>
           <div
             className="nodrag nopan pointer-events-auto"
@@ -294,6 +298,31 @@ function RelationshipEdge({
                 )}
               </div>
             )}
+            {matchedPerspective && (
+              <span
+                data-perspective-badge={matchedPerspective.name}
+                title={`${matchedPerspective.name}${matchedPerspective.value ? ` (${matchedPerspective.value})` : ''}${matchedPerspective.description ? `: ${matchedPerspective.description}` : ''}`}
+                style={{
+                  display: 'inline-flex',
+                  alignItems: 'center',
+                  gap: 4,
+                  padding: '1px 6px',
+                  borderRadius: 999,
+                  fontSize: 10,
+                  fontWeight: 600,
+                  background: `color-mix(in srgb, ${perspectiveColor(matchedPerspective.name)} 18%, transparent)`,
+                  border: `1px solid color-mix(in srgb, ${perspectiveColor(matchedPerspective.name)} 45%, transparent)`,
+                  color: perspectiveColor(matchedPerspective.name),
+                  maxWidth: '100%',
+                  overflow: 'hidden',
+                  textOverflow: 'ellipsis',
+                  whiteSpace: 'nowrap',
+                }}
+              >
+                <span style={{ width: 5, height: 5, borderRadius: '50%', background: perspectiveColor(matchedPerspective.name), flexShrink: 0 }} />
+                {perspectiveBadgeText(matchedPerspective, 32)}
+              </span>
+            )}
           </div>
         </EdgeLabelRenderer>
       )}
@@ -359,6 +388,17 @@ function RelationshipEdge({
                   >
                     {tag}
                   </span>
+                ))}
+              </div>
+            )}
+            {relationship.perspectives && relationship.perspectives.length > 0 && (
+              <div className="mt-1.5 space-y-1 border-t pt-1.5" style={{ borderColor: 'var(--color-border)' }}>
+                {relationship.perspectives.map((p) => (
+                  <div key={p.name} className="text-[10px] leading-snug" style={{ color: 'var(--color-text-secondary)' }}>
+                    <span style={{ fontWeight: 700, color: perspectiveColor(p.name) }}>{p.name}</span>
+                    {p.value && <span style={{ marginLeft: 4, fontWeight: 600, color: 'var(--color-text-primary)' }}>({p.value})</span>}
+                    {p.description && <span>: {p.description}</span>}
+                  </div>
                 ))}
               </div>
             )}

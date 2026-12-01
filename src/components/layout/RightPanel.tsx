@@ -10,6 +10,7 @@ import { normalizeSafeExternalUrl } from '@/lib/safeUrl'
 import DocsPane from '@/components/docs/DocsPane'
 import { FieldLabel, EditableField, TechnologyField, OwnerField } from './right-panel/fields'
 import TechIconField from './right-panel/TechIconField'
+import PerspectivesEditor from './right-panel/PerspectivesEditor'
 import GroupProperties from './right-panel/GroupProperties'
 import DeploymentElementProperties from './right-panel/DeploymentElementProperties'
 import { useAiProvider } from '@/store/ai-settings'
@@ -491,6 +492,16 @@ function ElementProperties({ element, onClose }: { element: ModelElement; onClos
               )}
             </div>
 
+            {/* Perspectives */}
+            <div>
+              <FieldLabel>Perspectives</FieldLabel>
+              <PerspectivesEditor
+                perspectives={element.perspectives}
+                disabled={sourceReadOnly}
+                onUpdate={(perspectives) => updateElement(element.id, { perspectives })}
+              />
+            </div>
+
             {/* Appears in views */}
             {appearsInViews.length > 0 && (
               <AppearsInViews views={appearsInViews} />
@@ -824,6 +835,13 @@ function RelationshipProperties({ relationship, onClose }: { relationship: Relat
         <div>
           <FieldLabel>Tags</FieldLabel>
           <TagsTab tags={relationship.tags} onUpdate={(tags) => updateRelationship(relationship.id, { tags })} />
+        </div>
+        <div>
+          <FieldLabel>Perspectives</FieldLabel>
+          <PerspectivesEditor
+            perspectives={relationship.perspectives}
+            onUpdate={(perspectives) => updateRelationship(relationship.id, { perspectives })}
+          />
         </div>
       </div>
     </div>

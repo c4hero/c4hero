@@ -3,6 +3,7 @@ import type { SelectedDeploymentElement } from '@/store/workspace-selectors'
 import { X, Trash2, ArrowRight } from 'lucide-react'
 import { FieldLabel, EditableField } from './fields'
 import TechIconField from './TechIconField'
+import PerspectivesEditor from './PerspectivesEditor'
 
 const KIND_LABELS: Record<SelectedDeploymentElement['kind'], string> = {
   deploymentNode: 'Deployment Node',
@@ -69,6 +70,13 @@ export default function DeploymentElementProperties({ sel, onClose }: {
                 Edit {sel.referenced.name} <ArrowRight size={12} />
               </button>
             )}
+            <div className="pt-1">
+              <FieldLabel>Perspectives</FieldLabel>
+              <PerspectivesEditor
+                perspectives={sel.instance.perspectives}
+                onUpdate={(perspectives) => updateDeploymentElement(sel.environment, id, { perspectives })}
+              />
+            </div>
           </div>
         ) : (
           <div className="space-y-4">
@@ -106,6 +114,13 @@ export default function DeploymentElementProperties({ sel, onClose }: {
                 aria-label="Deployment element description"
                 onCommit={(v) => updateDeploymentElement(sel.environment, id, { description: v })}
                 multiline
+              />
+            </div>
+            <div>
+              <FieldLabel>Perspectives</FieldLabel>
+              <PerspectivesEditor
+                perspectives={sel.element.perspectives}
+                onUpdate={(perspectives) => updateDeploymentElement(sel.environment, id, { perspectives })}
               />
             </div>
           </div>

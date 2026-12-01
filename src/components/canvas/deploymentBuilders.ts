@@ -147,7 +147,13 @@ export function buildDeploymentBoundaryNodes(workspace: Workspace, view: View, l
       position: { x: minX - pad, y: minY - padTop },
       measured: { width, height },
       style: { width, height, pointerEvents: 'none' },
-      data: { name: spec.name, typeLabel: spec.typeLabel, deploymentNodeId: spec.id, iconSlug: spec.iconSlug },
+      data: {
+        name: spec.name,
+        typeLabel: spec.typeLabel,
+        deploymentNodeId: spec.id,
+        iconSlug: spec.iconSlug,
+        perspectives: spec.perspectives,
+      },
       // Deeper (more nested) boundaries sit above their ancestors so their
       // labels aren't covered.
       zIndex: BOUNDARY_Z + depth,

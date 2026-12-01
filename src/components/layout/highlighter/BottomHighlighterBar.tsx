@@ -1,14 +1,16 @@
 import { useEffect, useMemo, useRef, useState, type ReactNode } from 'react'
 import { useEscapeKey } from '@/hooks/useEscapeKey'
 import { createPortal } from 'react-dom'
-import { Tag, Activity, Cpu, Users, X, Ban, Search, Pencil } from 'lucide-react'
+import { Tag, Activity, Cpu, Users, Eye, X, Ban, Search, Pencil } from 'lucide-react'
 import { useBreakpoint } from '@/hooks/useBreakpoint'
-import { useWorkspaceStore, getActiveView, buildElementMap } from '@/store/workspace'
-import type { ElementStatus } from '@/types/model'
+import { useWorkspaceStore, getActiveView, buildElementMap, buildRelationshipMap } from '@/store/workspace'
+import type { ElementStatus, Perspective } from '@/types/model'
 import type { HighlighterFacet } from '@/store/workspace-types'
 import TagManagerDialog from './TagManagerDialog'
 import { useSettingsStore } from '@/store/settings'
 import { elementStatusVocabulary, statusColor } from '@/lib/elementStatus'
+import { perspectiveColor, workspacePerspectiveNames } from '@/lib/perspectives'
+import { deploymentEnvironmentOf, buildDeploymentContentNodes, walkDeploymentNodes } from '@/lib/deployment'
 
 const DEFAULT_BUILTIN_TAGS = ['Person', 'Software System', 'Container', 'Component', 'Element', 'Relationship',
   'Web Application', 'Service', 'Database', 'Queue', 'Mobile App', 'File System']
@@ -24,6 +26,7 @@ const FACETS: FacetDescriptor[] = [
   { key: 'status', label: 'Status', icon: Activity },
   { key: 'tech', label: 'Tech', icon: Cpu },
   { key: 'teams', label: 'Team', icon: Users },
+  { key: 'perspectives', label: 'Lens', icon: Eye },
 ]
 
 /** Bottom-anchored persistent bar with four facet segments. Each segment shows
@@ -42,6 +45,7 @@ export default function BottomHighlighterBar() {
   const statuses = useWorkspaceStore((s) => s.activeStatusFilter)
   const techs = useWorkspaceStore((s) => s.activeTechFilter)
   const teams = useWorkspaceStore((s) => s.activeTeamFilter)
+  const activePerspective = useWorkspaceStore((s) => s.activePerspective)
   const tagMode = useWorkspaceStore((s) => s.tagFilterMode)
   const statusMode = useWorkspaceStore((s) => s.statusFilterMode)
   const techMode = useWorkspaceStore((s) => s.techFilterMode)
@@ -54,10 +58,12 @@ export default function BottomHighlighterBar() {
   const toggleStatus = useWorkspaceStore((s) => s.toggleActiveStatusFilter)
   const toggleTech = useWorkspaceStore((s) => s.toggleActiveTechFilter)
   const toggleTeam = useWorkspaceStore((s) => s.toggleActiveTeamFilter)
+  const togglePerspective = useWorkspaceStore((s) => s.toggleActivePerspective)
   const setTags = useWorkspaceStore((s) => s.setActiveTagFilter)
   const setStatuses = useWorkspaceStore((s) => s.setActiveStatusFilter)
   const setTechs = useWorkspaceStore((s) => s.setActiveTechFilter)
   const setTeams = useWorkspaceStore((s) => s.setActiveTeamFilter)
+  const setPerspective = useWorkspaceStore((s) => s.setActivePerspective)
   const clearAll = useWorkspaceStore((s) => s.clearAllHighlightFilters)
 
   const view = workspace && activeViewKey ? getActiveView(workspace, activeViewKey) : undefined
@@ -112,6 +118,54 @@ export default function BottomHighlighterBar() {
     return map
   }, [view, elementMap])
 
+  const allPerspectiveNames = useMemo(() => workspacePerspectiveNames(workspace), [workspace])
+  const perspectiveCounts = useMemo(() => {
+    const map = new Map<string, number>()
+    const canonicalByLower = new Map(allPerspectiveNames.map((n) => [n.toLowerCase(), n]))
+    for (const name of allPerspectiveNames) map.set(name, 0)
+    if (!view || !workspace) return map
+    const bump = (perspectives?: readonly Perspective[]) => {
+      if (!perspectives) return
+      const seen = new Set<string>()
+      for (const p of perspectives) {
+        const key = p.name.trim().toLowerCase()
+        if (!key || seen.has(key)) continue
+        seen.add(key)
+        const canonical = canonicalByLower.get(key) ?? p.name.trim()
+        map.set(canonical, (map.get(canonical) ?? 0) + 1)
+      }
+    }
+    if (view.type === 'deployment') {
+      const env = deploymentEnvironmentOf(workspace.model, view)
+      if (env) {
+        const viewIds = new Set(view.elements.map((ve) => ve.id))
+        const content = buildDeploymentContentNodes(workspace.model, env)
+        for (const id of viewIds) {
+          const spec = content.get(id)
+          if (spec?.infra) bump(spec.infra.perspectives)
+          else if (spec?.element) bump(spec.element.perspectives)
+        }
+        walkDeploymentNodes(env, (dn) => {
+          if (viewIds.has(dn.id)) bump(dn.perspectives)
+        })
+      }
+    } else {
+      for (const ve of view.elements) {
+        const el = elementMap.get(ve.id)
+        if (el) bump(el.perspectives)
+      }
+      const relMap = buildRelationshipMap(workspace)
+      const seenRels = new Set<string>()
+      for (const vr of view.relationships) {
+        if (seenRels.has(vr.id)) continue
+        seenRels.add(vr.id)
+        const rel = relMap.get(vr.id)
+        if (rel) bump(rel.perspectives)
+      }
+    }
+    return map
+  }, [view, workspace, elementMap, allPerspectiveNames])
+
   const viewTags = useMemo(() => Array.from(tagCounts.keys()).sort(), [tagCounts])
   // Vocabulary order, not first-seen order, so the bar reads the same way on
   // every view: built-ins, then the user's declared extras, then the rest.
@@ -134,8 +188,9 @@ export default function BottomHighlighterBar() {
     status: statuses.length,
     tech: techs.length,
     teams: teams.length,
+    perspectives: activePerspective ? 1 : 0,
   }
-  const total = counts.tags + counts.status + counts.tech + counts.teams
+  const total = counts.tags + counts.status + counts.tech + counts.teams + counts.perspectives
 
   const containerRef = useRef<HTMLDivElement>(null)
   const [tagManagerOpen, setTagManagerOpen] = useState(false)
@@ -231,6 +286,26 @@ export default function BottomHighlighterBar() {
           placeholder: 'Search teams…',
           showTagEditor: false,
         }
+      case 'perspectives': {
+        const canonicalActive = activePerspective
+          ? (allPerspectiveNames.find((n) => n.toLowerCase() === activePerspective.toLowerCase()) ?? activePerspective)
+          : null
+        return {
+          available: allPerspectiveNames,
+          selected: canonicalActive ? [canonicalActive] : [],
+          counts: perspectiveCounts,
+          mode: 'any' as const,
+          setMode: () => {},
+          onToggle: togglePerspective,
+          onClear: () => setPerspective(null),
+          colorFor: (v: string) => perspectiveColor(v),
+          label: 'perspectives',
+          title: 'Perspective Lens',
+          placeholder: 'Search perspectives…',
+          showTagEditor: false,
+          singleSelect: true,
+        }
+      }
       default:
         return null
     }
@@ -335,7 +410,33 @@ export default function BottomHighlighterBar() {
             >
               <Icon size={12} />
               <span>{f.label}</span>
-              {cnt > 0 && (
+              {f.key === 'perspectives' && activePerspective ? (
+                <span
+                  aria-label={`Active lens: ${activePerspective}`}
+                  style={{
+                    height: 16,
+                    padding: '0 6px',
+                    borderRadius: 999,
+                    background: `color-mix(in srgb, ${perspectiveColor(activePerspective)} 22%, transparent)`,
+                    color: perspectiveColor(activePerspective),
+                    fontSize: 9,
+                    fontWeight: 700,
+                    letterSpacing: 0,
+                    textTransform: 'none',
+                    display: 'inline-flex',
+                    alignItems: 'center',
+                    gap: 4,
+                    lineHeight: 1,
+                    maxWidth: 96,
+                    overflow: 'hidden',
+                    textOverflow: 'ellipsis',
+                    whiteSpace: 'nowrap',
+                  }}
+                >
+                  <span style={{ width: 5, height: 5, borderRadius: '50%', background: perspectiveColor(activePerspective), flexShrink: 0 }} />
+                  {activePerspective}
+                </span>
+              ) : cnt > 0 && (
                 <span
                   aria-label={`${cnt} selected`}
                   style={{
@@ -404,6 +505,7 @@ interface FacetContent {
   title: string
   placeholder: string
   showTagEditor: boolean
+  singleSelect?: boolean
 }
 
 /** Per-facet flyout body. Owns its local search query state; remounts on
@@ -469,7 +571,7 @@ function FacetFlyout({
             {content.available.length}
           </span>
         </span>
-        <ModeToggle mode={content.mode} onChange={content.setMode} />
+        {!content.singleSelect && <ModeToggle mode={content.mode} onChange={content.setMode} />}
         <button
           type="button"
           onClick={toggleSearch}

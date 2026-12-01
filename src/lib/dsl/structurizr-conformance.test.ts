@@ -1591,3 +1591,116 @@ describe('Structurizr conformance harness', () => {
         expect(CLI_AVAILABLE, `Structurizr CLI not found at ${CLI}`).toBe(true)
     })
 })
+
+describe.skipIf(!CLI_AVAILABLE)('Structurizr CLI perspectives conformance', () => {
+    it('round-trips perspectives on all elements, deployment nodes, instances, and relationships through the real Structurizr CLI', () => {
+        const { workspace, errors } = parseDSL(`
+            workspace "Perspectives Conformance" {
+                model {
+                    user = person "User" {
+                        perspectives {
+                            Security "Authenticates via OIDC" "High"
+                            "Data Privacy" "PII owner"
+                        }
+                    }
+                    sys = softwareSystem "Platform" {
+                        perspectives {
+                            Cost "Main platform" "$2,400/mo"
+                        }
+                        api = container "API" "REST API" "Go" {
+                            perspectives {
+                                Reliability "Multi-AZ" "99.95%"
+                            }
+                            auth = component "Auth" "JWT check" "Go" {
+                                perspectives {
+                                    Security "Zero-trust"
+                                }
+                            }
+                        }
+                    }
+                    user -> api "Calls" "HTTPS" {
+                        perspectives {
+                            Security "TLS 1.3"
+                            Latency "p99 < 80ms" "80ms"
+                        }
+                    }
+                    deploymentEnvironment "Prod" {
+                        aws = deploymentNode "AWS" {
+                            perspectives {
+                                Cost "Prod account" "$5k/mo"
+                            }
+                            alb = infrastructureNode "ALB" {
+                                perspectives {
+                                    Security "WAF enabled"
+                                }
+                            }
+                            apiInst = containerInstance api {
+                                perspectives {
+                                    Availability "3 replicas" "3x"
+                                }
+                            }
+                            sysInst = softwareSystemInstance sys {
+                                perspectives {
+                                    Tier "Critical" "T0"
+                                }
+                            }
+                        }
+                    }
+                }
+                views {
+                    systemLandscape "Landscape" {
+                        include *
+                    }
+                }
+            }
+        `)
+        expect(errors).toEqual([])
+        const dsl = serializeDSL(workspace)
+        expect(validate(dsl)).toBeNull()
+
+        const exported = exportModel(dsl) as {
+            model: {
+                people: Array<{ perspectives?: unknown[]; relationships?: Array<{ perspectives?: unknown[] }> }>
+                softwareSystems: Array<{
+                    perspectives?: unknown[]
+                    containers: Array<{ perspectives?: unknown[]; components: Array<{ perspectives?: unknown[] }> }>
+                }>
+                deploymentNodes: Array<{
+                    perspectives?: unknown[]
+                    infrastructureNodes: Array<{ perspectives?: unknown[] }>
+                    containerInstances: Array<{ perspectives?: unknown[] }>
+                    softwareSystemInstances: Array<{ perspectives?: unknown[] }>
+                }>
+            }
+        }
+        expect(exported.model.people[0].perspectives).toEqual([
+            { name: 'Data Privacy', description: 'PII owner' },
+            { name: 'Security', description: 'Authenticates via OIDC', value: 'High' },
+        ])
+        expect(exported.model.softwareSystems[0].perspectives).toEqual([
+            { name: 'Cost', description: 'Main platform', value: '$2,400/mo' },
+        ])
+        expect(exported.model.softwareSystems[0].containers[0].perspectives).toEqual([
+            { name: 'Reliability', description: 'Multi-AZ', value: '99.95%' },
+        ])
+        expect(exported.model.softwareSystems[0].containers[0].components[0].perspectives).toEqual([
+            { name: 'Security', description: 'Zero-trust' },
+        ])
+        expect(exported.model.people[0].relationships?.[0].perspectives).toEqual([
+            { name: 'Latency', description: 'p99 < 80ms', value: '80ms' },
+            { name: 'Security', description: 'TLS 1.3' },
+        ])
+        expect(exported.model.deploymentNodes[0].perspectives).toEqual([
+            { name: 'Cost', description: 'Prod account', value: '$5k/mo' },
+        ])
+        expect(exported.model.deploymentNodes[0].infrastructureNodes[0].perspectives).toEqual([
+            { name: 'Security', description: 'WAF enabled' },
+        ])
+        expect(exported.model.deploymentNodes[0].containerInstances[0].perspectives).toEqual([
+            { name: 'Availability', description: '3 replicas', value: '3x' },
+        ])
+        expect(exported.model.deploymentNodes[0].softwareSystemInstances[0].perspectives).toEqual([
+            { name: 'Tier', description: 'Critical', value: 'T0' },
+        ])
+    })
+})

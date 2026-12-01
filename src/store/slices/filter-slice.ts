@@ -5,12 +5,14 @@ import type { WorkspaceState } from '../workspace-types'
  *  string list with a per-dimension "any | all" combine mode. */
 export type FilterSlice = Pick<WorkspaceState,
   | 'activeTagFilter' | 'activeStatusFilter' | 'activeTechFilter' | 'activeTeamFilter'
+  | 'activePerspective'
   | 'tagFilterMode' | 'statusFilterMode' | 'techFilterMode' | 'teamFilterMode'
   | 'lastClearedHighlightFilters'
   | 'setActiveTagFilter' | 'toggleActiveTagFilter'
   | 'setActiveStatusFilter' | 'toggleActiveStatusFilter'
   | 'setActiveTechFilter' | 'toggleActiveTechFilter'
   | 'setActiveTeamFilter' | 'toggleActiveTeamFilter'
+  | 'setActivePerspective' | 'toggleActivePerspective'
   | 'clearAllHighlightFilters'
   | 'restoreHighlightFilters' | 'dismissClearedHighlightFiltersHint'
   | 'setTagFilterMode' | 'setStatusFilterMode' | 'setTechFilterMode' | 'setTeamFilterMode'
@@ -26,6 +28,7 @@ export const createFilterSlice: StateCreator<
   activeStatusFilter: [],
   activeTechFilter: [],
   activeTeamFilter: [],
+  activePerspective: null,
   lastClearedHighlightFilters: null,
   tagFilterMode: 'any',
   statusFilterMode: 'any',
@@ -56,11 +59,16 @@ export const createFilterSlice: StateCreator<
     if (idx >= 0) s.activeTeamFilter.splice(idx, 1)
     else s.activeTeamFilter.push(team)
   }),
+  setActivePerspective: (name) => set({ activePerspective: name }),
+  toggleActivePerspective: (name) => set((s) => {
+    s.activePerspective = s.activePerspective?.toLowerCase() === name.toLowerCase() ? null : name
+  }),
   clearAllHighlightFilters: () => set({
     activeTagFilter: [],
     activeStatusFilter: [],
     activeTechFilter: [],
     activeTeamFilter: [],
+    activePerspective: null,
     // Manual clear is intentional — drop any pending "restore from previous view" hint too.
     lastClearedHighlightFilters: null,
   }),

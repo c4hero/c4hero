@@ -5,7 +5,7 @@
 import type { Workspace, Model, Group, Person, SoftwareSystem, Container, Component } from '@/types/model'
 import { normalizeElementStatus } from '@/lib/elementStatus'
 import type { ContextAwareParser } from './parser'
-import { nextId, MAX_DEPTH, readPropertyBlock, setUserProperty } from './parser'
+import { nextId, MAX_DEPTH, readPropertyBlock, readPerspectivesBlock, setUserProperty } from './parser'
 import { parseRelationship } from './parser-relationship'
 import { parseDeploymentEnvironment } from './parser-deployment'
 
@@ -686,7 +686,11 @@ function parseElementPropertyOnElement(p: ContextAwareParser, element: Element, 
         }
     } else if (keyword === 'perspectives') {
         p.skipNewlines()
-        p.skipBraceBlock()
+        if (p.match('LBRACE')) {
+            readPerspectivesBlock(p, element)
+            p.skipNewlines()
+            p.expect('RBRACE')
+        }
     }
 }
 

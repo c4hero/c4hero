@@ -4,7 +4,7 @@ import { StreamLanguage } from '@codemirror/language'
 // view/style block openers). Highlighting only — unknown words fall through as
 // plain identifiers, so this list going stale never breaks editing.
 const KEYWORDS = new Set([
-  'workspace', 'model', 'views', 'configuration', 'properties',
+  'workspace', 'model', 'views', 'configuration', 'properties', 'perspectives',
   'person', 'softwaresystem', 'container', 'component', 'group',
   'deploymentenvironment', 'deploymentnode', 'infrastructurenode',
   'containerinstance', 'softwaresysteminstance',

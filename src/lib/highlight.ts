@@ -1,4 +1,5 @@
-import type { ElementStatus, ModelElement, Relationship } from '@/types/model'
+import type { ElementStatus, ModelElement, Perspective, Relationship } from '@/types/model'
+import { findPerspective } from '@/lib/perspectives'
 
 export type FacetMode = 'any' | 'all'
 
@@ -7,6 +8,8 @@ export interface HighlightFilters {
   statuses: ElementStatus[]
   techs: string[]
   teams: string[]
+  /** Active Perspective Lens name (case-insensitive), or null/undefined when off. */
+  perspective?: string | null
   tagsMode?: FacetMode
   statusesMode?: FacetMode
   techsMode?: FacetMode
@@ -14,7 +17,7 @@ export interface HighlightFilters {
 }
 
 export function highlightActive(f: HighlightFilters): boolean {
-  return f.tags.length > 0 || f.statuses.length > 0 || f.techs.length > 0 || f.teams.length > 0
+  return f.tags.length > 0 || f.statuses.length > 0 || f.techs.length > 0 || f.teams.length > 0 || !!f.perspective
 }
 
 export function techTokens(raw: string | undefined): Set<string> {
@@ -62,12 +65,23 @@ export function isHighlighted(el: ModelElement, f: HighlightFilters): boolean {
     }
   }
   if (!matchesTokenSet(techTokens('technology' in el ? el.technology : undefined), f.techs, techsMode)) return false
+  if (f.perspective && !findPerspective(el.perspectives, f.perspective)) return false
   return true
+}
+
+/** True when a deployment element (or instance) carries the active perspective. */
+export function hasMatchingPerspective(
+  perspectives: readonly Perspective[] | undefined,
+  perspective: string | null | undefined,
+): boolean {
+  return !!perspective && !!findPerspective(perspectives, perspective)
 }
 
 export function isHighlightedRel(rel: Relationship, f: HighlightFilters): boolean {
   const techsMode = f.techsMode ?? 'all'
-  return matchesTokenSet(techTokens(rel.technology), f.techs, techsMode)
+  if (f.techs.length > 0 && !matchesTokenSet(techTokens(rel.technology), f.techs, techsMode)) return false
+  if (f.perspective && !findPerspective(rel.perspectives, f.perspective)) return false
+  return true
 }
 
 export function pickHighlightReason(el: ModelElement, f: HighlightFilters): string | null {
