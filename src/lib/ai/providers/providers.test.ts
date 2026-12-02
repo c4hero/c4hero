@@ -105,10 +105,17 @@ describe('AI providers', () => {
   })
 
   it('honors an explicit temperature for openai/gemini completeJson', async () => {
-    stubFetch(() => okText('{"ok":true}'))
+    const sentTemperature = {
+      openai: (b: { temperature?: number }) => b.temperature,
+      gemini: (b: { generationConfig?: { temperature?: number } }) => b.generationConfig?.temperature,
+    }
     for (const id of ['openai', 'gemini'] as const) {
+      const fetchMock = vi.fn(() => okText('{"ok":true}'))
+      vi.stubGlobal('fetch', fetchMock)
       const p = createProvider(id, cfg)
       expect(await p.completeJson({ system: 's', user: 'u', schema: {}, validate: isObj, temperature: 0.2 })).toEqual({ ok: true })
+      const init = (fetchMock.mock.calls[0] as unknown as [string, { body: string }])[1]
+      expect(sentTemperature[id](JSON.parse(init.body))).toBe(0.2)
     }
   })
 

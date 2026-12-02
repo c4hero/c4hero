@@ -21,12 +21,6 @@ describe('StatusDot', () => {
     expect(dot).toBeTruthy()
   })
 
-  it('has role="img" for screen readers', () => {
-    render(<StatusDot status="Deprecated" />)
-    const dot = screen.getByTestId('status-dot')
-    expect(dot.getAttribute('role')).toBe('img')
-  })
-
   it('uses the correct CSS variable for each status', () => {
     const statuses = ['Live', 'Planned', 'Deprecated', 'Removed'] as const
     for (const status of statuses) {

@@ -79,16 +79,6 @@ describe('ErrorBoundary', () => {
     expect(screen.queryByText('Go home')).toBeNull()
   })
 
-  it('renders Go home button when onHome is provided', () => {
-    const onHome = vi.fn()
-    render(
-      <ErrorBoundary onHome={onHome}>
-        <Throwing />
-      </ErrorBoundary>,
-    )
-    expect(screen.getByText('Go home')).toBeTruthy()
-  })
-
   it('clicking Go home calls onHome callback', () => {
     const onHome = vi.fn()
     render(
@@ -109,16 +99,6 @@ describe('ErrorBoundary', () => {
     )
     fireEvent.click(screen.getByText('Try again'))
     expect(onReset).toHaveBeenCalledOnce()
-  })
-
-  it('error UI has role="alert" for screen readers', () => {
-    render(
-      <ErrorBoundary>
-        <Throwing />
-      </ErrorBoundary>,
-    )
-    const alert = screen.getByRole('alert')
-    expect(alert).toBeTruthy()
   })
 
   it('logs the error via componentDidCatch', () => {

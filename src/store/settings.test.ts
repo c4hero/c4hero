@@ -30,26 +30,6 @@ describe('useSettingsStore', () => {
     vi.restoreAllMocks()
   })
 
-  it('has default colorTheme readability', () => {
-    expect(useSettingsStore.getState().colorTheme).toBe('readability')
-  })
-
-  it('has default showUndoRedo false', () => {
-    expect(useSettingsStore.getState().showUndoRedo).toBe(false)
-  })
-
-  it('has default showZoomControls false', () => {
-    expect(useSettingsStore.getState().showZoomControls).toBe(false)
-  })
-
-  it('has default snapToGrid false', () => {
-    expect(useSettingsStore.getState().snapToGrid).toBe(false)
-  })
-
-  it('has default canvasGuideDismissed false', () => {
-    expect(useSettingsStore.getState().canvasGuideDismissed).toBe(false)
-  })
-
   it('update() changes a setting and persists it to localStorage', () => {
     useSettingsStore.getState().update({ colorTheme: 'structurizr' })
     expect(useSettingsStore.getState().colorTheme).toBe('structurizr')
@@ -84,14 +64,10 @@ describe('useSettingsStore', () => {
     expect(saved.showUndoRedo).toBe(true)
   })
 
-  it('falls back to defaults when localStorage has corrupted JSON', () => {
+  it('falls back to defaults when localStorage has corrupted JSON', async () => {
     localStorage.setItem(STORAGE_KEY, '{not valid json}}')
-    // Importing fresh would re-run load(), but we can simulate by spying
-    // Instead, verify that update() itself handles a prior corrupted state gracefully
-    // by just checking that the store is in a valid state
-    const state = useSettingsStore.getState()
-    expect(state.colorTheme).toBeTruthy()
-    expect(typeof state.showUndoRedo).toBe('boolean')
+    const freshStore = await importFreshSettingsStore()
+    expect(freshStore.getState()).toMatchObject(RESET_DEFAULTS)
   })
 
   it('loads valid persisted settings on module initialization', async () => {

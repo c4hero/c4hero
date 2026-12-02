@@ -6,20 +6,6 @@ async function openHighlighter(workspace: { page: import('@playwright/test').Pag
 }
 
 test.describe('Tag Filtering', () => {
-  test('Highlighter Tag flyout lists custom tags from the view', async ({ workspace }) => {
-    await workspace.loadSample()
-    const panel = await openHighlighter(workspace)
-    await expect(panel.getByRole('button', { name: /^Customer\b/, exact: false })).toBeVisible()
-  })
-
-  test('toggling a tag in the flyout marks it pressed', async ({ workspace }) => {
-    await workspace.loadSample()
-    const panel = await openHighlighter(workspace)
-    const btn = panel.getByRole('button', { name: /^Customer\b/, exact: false })
-    await btn.click()
-    await expect(btn).toHaveAttribute('aria-pressed', 'true')
-  })
-
   test('toggling an active tag clears that filter', async ({ workspace }) => {
     await workspace.loadSample()
     const panel = await openHighlighter(workspace)

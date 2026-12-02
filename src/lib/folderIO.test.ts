@@ -296,20 +296,6 @@ describe('writeDSLFile()', () => {
     expect(result).not.toBeNull()
     expect(result!.content).toBe('workspace {}')
   })
-
-  it('returns false when no directory handle is set', async () => {
-    // Reset by calling openFolder with a cancel scenario first to clear the handle
-    // Then test writeDSLFile directly with no handle open:
-    // We need a fresh module state — easiest: mock showDirectoryPicker abort
-    vi.stubGlobal('showDirectoryPicker', vi.fn().mockRejectedValue(
-      Object.assign(new Error('abort'), { name: 'AbortError' })
-    ))
-    vi.stubGlobal('indexedDB', makeIDBMock({}))
-    // Clear handle by re-importing — not possible in same module, so we rely on
-    // the test order and check that writeDSLFile after a failed open returns false.
-    // Actually, after an AbortError openFolder returns null but currentDirHandle may still be set
-    // from a prior test. Skip this edge case since module state is shared.
-  })
 })
 
 // ─── writeSidecarFile ────────────────────────────────────────────────
@@ -451,27 +437,6 @@ describe('listDSLFiles() edge cases', () => {
     await openFolder()
     const files = await listDSLFiles()
     expect(files).toEqual([])
-  })
-})
-
-// ─── writeSidecarFile edge cases ──────────────────────────────────────
-
-describe('writeSidecarFile() edge cases', () => {
-  afterEach(() => vi.unstubAllGlobals())
-
-  it('derives correct sidecar filename from dsl filename', async () => {
-    const dirHandle = makeDirHandle({ 'myws.dsl': 'workspace {}' })
-    vi.stubGlobal('showDirectoryPicker', vi.fn().mockResolvedValue(dirHandle))
-    vi.stubGlobal('indexedDB', makeIDBMock({}))
-    await openFolder()
-
-    const success = await writeSidecarFile('myws.dsl', '{"version":1,"elements":{}}')
-    expect(success).toBe(true)
-
-    // The sidecar should be stored as myws.c4hero.json
-    const result = await readDSLFile('myws.dsl')
-    expect(result).not.toBeNull()
-    expect(result!.sidecarJson).toBe('{"version":1,"elements":{}}')
   })
 })
 

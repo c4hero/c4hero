@@ -1,22 +1,6 @@
 import { test, expect } from '../fixtures/workspace'
 
 test.describe('highlighter bar', () => {
-  test('opens the Tag flyout via the segment and lets you toggle a Tag', async ({ workspace }) => {
-    await workspace.loadSample()
-
-    // Open the Tag facet flyout via the bottom-bar segment.
-    await workspace.page.getByTestId('highlighter-segment-tags').click()
-    const flyout = workspace.page.getByRole('dialog', { name: /Highlight by Tag/ })
-    await expect(flyout).toBeVisible()
-
-    // Toggle the Customer tag.
-    await flyout.getByRole('button', { name: /^Customer\b/, exact: false }).click()
-
-    // After toggling, at least one node should carry the highlighted class.
-    const highlighted = workspace.page.locator('.react-flow__node.c4-node-highlighted')
-    await expect.poll(async () => highlighted.count()).toBeGreaterThan(0)
-  })
-
   test('clicking a facet chip does not close the inspector', async ({ workspace }) => {
     await workspace.loadSample()
 

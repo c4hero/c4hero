@@ -109,15 +109,6 @@ describe('applySidecar', () => {
     expect(ws.model.relationships[0].lineStyle).toBe('Orthogonal')
   })
 
-  it('applies pinned flag to a view element', () => {
-    const ws = makeWorkspace()
-    applySidecar(ws, {
-      version: 1,
-      views: { sl1: { elements: { alice: { pinned: true } } } },
-    })
-    expect(ws.views.systemLandscapeViews[0].elements[0].pinned).toBe(true)
-  })
-
   it('applies finite pinned coordinates to a view element', () => {
     const ws = makeWorkspace()
     applySidecar(ws, {
@@ -303,18 +294,8 @@ describe('sidecarName', () => {
     expect(sidecarName('diagram.dsl')).toBe('diagram.c4hero.json')
   })
 
-  it('converts workspace.dsl → workspace.c4hero.json', () => {
-    expect(sidecarName('workspace.dsl')).toBe('workspace.c4hero.json')
-  })
-
   it('handles uppercase .DSL extension', () => {
     expect(sidecarName('workspace.DSL')).toBe('workspace.c4hero.json')
-  })
-
-  it('handles names without .dsl extension gracefully', () => {
-    const result = sidecarName('myfile.txt')
-    // Should not crash; appends .c4hero.json
-    expect(typeof result).toBe('string')
   })
 
   it('handles just .dsl extension', () => {

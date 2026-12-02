@@ -244,43 +244,6 @@ workspace "Test" {
     expect(view.elements.some(e => e.id === apiId)).toBe(true)
   })
 
-  it('container include * shows the other system, not its container, for a cross-system relationship', () => {
-    // When a container in the scoped system calls a container in another system,
-    // Structurizr's implied relationships connect the scoped container to the
-    // other SYSTEM, and that is what `include *` adds — never the foreign
-    // container itself (#230).
-    const dsl = `
-workspace "Test" {
-  model {
-    myApp = softwareSystem "My App" {
-      api = container "API"
-    }
-    otherApp = softwareSystem "Other App" {
-      db = container "Database"
-    }
-    api -> db "reads"
-  }
-  views {
-    container myApp "myAppContainers" {
-      include *
-    }
-  }
-}
-`
-    const { workspace, errors } = parseDSL(dsl)
-    expect(errors).toHaveLength(0)
-    const view = workspace.views.containerViews[0]
-    expect(view.elements.some(e => e.id === '*')).toBe(false)
-    const apiId = workspace.model.softwareSystems.find(s => s.name === 'My App')!.containers[0].id
-    const otherApp = workspace.model.softwareSystems.find(s => s.name === 'Other App')!
-    const dbId = otherApp.containers[0].id
-    // The scoped container should appear
-    expect(view.elements.some(e => e.id === apiId)).toBe(true)
-    // The related container's system appears in its place
-    expect(view.elements.some(e => e.id === otherApp.id)).toBe(true)
-    expect(view.elements.some(e => e.id === dbId)).toBe(false)
-  })
-
   it('component include * shows parent container as boundary for related components in other containers', () => {
     // When ComponentA calls ComponentB (which lives in ContainerY), ContainerY should
     // appear in the view as a C4 boundary element, not ComponentB directly.

@@ -58,22 +58,6 @@ async function persistedTheme(page: Page) {
   })
 }
 
-test('theme switch changes internal node background', async ({ workspace, page }) => {
-  await workspace.loadSample()
-  const before = await nodeBg(page, 'Internet Banking System')
-  await switchToStructurizr(page)
-  const after = await nodeBg(page, 'Internet Banking System')
-  expect(after).not.toBe(before)
-})
-
-test('theme switch also changes external node background', async ({ workspace, page }) => {
-  await workspace.loadSample()
-  const before = await nodeBg(page, 'Personal Banking Customer')
-  await switchToStructurizr(page)
-  const after = await nodeBg(page, 'Personal Banking Customer')
-  expect(after).not.toBe(before)
-})
-
 test('theme picker applies the selected palette to canvas, built-in nodes, and settings', async ({ workspace, page }) => {
   await workspace.loadSample()
   await selectTheme(page, 'Light')

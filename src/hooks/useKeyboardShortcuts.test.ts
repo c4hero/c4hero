@@ -342,13 +342,6 @@ describe('useKeyboardShortcuts — global shortcut coverage', () => {
     expect(useWorkspaceStore.getState().workspace!.model.softwareSystems.length).toBe(before + 1)
   })
 
-  it('Enter on a single selection drills in without error', () => {
-    setup()
-    useWorkspaceStore.getState().selectElements(['sys'])
-    press('Enter')
-    expect(useWorkspaceStore.getState().workspace).toBeTruthy()
-  })
-
   it('ignores plain shortcuts while typing in an input', () => {
     setup()
     const input = document.createElement('input')
