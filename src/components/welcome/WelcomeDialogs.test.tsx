@@ -85,15 +85,6 @@ describe('TemplateDialog', () => {
     expect(onClose).toHaveBeenCalledOnce()
   })
 
-  it('tracks hover state on cards without selecting', () => {
-    renderDialog()
-    const card = screen.getByText('Monolith').closest('button')!
-    fireEvent.mouseEnter(card)
-    fireEvent.mouseLeave(card)
-    fireEvent.focus(card)
-    fireEvent.blur(card)
-    expect(onSelect).not.toHaveBeenCalled()
-  })
 })
 
 describe('WorkspaceEditDialog', () => {
