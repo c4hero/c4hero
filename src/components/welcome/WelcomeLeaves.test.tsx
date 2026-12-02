@@ -1,9 +1,8 @@
 import { describe, it, expect, vi, beforeEach } from 'vitest'
 import { render, screen, fireEvent } from '@testing-library/react'
-import { DensityGlyph, WorkspaceTile, RecentRow, StartupActionCard, SectionDivider } from './WelcomeLeaves'
+import { DensityGlyph, WorkspaceTile } from './WelcomeLeaves'
 
 vi.mock('lucide-react', () => ({
-  FolderOpen: () => null,
   Pencil: () => null,
   X: () => null,
   Building2: () => null,
@@ -137,76 +136,5 @@ describe('WorkspaceTile', () => {
     expect(screen.queryByText('Edit Workspace')).toBeNull()
     expect(onRename).not.toHaveBeenCalled()
     expect(onDelete).not.toHaveBeenCalled()
-  })
-})
-
-describe('RecentRow', () => {
-  let onClick: ReturnType<typeof vi.fn>
-  let onRemove: ReturnType<typeof vi.fn>
-
-  beforeEach(() => {
-    onClick = vi.fn()
-    onRemove = vi.fn()
-  })
-
-  it('shows the display name plus slug when they differ', () => {
-    render(
-      <RecentRow name="acme-arch" displayName="Acme Architecture" path="acme-arch" onClick={onClick} onRemove={onRemove} />
-    )
-    expect(screen.getByText('Acme Architecture')).toBeTruthy()
-    expect(screen.getByText('acme-arch')).toBeTruthy()
-  })
-
-  it('falls back to the folder name without a duplicate slug', () => {
-    render(<RecentRow name="acme-arch" path="acme-arch" onClick={onClick} onRemove={onRemove} />)
-    expect(screen.getAllByText('acme-arch')).toHaveLength(1)
-  })
-
-  it('opens on click and keyboard', () => {
-    render(<RecentRow name="acme-arch" path="acme-arch" onClick={onClick} onRemove={onRemove} />)
-    const row = screen.getByText('acme-arch').closest('[role="button"]')!
-    fireEvent.click(row)
-    fireEvent.keyDown(row, { key: 'Enter' })
-    fireEvent.keyDown(row, { key: ' ' })
-    expect(onClick).toHaveBeenCalledTimes(3)
-  })
-
-  it('removes from recents without opening the row', () => {
-    render(
-      <RecentRow name="acme-arch" displayName="Acme" path="acme-arch" onClick={onClick} onRemove={onRemove} />
-    )
-    fireEvent.click(screen.getByRole('button', { name: 'Remove Acme from recents' }))
-    expect(onRemove).toHaveBeenCalledOnce()
-    expect(onClick).not.toHaveBeenCalled()
-  })
-})
-
-describe('StartupActionCard', () => {
-  it('renders icon, label, and description, and handles clicks', () => {
-    const onClick = vi.fn()
-    render(
-      <StartupActionCard
-        icon={<span data-testid="icon" />}
-        label="New collection"
-        description="Create a folder of workspaces"
-        onClick={onClick}
-      />
-    )
-    expect(screen.getByTestId('icon')).toBeTruthy()
-    expect(screen.getByText('Create a folder of workspaces')).toBeTruthy()
-    fireEvent.click(screen.getByText('New collection'))
-    expect(onClick).toHaveBeenCalledOnce()
-  })
-})
-
-describe('SectionDivider', () => {
-  it('renders its label', () => {
-    render(<SectionDivider label="Recent" />)
-    expect(screen.getByText('Recent')).toBeTruthy()
-  })
-
-  it('renders muted variant', () => {
-    render(<SectionDivider label="Older" muted />)
-    expect(screen.getByText('Older')).toBeTruthy()
   })
 })

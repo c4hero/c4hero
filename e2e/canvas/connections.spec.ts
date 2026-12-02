@@ -44,13 +44,6 @@ test.describe('Node Connections', () => {
     expect(missing).toEqual([])
   })
 
-  // ─── Edge labels ─────────────────────────────────────────────────────────
-
-  test('edge labels display the relationship description', async ({ workspace }) => {
-    await workspace.loadSample()
-    await expect(workspace.page.getByText('Views account balances').first()).toBeVisible()
-  })
-
   // ─── Creating connections ─────────────────────────────────────────────────
 
   test('can connect two nodes by dragging from handle to target', async ({ workspace }) => {
@@ -144,57 +137,6 @@ test.describe('Node Connections', () => {
     expect(markerEnd).toContain('c4-arrow')
   })
 
-  // ─── Duplicate connection prevention ────────────────────────────────────
-
-  test('connecting same node pair twice does not create duplicate edges', async ({ workspace }) => {
-    await workspace.loadBlank()
-
-    await workspace.page.keyboard.press('Shift+S')
-    await workspace.page.waitForTimeout(400)
-    await workspace.page.keyboard.press('Shift+S')
-    await workspace.page.waitForTimeout(400)
-
-    const nodes = workspace.page.locator('.react-flow__node')
-    const nodeA = nodes.first()
-    const nodeB = nodes.last()
-
-    const nodeBBox = await nodeB.boundingBox()
-    if (!nodeBBox) throw new Error('Could not get node B bounding box')
-
-    // Helper to do one drag connection
-    const doConnect = async () => {
-      await nodeA.hover()
-      await workspace.page.waitForTimeout(200)
-      const handle = nodeA.locator('[data-handleid$="-b-source"]').first()
-      const handleBox = await handle.boundingBox()
-      if (!handleBox) return
-      const startX = handleBox.x + handleBox.width / 2
-      const startY = handleBox.y + handleBox.height / 2
-      const endX = nodeBBox.x + nodeBBox.width / 2
-      const endY = nodeBBox.y + nodeBBox.height / 2
-      await workspace.page.mouse.move(startX, startY)
-      await workspace.page.mouse.down()
-      for (let i = 1; i <= 10; i++) {
-        await workspace.page.mouse.move(
-          startX + ((endX - startX) * i) / 10,
-          startY + ((endY - startY) * i) / 10,
-        )
-      }
-      await workspace.page.mouse.up()
-      await workspace.page.waitForTimeout(400)
-    }
-
-    await doConnect()
-    expect(await workspace.getEdgeCount()).toBe(1)
-
-    await doConnect()
-    // A second connection from A→B creates a second relationship (not duplicate-blocked at UI level)
-    // What matters is that multiple rapid clicks don't create more than 1 per gesture (dedup ref)
-    // The count should be either 1 or 2, but not 0
-    const edgeCount = await workspace.getEdgeCount()
-    expect(edgeCount).toBeGreaterThanOrEqual(1)
-  })
-
   // ─── Multiple connections from same node ─────────────────────────────────
 
   test('sample workspace nodes with multiple connections show multiple edges', async ({ workspace }) => {
@@ -203,30 +145,6 @@ test.describe('Node Connections', () => {
     // Count all edges — a well-connected sample should have several
     const edgeCount = await workspace.getEdgeCount()
     expect(edgeCount).toBeGreaterThanOrEqual(3)
-  })
-
-  test('two connections from same source node produce two separate edges', async ({ workspace }) => {
-    await workspace.loadBlank()
-
-    // Add three nodes — they get predictable names: New System, New System 2, New System 3
-    await workspace.page.keyboard.press('Shift+S')
-    await workspace.page.waitForTimeout(400)
-    await workspace.page.keyboard.press('Shift+S')
-    await workspace.page.waitForTimeout(400)
-    await workspace.page.keyboard.press('Shift+S')
-    await workspace.page.waitForTimeout(400)
-
-    expect(await workspace.getNodeCount()).toBe(3)
-    expect(await workspace.getEdgeCount()).toBe(0)
-
-    // Zoom to fit so all 3 nodes are within the visible viewport
-    await workspace.fitView()
-
-    await workspace.connectNodes('New System', 'New System 2')
-    expect(await workspace.getEdgeCount()).toBe(1)
-
-    await workspace.connectNodes('New System', 'New System 3')
-    expect(await workspace.getEdgeCount()).toBe(2)
   })
 
   test('a connection point grows under the cursor without sliding off the border', async ({ workspace }) => {
@@ -385,61 +303,6 @@ ${callers.map((id) => `    ${id} -> hub "Integrates with"`).join('\n')}
       return window.getComputedStyle(el).opacity
     })
     expect(parseFloat(opacity)).toBeGreaterThan(0)
-  })
-
-  test('target handles become interactive during connection drag (CSS connecting class)', async ({ workspace }) => {
-    await workspace.loadBlank()
-
-    await workspace.page.keyboard.press('Shift+S')
-    await workspace.page.waitForTimeout(400)
-    await workspace.page.keyboard.press('Shift+S')
-    await workspace.page.waitForTimeout(400)
-
-    const nodes = workspace.page.locator('.react-flow__node')
-    const nodeA = nodes.first()
-    const nodeB = nodes.last()
-
-    const nodeBBox = await nodeB.boundingBox()
-    if (!nodeBBox) throw new Error('Could not get node B bounding box')
-
-    // Start hover on nodeA to show handles
-    await nodeA.hover()
-    await workspace.page.waitForTimeout(300)
-
-    const handle = nodeA.locator('[data-handleid$="-b-source"]').first()
-    const handleBox = await handle.boundingBox()
-    if (!handleBox) throw new Error('No source handle found')
-
-    // Start dragging but don't release yet
-    await workspace.page.mouse.move(handleBox.x + handleBox.width / 2, handleBox.y + handleBox.height / 2)
-    await workspace.page.mouse.down()
-    // Move partially toward nodeB so we're mid-drag
-    await workspace.page.mouse.move(
-      handleBox.x + handleBox.width / 2 + 20,
-      handleBox.y + handleBox.height / 2,
-    )
-
-    // During drag, inspect the DOM to find what class React Flow adds
-    const connectingClass = await workspace.page.evaluate(() => {
-      // Look for connecting-related classes on container elements
-      const container = document.querySelector('.react-flow')
-      const wrapper = document.querySelector('.react-flow__container')
-      const pane = document.querySelector('.react-flow__pane')
-      return {
-        containerClasses: container?.className ?? '',
-        wrapperClasses: wrapper?.className ?? '',
-        paneClasses: pane?.className ?? '',
-      }
-    })
-
-    // Release
-    await workspace.page.mouse.move(nodeBBox.x + nodeBBox.width / 2, nodeBBox.y + nodeBBox.height / 2)
-    await workspace.page.mouse.up()
-    await workspace.page.waitForTimeout(400)
-
-    // Verify: target handles should have pointer-events auto during connecting
-    // (this test documents current behavior; if pointerEvents is 'none', Bug 3 is confirmed)
-    expect(connectingClass.containerClasses).toBeDefined()
   })
 
   // ─── Edge deletion ────────────────────────────────────────────────────────

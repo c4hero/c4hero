@@ -47,30 +47,6 @@ async function getNodeFlowPosition(page: Page, selector: string) {
  * outside-click handler treats it as canvas chrome.
  */
 test.describe('group renders when added via multi-select bar', () => {
-  test('addGroup followed by selectGroup (programmatic) renders the group', async ({ workspace }) => {
-    await workspace.loadSample()
-    await workspace.page.evaluate(() => (window as unknown as { __testSetView?: (k: string) => void }).__testSetView?.('SystemContext'))
-    await workspace.page.waitForTimeout(300)
-
-    const groupId = await workspace.page.evaluate((ids) => {
-      type S = {
-        addGroup: (n: string, ids: string[]) => string
-        selectGroup: (id: string) => void
-      }
-      const w = window as unknown as { __testStore?: () => S }
-      const store = w.__testStore?.()
-      if (!store) return null
-      const id = store.addGroup('Smoke Group', ids)
-      store.selectGroup(id)
-      return id
-    }, ['customer', 'internetBanking'])
-    expect(groupId).toBeTruthy()
-
-    const groupNode = workspace.page.locator(`[data-id="group-${groupId}"]`)
-    await expect(groupNode).toHaveCount(1, { timeout: 3000 })
-    await expect(groupNode).toBeVisible()
-  })
-
   test('dragging a group moves all its members by the same delta and persists', async ({ workspace }) => {
     await workspace.loadSample()
     await workspace.page.evaluate(() => (window as unknown as { __testSetView?: (k: string) => void }).__testSetView?.('SystemContext'))

@@ -194,10 +194,6 @@ export class WorkspaceHelper {
     await this.getVisibleNodeByName(name).dblclick()
   }
 
-  async rightClickNode(name: string) {
-    await this.getVisibleNodeByName(name).click({ button: 'right' })
-  }
-
   async clickCanvas(position = { x: 100, y: 100 }) {
     await this.page.locator('.react-flow__pane').click({ position })
   }
@@ -214,10 +210,6 @@ export class WorkspaceHelper {
     await this.page.mouse.down()
     await this.page.mouse.move(startX + delta.x, startY + delta.y, { steps: 12 })
     await this.page.mouse.up()
-  }
-
-  async getCanvasNodeBoxById(id: string) {
-    return this.page.locator(`.react-flow__node[data-id="${id}"]`).boundingBox()
   }
 
   async clearSelection() {
@@ -339,14 +331,6 @@ export class WorkspaceHelper {
     }
     await this.page.mouse.up()
     await this.page.waitForTimeout(400)
-  }
-
-  async getNodeHandle(name: string, side: 'source' | 'target', slot: 'a' | 'b' | 'c' = 'b') {
-    const node = this.getVisibleNodeByName(name)
-    await node.hover()
-    const handle = node.locator(`[data-handleid$="-${slot}-${side}"]`).first()
-    await handle.waitFor({ state: 'attached' })
-    return handle
   }
 
   async dragNodeHandleToNode(sourceName: string, targetName: string, side: 'source' | 'target' = 'source') {

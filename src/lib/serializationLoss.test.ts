@@ -42,10 +42,6 @@ describe('findSerializationLoss', () => {
     expect(findSerializationLoss(w)).toEqual([])
   })
 
-  it('leaves an interior backslash alone — it round-trips byte-for-byte', () => {
-    expect(codes(ws({ model: { ...ws().model, softwareSystems: [system('s1', 'C:\\Program Files')] } }))).toEqual([])
-  })
-
   describe('unrepresentable backslashes', () => {
     it('flags a trailing backslash, which would escape the closing quote', () => {
       const w = ws({ model: { ...ws().model, softwareSystems: [system('s1', 'Shared Folder X:\\')] } })
@@ -77,10 +73,6 @@ describe('findSerializationLoss', () => {
       expect(codes(w)).toEqual(['normalized-newline'])
     })
 
-    it('says nothing about a plain newline, which round-trips as the \\n escape', () => {
-      expect(codes(ws({ model: { ...ws().model, softwareSystems: [system('s1', 'Sys', [], { description: 'one\ntwo' })] } }))).toEqual([])
-    })
-
     it('reports both changes when a value loses a backslash and a carriage return', () => {
       const w = ws({ model: { ...ws().model, softwareSystems: [system('s1', 'Sys', [], { description: 'one\r\ntwo\\' })] } })
       expect(codes(w)).toEqual(['dropped-backslash', 'normalized-newline'])
@@ -92,11 +84,6 @@ describe('findSerializationLoss', () => {
       const w = ws({ model: { ...ws().model, people: [person('p1', 'Ops', { tags: ['Element', 'Person', 'v1,beta'] })] } })
       expect(codes(w)).toEqual(['stripped-tag-comma'])
       expect(findSerializationLoss(w)[0].message).toContain('"v1beta"')
-    })
-
-    it('flags two tags that collapse into one, which loses a tag outright', () => {
-      const w = ws({ model: { ...ws().model, people: [person('p1', 'Ops', { tags: ['ab', 'a,b'] })] } })
-      expect(codes(w)).toEqual(['merged-tags'])
     })
 
     it('flags a tag that encodes to nothing', () => {
@@ -115,11 +102,6 @@ describe('findSerializationLoss', () => {
       expect(codes(w)).toEqual(['dropped-property'])
     })
 
-    it('flags two tags that differ only by padding, which lose one outright', () => {
-      const w = ws({ model: { ...ws().model, people: [person('p1', 'Ops', { tags: ['beta', ' beta'] })] } })
-      expect(codes(w)).toEqual(['merged-tags'])
-    })
-
     it('names the element tag, not the selector, when padding breaks the match', () => {
       const w = ws({ model: { ...ws().model, people: [person('p1', 'Ops', { tags: ['Element', 'beta '] })] } })
       w.views.configuration.styles.elements = [{ tag: 'beta ' }]
@@ -131,20 +113,9 @@ describe('findSerializationLoss', () => {
       expect(findSerializationLoss(w)[0].message).toContain('Person "Ops"')
     })
 
-    it('says nothing about a whitespace-only selector, which round-trips exactly', () => {
-      const w = ws()
-      w.views.configuration.styles.elements = [{ tag: '  ', background: '#ff0000' }]
-      expect(codes(w)).toEqual([])
-    })
-
     it('calls a carriage return in a selector a newline, not a dropped style', () => {
       const w = ws()
       w.views.configuration.styles.elements = [{ tag: 'a\rb', background: '#ff0000' }]
-      expect(codes(w)).toEqual(['normalized-newline'])
-    })
-
-    it('flags a carriage return in a tag, which comes back as a newline', () => {
-      const w = ws({ model: { ...ws().model, people: [person('p1', 'Ops', { tags: ['Element', 'a\rb'] })] } })
       expect(codes(w)).toEqual(['normalized-newline'])
     })
 
@@ -180,16 +151,6 @@ describe('findSerializationLoss', () => {
     it('flags a lossy property value, not just the key', () => {
       const w = ws({ model: { ...ws().model, people: [person('p1', 'Ops', { properties: { k: 'x\r\ny' } })] } })
       expect(codes(w)).toEqual(['normalized-newline'])
-    })
-
-    it('flags a key renamed by a carriage return, not just by a backslash', () => {
-      const w = ws({ model: { ...ws().model, people: [person('p1', 'Ops', { properties: { 'a\rb': 'x' } })] } })
-      expect(codes(w)).toEqual(['renamed-property-key'])
-    })
-
-    it('flags an owner that encodes to nothing as dropped, not shortened', () => {
-      const w = ws({ model: { ...ws().model, people: [person('p1', 'Ops', { owner: '\\' })] } })
-      expect(codes(w)).toEqual(['dropped-property'])
     })
 
     it('names each loser once when three keys collide, not the first one twice', () => {

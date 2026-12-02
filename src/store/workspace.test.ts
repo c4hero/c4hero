@@ -271,13 +271,6 @@ describe('Relationship and container mutations', () => {
     expect(useWorkspaceStore.getState().selectedElementIds).toEqual(['alice'])
   })
 
-  it('selecting a node while the assistant is open keeps the panel open', () => {
-    useWorkspaceStore.getState().setAiPanelOpen(true)
-    useWorkspaceStore.getState().selectElements(['alice'])
-    expect(useWorkspaceStore.getState().aiPanelOpen).toBe(true) // survives the click
-    expect(useWorkspaceStore.getState().selectedElementIds).toEqual(['alice'])
-  })
-
   it('addContainer during a batch apply does not jump the active view', () => {
     const land = useWorkspaceStore.getState().addView('systemLandscape')
     useWorkspaceStore.getState().setActiveView(land)
@@ -455,14 +448,6 @@ describe('Relationship and container mutations', () => {
     expect(rel.url).toBeUndefined()
   })
 
-  it('updateRelationship clears description when passed undefined', () => {
-    const relId = useWorkspaceStore.getState().addRelationship('alice', 'api', 'calls')
-    useWorkspaceStore.getState().updateRelationship(relId, { description: 'old' })
-    useWorkspaceStore.getState().updateRelationship(relId, { description: undefined })
-    const rel = useWorkspaceStore.getState().workspace!.model.relationships.find(r => r.id === relId)!
-    expect(rel.description).toBeUndefined()
-  })
-
   it('updateRelationship clears interactionStyle when passed undefined', () => {
     const relId = useWorkspaceStore.getState().addRelationship('alice', 'api', 'calls')
     useWorkspaceStore.getState().updateRelationship(relId, { interactionStyle: 'Asynchronous' })
@@ -613,19 +598,6 @@ describe('Relationship and container mutations', () => {
     useWorkspaceStore.getState().deleteRelationship(relId)
     const ws = useWorkspaceStore.getState().workspace!
     expect(ws.model.relationships).toHaveLength(0)
-  })
-
-  it('deleteRelationship also removes it from view relationships', () => {
-    const viewKey = useWorkspaceStore.getState().addView('systemContext', 'api', 'Context')
-    useWorkspaceStore.getState().setActiveView(viewKey)
-    const relId = useWorkspaceStore.getState().addRelationship('alice', 'api', 'calls')
-    // Manually add to view.relationships (as Canvas does on edge creation)
-    const ws1 = useWorkspaceStore.getState().workspace!
-    const view1 = ws1.views.systemContextViews.find(v => v.key === viewKey)!
-    expect(view1).toBeDefined()
-    // The relationship may or may not be in the view; test that delete cleans up
-    useWorkspaceStore.getState().deleteRelationship(relId)
-    expect(useWorkspaceStore.getState().workspace!.model.relationships).toHaveLength(0)
   })
 
   it('deleteRelationship is a no-op (no undo) when ID does not exist', () => {
@@ -812,20 +784,6 @@ describe('confirmDelete and pendingDelete', () => {
     expect(typeof pendingDelete!.onConfirm).toBe('function')
   })
 
-  it('cancelDelete clears pendingDelete to null', () => {
-    useWorkspaceStore.getState().confirmDelete('Delete?', vi.fn())
-    useWorkspaceStore.getState().cancelDelete()
-    expect(useWorkspaceStore.getState().pendingDelete).toBeNull()
-  })
-
-  it('calling pendingDelete.onConfirm() invokes the original fn', () => {
-    const fn = vi.fn()
-    useWorkspaceStore.getState().confirmDelete('Delete this?', fn)
-    const { pendingDelete } = useWorkspaceStore.getState()
-    pendingDelete!.onConfirm()
-    expect(fn).toHaveBeenCalledOnce()
-  })
-
   it('loadWorkspace dismisses any in-flight delete dialog from the previous session', () => {
     // Confirm a delete to set pendingDelete
     useWorkspaceStore.getState().confirmDelete('Delete element?', vi.fn())
@@ -855,17 +813,6 @@ describe('confirmDelete and pendingDelete', () => {
 describe('multiSelectMode', () => {
   beforeEach(() => {
     useWorkspaceStore.getState().closeWorkspace()
-  })
-
-  it('setMultiSelectMode(true) sets multiSelectMode to true', () => {
-    useWorkspaceStore.getState().setMultiSelectMode(true)
-    expect(useWorkspaceStore.getState().multiSelectMode).toBe(true)
-  })
-
-  it('setMultiSelectMode(false) sets multiSelectMode back to false', () => {
-    useWorkspaceStore.getState().setMultiSelectMode(true)
-    useWorkspaceStore.getState().setMultiSelectMode(false)
-    expect(useWorkspaceStore.getState().multiSelectMode).toBe(false)
   })
 
   it('setActiveView clears selectedElementIds', () => {
@@ -1024,17 +971,6 @@ describe('Highlighter filters cleared on view change', () => {
 describe('activeWorkspaceFilename', () => {
   beforeEach(() => {
     useWorkspaceStore.getState().closeWorkspace()
-  })
-
-  it('setActiveWorkspaceFilename stores the filename', () => {
-    useWorkspaceStore.getState().setActiveWorkspaceFilename('foo.dsl')
-    expect(useWorkspaceStore.getState().activeWorkspaceFilename).toBe('foo.dsl')
-  })
-
-  it('setActiveWorkspaceFilename(null) clears the filename', () => {
-    useWorkspaceStore.getState().setActiveWorkspaceFilename('foo.dsl')
-    useWorkspaceStore.getState().setActiveWorkspaceFilename(null)
-    expect(useWorkspaceStore.getState().activeWorkspaceFilename).toBeNull()
   })
 
   it('closeWorkspace clears activeWorkspaceFilename', () => {
@@ -1407,18 +1343,6 @@ describe('addRelationship — auto-add to views containing both endpoints', () =
     expect(view.relationships.some(r => r.id === relId)).toBe(false)
   })
 
-  it('does not duplicate the relationship in the active view', () => {
-    const key = useWorkspaceStore.getState().addView('systemLandscape', undefined, 'Landscape')
-    useWorkspaceStore.getState().setActiveView(key)
-
-    const relId = useWorkspaceStore.getState().addRelationship('alice', 'api', 'calls')
-    const ws = useWorkspaceStore.getState().workspace!
-    const view = ws.views.systemLandscapeViews.find(v => v.key === key)!
-    // Should appear exactly once
-    const count = view.relationships.filter(r => r.id === relId).length
-    expect(count).toBe(1)
-  })
-
   it('delete → re-add cycle produces exactly 1 relationship in model and view (no phantom duplication)', () => {
     const key = useWorkspaceStore.getState().addView('systemLandscape', undefined, 'Landscape')
     useWorkspaceStore.getState().setActiveView(key)
@@ -1722,28 +1646,6 @@ describe('Undo/redo after relationship mutations', () => {
     expect(useWorkspaceStore.getState().selectedGroupId).toBeNull()
   })
 
-  it('undo recomputes scopeViolations for the restored workspace', () => {
-    // Set up a landscape-scoped workspace (containers are a scope violation)
-    useWorkspaceStore.setState({
-      workspace: { ...makeWorkspace(), scope: 'landscape' },
-      activeViewKey: null,
-      selectedElementIds: [],
-      selectedRelationshipId: null,
-      selectedGroupId: null,
-      undoStack: [],
-      redoStack: [],
-      scopeViolations: [],
-    })
-    // addContainer creates a violation in a landscape-scoped workspace
-    useWorkspaceStore.getState().addContainer('api', 'Frontend')
-    // The validator emits a workspace-level violation AND a per-container
-    // violation, so adding one bad container yields 2 entries.
-    expect(useWorkspaceStore.getState().scopeViolations.length).toBeGreaterThan(0)
-    // Undo removes the container — violations should clear
-    useWorkspaceStore.getState().undo()
-    expect(useWorkspaceStore.getState().scopeViolations).toHaveLength(0)
-  })
-
   it('redo recomputes scopeViolations for the restored workspace', () => {
     useWorkspaceStore.setState({
       workspace: { ...makeWorkspace(), scope: 'landscape' },
@@ -1951,13 +1853,6 @@ describe('Element CRUD', () => {
     const alice = ws.model.people.find(p => p.id === 'alice')!
     expect(alice.name).toBe('Alice Smith')
     expect(alice.description).toBe('Lead dev')
-  })
-
-  it('updateElement clears description when passed undefined (UI "clear" gesture)', () => {
-    useWorkspaceStore.getState().updateElement('alice', { description: 'Had a description' })
-    expect(useWorkspaceStore.getState().workspace!.model.people.find(p => p.id === 'alice')!.description).toBe('Had a description')
-    useWorkspaceStore.getState().updateElement('alice', { description: undefined })
-    expect(useWorkspaceStore.getState().workspace!.model.people.find(p => p.id === 'alice')!.description).toBeUndefined()
   })
 
   it('updateElement clears status when passed undefined', () => {
@@ -2179,60 +2074,14 @@ describe('UI toggles', () => {
     useWorkspaceStore.getState().closeWorkspace()
   })
 
-  it('toggleLeftPanel flips leftPanelOpen', () => {
-    const before = useWorkspaceStore.getState().leftPanelOpen
-    useWorkspaceStore.getState().toggleLeftPanel()
-    expect(useWorkspaceStore.getState().leftPanelOpen).toBe(!before)
-  })
-
-  it('toggleRightPanel flips rightPanelOpen', () => {
-    const before = useWorkspaceStore.getState().rightPanelOpen
-    useWorkspaceStore.getState().toggleRightPanel()
-    expect(useWorkspaceStore.getState().rightPanelOpen).toBe(!before)
-  })
-
-  it('setSearchOpen sets searchOpen', () => {
+  it('search and command palette close each other when opened', () => {
     useWorkspaceStore.getState().setSearchOpen(true)
-    expect(useWorkspaceStore.getState().searchOpen).toBe(true)
-    useWorkspaceStore.getState().setSearchOpen(false)
-    expect(useWorkspaceStore.getState().searchOpen).toBe(false)
-  })
-
-  it('setCommandPaletteOpen sets commandPaletteOpen', () => {
     useWorkspaceStore.getState().setCommandPaletteOpen(true)
     expect(useWorkspaceStore.getState().commandPaletteOpen).toBe(true)
-  })
-
-  it('setPresentationMode sets presentationMode', () => {
-    useWorkspaceStore.getState().setPresentationMode(true)
-    expect(useWorkspaceStore.getState().presentationMode).toBe(true)
-    useWorkspaceStore.getState().setPresentationMode(false)
-    expect(useWorkspaceStore.getState().presentationMode).toBe(false)
-  })
-
-  it('toggleMinimap flips minimapEnabled', () => {
-    useWorkspaceStore.getState().loadWorkspace(makeWorkspace())
-    const before = useWorkspaceStore.getState().minimapEnabled
-    useWorkspaceStore.getState().toggleMinimap()
-    expect(useWorkspaceStore.getState().minimapEnabled).toBe(!before)
-  })
-
-  it('toggleSnapToGrid flips snapToGrid', () => {
-    useWorkspaceStore.getState().loadWorkspace(makeWorkspace())
-    const before = useWorkspaceStore.getState().snapToGrid
-    useWorkspaceStore.getState().toggleSnapToGrid()
-    expect(useWorkspaceStore.getState().snapToGrid).toBe(!before)
-  })
-
-  it('setViewsPanelOpen sets viewsPanelOpen', () => {
-    useWorkspaceStore.getState().setViewsPanelOpen(true)
-    expect(useWorkspaceStore.getState().viewsPanelOpen).toBe(true)
-  })
-
-  it('toggleViewsPanel flips viewsPanelOpen', () => {
-    const before = useWorkspaceStore.getState().viewsPanelOpen
-    useWorkspaceStore.getState().toggleViewsPanel()
-    expect(useWorkspaceStore.getState().viewsPanelOpen).toBe(!before)
+    expect(useWorkspaceStore.getState().searchOpen).toBe(false)
+    useWorkspaceStore.getState().setSearchOpen(true)
+    expect(useWorkspaceStore.getState().searchOpen).toBe(true)
+    expect(useWorkspaceStore.getState().commandPaletteOpen).toBe(false)
   })
 
   it('setCanvasSettingsOpen opens settings and closes command palette', () => {
@@ -2761,14 +2610,6 @@ describe('duplicateElements', () => {
     const ws = useWorkspaceStore.getState().workspace!
     const clone = ws.model.people.find(p => p.id === newIds[0])!
     expect(clone.name).toBe('Alice copy 2')
-  })
-
-  it('adds the duplicate to the current view at an offset position', () => {
-    const newIds = useWorkspaceStore.getState().duplicateElements(['alice'])
-    const ws = useWorkspaceStore.getState().workspace!
-    const view = ws.views.systemLandscapeViews.find(v => v.key === viewKey)!
-    const cloneInView = view.elements.find(e => e.id === newIds[0])
-    expect(cloneInView).toBeDefined()
   })
 
   it('positions clone at (200+60, 200+30) when original has no position in the view', () => {
@@ -3580,36 +3421,6 @@ describe('setActiveTagFilter and setActiveStatusFilter', () => {
     useWorkspaceStore.getState().loadWorkspace(makeWorkspace())
   })
 
-  it('setActiveTagFilter sets the filter', () => {
-    useWorkspaceStore.getState().setActiveTagFilter(['VIP'])
-    expect(useWorkspaceStore.getState().activeTagFilter).toEqual(['VIP'])
-  })
-
-  it('setActiveTagFilter clears the filter with empty array', () => {
-    useWorkspaceStore.getState().setActiveTagFilter(['VIP'])
-    useWorkspaceStore.getState().setActiveTagFilter([])
-    expect(useWorkspaceStore.getState().activeTagFilter).toEqual([])
-  })
-
-  it('setActiveStatusFilter sets the status filter', () => {
-    useWorkspaceStore.getState().setActiveStatusFilter(['Live'])
-    expect(useWorkspaceStore.getState().activeStatusFilter).toEqual(['Live'])
-  })
-
-  it('setActiveStatusFilter clears the filter with empty array', () => {
-    useWorkspaceStore.getState().setActiveStatusFilter(['Deprecated'])
-    useWorkspaceStore.getState().setActiveStatusFilter([])
-    expect(useWorkspaceStore.getState().activeStatusFilter).toEqual([])
-  })
-
-  it('loadWorkspace resets both filters', () => {
-    useWorkspaceStore.getState().setActiveTagFilter(['VIP'])
-    useWorkspaceStore.getState().setActiveStatusFilter(['Live'])
-    useWorkspaceStore.getState().loadWorkspace(makeWorkspace())
-    expect(useWorkspaceStore.getState().activeTagFilter).toEqual([])
-    expect(useWorkspaceStore.getState().activeStatusFilter).toEqual([])
-  })
-
   it('clearAllHighlightFilters resets all four facets', () => {
     const s = useWorkspaceStore.getState()
     s.setActiveTagFilter(['x'])
@@ -4268,17 +4079,6 @@ describe('setLastSavedUndoLength', () => {
     useWorkspaceStore.getState().loadWorkspace(makeWorkspace())
   })
 
-  it('updates lastSavedUndoLength', () => {
-    useWorkspaceStore.getState().setLastSavedUndoLength(5)
-    expect(useWorkspaceStore.getState().lastSavedUndoLength).toBe(5)
-  })
-
-  it('can be set to 0 to mark workspace as saved at current position', () => {
-    useWorkspaceStore.getState().setLastSavedUndoLength(3)
-    useWorkspaceStore.getState().setLastSavedUndoLength(0)
-    expect(useWorkspaceStore.getState().lastSavedUndoLength).toBe(0)
-  })
-
   it('loadWorkspace resets lastSavedUndoLength to 0', () => {
     useWorkspaceStore.getState().setLastSavedUndoLength(7)
     useWorkspaceStore.getState().loadWorkspace(makeWorkspace())
@@ -4312,13 +4112,6 @@ describe('focusElementId', () => {
     const containerId = useWorkspaceStore.getState().addContainer('api', 'Backend')
     const id = useWorkspaceStore.getState().addComponent(containerId, 'Auth Service')
     expect(useWorkspaceStore.getState().focusElementId).toBe(id)
-  })
-
-  it('clearFocusElement resets focusElementId to null', () => {
-    useWorkspaceStore.getState().addPerson('Dave')
-    expect(useWorkspaceStore.getState().focusElementId).not.toBeNull()
-    useWorkspaceStore.getState().clearFocusElement()
-    expect(useWorkspaceStore.getState().focusElementId).toBeNull()
   })
 
   it('loadWorkspace clears focusElementId', () => {

@@ -55,10 +55,6 @@ beforeEach(() => {
 })
 
 describe('WelcomeScreen', () => {
-  it('renders without crashing', () => {
-    expect(() => render(<WelcomeScreen />)).not.toThrow()
-  })
-
   it('shows tagline', () => {
     render(<WelcomeScreen />)
     expect(screen.getByRole('heading', { name: /Diagram your architecture/ })).toBeTruthy()

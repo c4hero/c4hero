@@ -125,68 +125,6 @@ test.describe('Connection Bug Diagnostics', () => {
 
   // ─── Bug 2: Phantom connection accumulation ───────────────────────────────
 
-  test('Bug 2: model relationship count after delete+readd should be 1', async ({ workspace }) => {
-    await workspace.loadBlank()
-
-    await workspace.page.keyboard.press('Shift+S')
-    await workspace.page.waitForTimeout(400)
-    await workspace.page.keyboard.press('Shift+S')
-    await workspace.page.waitForTimeout(400)
-
-    await workspace.fitView()
-
-    // Cycle 1: add → delete → add
-    // addRelationship auto-selects the new relationship
-    await workspace.connectNodes('New System', 'New System 2')
-    await workspace.page.waitForTimeout(300)
-
-    let rels = await getRelationships(workspace.page)
-    expect(rels.length).toBe(1)
-
-    // Delete the selected relationship
-    await deleteSelectedRelationship(workspace.page)
-
-    rels = await getRelationships(workspace.page)
-    expect(rels.length).toBe(0)
-
-    // Re-add
-    await workspace.connectNodes('New System', 'New System 2')
-    await workspace.page.waitForTimeout(300)
-
-    rels = await getRelationships(workspace.page)
-    expect(rels.length).toBe(1)  // Bug 2: user reports seeing 2 here
-  })
-
-  test('Bug 2: view relationship count matches model after delete+readd', async ({ workspace }) => {
-    await workspace.loadBlank()
-
-    await workspace.page.keyboard.press('Shift+S')
-    await workspace.page.waitForTimeout(400)
-    await workspace.page.keyboard.press('Shift+S')
-    await workspace.page.waitForTimeout(400)
-
-    await workspace.fitView()
-
-    await workspace.connectNodes('New System', 'New System 2')
-    await workspace.page.waitForTimeout(300)
-
-    // Delete the auto-selected relationship
-    await deleteSelectedRelationship(workspace.page)
-
-    // Re-add
-    await workspace.connectNodes('New System', 'New System 2')
-    await workspace.page.waitForTimeout(300)
-
-    const modelRels = await getRelationships(workspace.page)
-    const viewRels = await getViewRelationships(workspace.page)
-    const edgeCount = await workspace.getEdgeCount()
-
-
-    expect(modelRels.length).toBe(1)
-    expect(viewRels.length).toBe(1)
-    expect(edgeCount).toBe(1)
-  })
-
   test('Bug 2: REPRO — click edge + Shift+Backspace + reconnect produces exactly 1 connection', async ({ workspace }) => {
     await workspace.loadBlank()
 
@@ -246,6 +184,7 @@ test.describe('Connection Bug Diagnostics', () => {
 
     expect(rels.length).toBe(1)
     expect(finalEdgeCount).toBe(1)
+    expect((await getViewRelationships(workspace.page)).length).toBe(1)
   })
 
   test('Bug 2: three delete+readd cycles — always exactly 1 connection', async ({ workspace }) => {

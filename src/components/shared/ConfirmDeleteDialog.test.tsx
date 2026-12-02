@@ -85,6 +85,7 @@ describe('ConfirmDeleteDialog', () => {
     )
     fireEvent.click(screen.getByText('Delete'))
     expect(onConfirm).toHaveBeenCalledOnce()
+    expect(onCancel).not.toHaveBeenCalled()
   })
 
   it('clicking "Cancel" button calls onCancel', () => {
@@ -97,6 +98,7 @@ describe('ConfirmDeleteDialog', () => {
     )
     fireEvent.click(screen.getByText('Cancel'))
     expect(onCancel).toHaveBeenCalledOnce()
+    expect(onConfirm).not.toHaveBeenCalled()
   })
 
   it('clicking the backdrop (fixed overlay) calls onCancel', () => {
@@ -172,42 +174,6 @@ describe('ConfirmDeleteDialog', () => {
     )
     const dialog = screen.getByRole('dialog')
     expect(dialog.getAttribute('aria-modal')).toBe('true')
-  })
-
-  it('renders both Cancel and Delete buttons', () => {
-    render(
-      <ConfirmDeleteDialog
-        message="Delete?"
-        onConfirm={onConfirm}
-        onCancel={onCancel}
-      />
-    )
-    expect(screen.getByText('Cancel')).toBeTruthy()
-    expect(screen.getByText('Delete')).toBeTruthy()
-  })
-
-  it('does not call onConfirm when Cancel is clicked', () => {
-    render(
-      <ConfirmDeleteDialog
-        message="Delete?"
-        onConfirm={onConfirm}
-        onCancel={onCancel}
-      />
-    )
-    fireEvent.click(screen.getByText('Cancel'))
-    expect(onConfirm).not.toHaveBeenCalled()
-  })
-
-  it('does not call onCancel when Delete is clicked', () => {
-    render(
-      <ConfirmDeleteDialog
-        message="Delete?"
-        onConfirm={onConfirm}
-        onCancel={onCancel}
-      />
-    )
-    fireEvent.click(screen.getByText('Delete'))
-    expect(onCancel).not.toHaveBeenCalled()
   })
 
   it('other keys do not trigger callbacks', () => {

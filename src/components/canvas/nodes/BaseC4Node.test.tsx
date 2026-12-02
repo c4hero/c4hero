@@ -247,14 +247,6 @@ describe('BaseC4Node', () => {
     expect(node.querySelector('span[aria-hidden="true"]')).not.toBeNull()
   })
 
-  it('falls back to a dashed border line for external elements when borderStyle has no line token', () => {
-    const { node } = renderNode({
-      props: { isExternal: true, borderStyle: '2px', chipLabel: 'External' },
-    })
-    expect(node).not.toBeNull()
-    expect(screen.getByText('External')).toBeTruthy()
-  })
-
   it('hides description and technology and clamps name to one line in compact zoom', () => {
     const { node } = renderNode({ zoom: 0.3, props: { technology: 'React' } })
     expect(screen.queryByText('Handles payments')).toBeNull()

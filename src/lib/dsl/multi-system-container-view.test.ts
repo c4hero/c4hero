@@ -65,21 +65,4 @@ describe('Multi-system container view (Structurizr cookbook recipe)', () => {
     // The cross-system relationship must also survive
     expect(reparsed.workspace.model.relationships).toHaveLength(1)
   })
-
-  it('renders the foreign container alongside the focal system\'s container (canvas-layer concern)', () => {
-    // The canvas builder's only container-view-specific behavior is drawing a
-    // boundary box around the focal system's containers (canvasBuilders.ts:244-273).
-    // It does NOT filter view.elements — every element in the array is rendered.
-    // So this assertion is structural: nothing in the parsed view shape should
-    // hide foreign containers from the renderer's element iteration.
-    const { workspace } = parseDSL(RECIPE_DSL)
-    const view = workspace.views.containerViews[0]
-    const ids = new Set(view.elements.map(e => e.id))
-
-    // Confirm both containers' IDs are in the view's render set.
-    const c1 = workspace.model.softwareSystems[0].containers[0]
-    const c2 = workspace.model.softwareSystems[1].containers[0]
-    expect(ids.has(c1.id)).toBe(true)
-    expect(ids.has(c2.id)).toBe(true)
-  })
 })

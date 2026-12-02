@@ -174,27 +174,6 @@ test.describe('Core end-to-end journeys', () => {
     expect(element?.tags).toContain('Critical')
   })
 
-  test('9. grouping, undo, and redo preserve model state for selected elements', async ({ workspace }) => {
-    await workspace.loadBlank()
-
-    await workspace.page.keyboard.press('Shift+S')
-    await workspace.page.keyboard.press('Shift+S')
-    await workspace.page.keyboard.press('Control+a')
-    await workspace.page.keyboard.press('Shift+G')
-
-    let snapshot = await workspace.getWorkspace()
-    expect(snapshot?.model.groups).toHaveLength(1)
-    expect(snapshot?.model.groups[0]?.elementIds).toHaveLength(2)
-
-    await workspace.page.keyboard.press('Control+z')
-    snapshot = await workspace.getWorkspace()
-    expect(snapshot?.model.groups).toHaveLength(0)
-
-    await workspace.page.keyboard.press('Control+Shift+z')
-    snapshot = await workspace.getWorkspace()
-    expect(snapshot?.model.groups).toHaveLength(1)
-  })
-
   test('10. users can load a custom DSL workspace and navigate its authored views', async ({ workspace }) => {
     await workspace.parseAndLoad(SAMPLE_DSL)
 

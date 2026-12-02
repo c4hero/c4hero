@@ -177,7 +177,7 @@ describe('ZoomHoverCard interactions', () => {
     expect(onClick).not.toHaveBeenCalled()
   })
 
-  it('applies and clears hover styling on view rows and the new-diagram button', () => {
+  it('clears hover styling on view rows', () => {
     loadWs()
     render(<ZoomHoverCard element={systemElement} typeColor="#3b82f6" />)
 
@@ -185,10 +185,5 @@ describe('ZoomHoverCard interactions', () => {
     fireEvent.mouseEnter(row)
     fireEvent.mouseLeave(row)
     expect(row.style.backgroundColor).toBe('transparent')
-
-    const newDiagram = screen.getByText('New diagram').closest('button') as HTMLButtonElement
-    fireEvent.mouseEnter(newDiagram)
-    fireEvent.mouseLeave(newDiagram)
-    expect(newDiagram).toBeTruthy()
   })
 })
