@@ -286,6 +286,7 @@ export function deriveInstanceRelationships(model: Model, environmentName?: stri
                         lineStyle: rel.lineStyle,
                         tags: [...rel.tags],
                         properties: {},
+                        ...(rel.status ? { status: rel.status } : {}),
                         // Instances show their element's perspectives, so the
                         // relationship between them shows the relationship's.
                         ...(rel.perspectives?.length ? { perspectives: rel.perspectives } : {}),

@@ -403,6 +403,7 @@ function isRelationshipShape(value: unknown): boolean {
   if ('description' in value && value.description !== undefined && typeof value.description !== 'string') return false
   if ('technology' in value && value.technology !== undefined && typeof value.technology !== 'string') return false
   if ('url' in value && value.url !== undefined && typeof value.url !== 'string') return false
+  if ('status' in value && value.status !== undefined && !isElementStatusValue(value.status)) return false
   if ('interactionStyle' in value && value.interactionStyle !== undefined && !['Synchronous', 'Asynchronous'].includes(String(value.interactionStyle))) return false
   if ('lineStyle' in value && value.lineStyle !== undefined && !['Curved', 'Straight', 'Orthogonal'].includes(String(value.lineStyle))) return false
   return isPropertyLayoutShape(value)
@@ -536,6 +537,9 @@ export function loadFromLocalStorage(): Workspace | null {
     forEachElementHelper(workspace, (element) => {
       if (element.status !== undefined) element.status = normalizeElementStatus(element.status)
     })
+    for (const rel of workspace.model.relationships) {
+      if (rel.status !== undefined) rel.status = normalizeElementStatus(rel.status)
+    }
   }
   return workspace
 }

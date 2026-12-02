@@ -522,7 +522,7 @@ function viewConcept(ctx: Ctx, view: View): Concept {
   }
 
   const dynamic = view.type === 'dynamic'
-  const rows: string[][] = []
+  const viewRelRows: { rel: Relationship; from: string; to: string; description: string; order?: string }[] = []
   for (const riv of view.relationships) {
     const rel = ctx.relById.get(riv.id)
     if (!rel) continue
@@ -530,17 +530,30 @@ function viewConcept(ctx: Ctx, view: View): Concept {
     // they are absent does `response` mean "the model relationship, reversed".
     const from = riv.sourceId ?? (riv.response ? rel.destinationId : rel.sourceId)
     const to = riv.destinationId ?? (riv.response ? rel.sourceId : rel.destinationId)
-    const description = riv.description ?? rel.description ?? ''
-    const row = [endpoint(ctx, from), endpoint(ctx, to), escapeInline(description)]
-    if (dynamic) row.unshift(escapeInline(riv.order ?? ''))
-    rows.push(row)
+    viewRelRows.push({ rel, from, to, description: riv.description ?? rel.description ?? '', order: riv.order })
   }
   // An `include *` view also shows the relationships Structurizr implies
   // between the elements it shows, as the canvas does (#230).
   for (const implied of wildcardImpliedRelationships(ctx.ws.model, view)) {
-    rows.push([endpoint(ctx, implied.sourceId), endpoint(ctx, implied.destinationId), escapeInline(implied.relationship.description ?? '')])
+    viewRelRows.push({
+      rel: implied.relationship,
+      from: implied.sourceId,
+      to: implied.destinationId,
+      description: implied.relationship.description ?? '',
+    })
   }
-  const headers = dynamic ? ['Step', 'From', 'To', 'Description'] : ['From', 'To', 'Description']
+  const hasStatus = viewRelRows.some((r) => !!r.rel.status)
+  const rows: string[][] = viewRelRows.map((entry) => {
+    const row = [endpoint(ctx, entry.from), endpoint(ctx, entry.to), escapeInline(entry.description)]
+    if (dynamic) row.unshift(escapeInline(entry.order ?? ''))
+    if (hasStatus) row.push(escapeInline(entry.rel.status ?? ''))
+    return row
+  })
+  const headers = [
+    ...(dynamic ? ['Step'] : []),
+    'From', 'To', 'Description',
+    ...(hasStatus ? ['Status'] : []),
+  ]
 
   const body = [
     view.description ? blockText(view.description) : '',
@@ -558,15 +571,22 @@ function viewConcept(ctx: Ctx, view: View): Concept {
 // ─── Body sections ───────────────────────────────────────────────────
 
 function relationshipTable(ctx: Ctx, elementId: string): BodySection {
+  const rels = ctx.relsOf.get(elementId) ?? []
+  const hasStatus = rels.some((r) => !!r.status)
   const rows: string[][] = []
-  for (const rel of ctx.relsOf.get(elementId) ?? []) {
+  for (const rel of rels) {
     const source = ctx.instanceOf.get(rel.sourceId) ?? rel.sourceId
     const outgoing = source === elementId
     // A self-relationship shows once, as outgoing.
     const other = outgoing ? rel.destinationId : rel.sourceId
-    rows.push([outgoing ? '->' : '<-', endpoint(ctx, other), escapeInline(rel.description ?? ''), escapeInline(rel.technology ?? '')])
+    const row = [outgoing ? '->' : '<-', endpoint(ctx, other), escapeInline(rel.description ?? ''), escapeInline(rel.technology ?? '')]
+    if (hasStatus) row.push(escapeInline(rel.status ?? ''))
+    rows.push(row)
   }
-  return rows.length ? section('Relationships', table(['Direction', 'Element', 'Description', 'Technology'], rows)) : ''
+  const headers = hasStatus
+    ? ['Direction', 'Element', 'Description', 'Technology', 'Status']
+    : ['Direction', 'Element', 'Description', 'Technology']
+  return rows.length ? section('Relationships', table(headers, rows)) : ''
 }
 
 /** A relationship endpoint: a link to the element, or to the element an

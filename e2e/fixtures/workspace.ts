@@ -58,6 +58,7 @@ type WorkspaceSnapshot = {
       interactionStyle?: string
       lineStyle?: string
       url?: string
+      status?: string
     }>
     groups: Array<{ id: string; name: string; elementIds: string[] }>
   }

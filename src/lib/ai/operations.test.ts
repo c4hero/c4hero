@@ -362,6 +362,19 @@ describe('applyEditPlan — parent-type and existence guards', () => {
     expect(result.appliedCount).toBe(1)
     expect(result.skippedCount).toBe(1)
   })
+
+  it('applies valid lifecycle status in updateRelationship and drops invalid status', () => {
+    const ws = makeWorkspace()
+    const actions = fakeActions()
+    applyEditPlan({
+      operations: [
+        { op: 'updateRelationship', id: 'r1', status: 'Deprecated' },
+        { op: 'updateRelationship', id: 'r2', description: 'Reads', status: 'x'.repeat(200) },
+      ],
+    }, actions, ws)
+    expect(actions.updateRelationship).toHaveBeenCalledWith('r1', { status: 'Deprecated' })
+    expect(actions.updateRelationship).toHaveBeenCalledWith('r2', { description: 'Reads' })
+  })
 })
 
 describe('applyEditPlan — tags / status / owner (TEA-45)', () => {

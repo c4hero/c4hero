@@ -531,6 +531,9 @@ deploymentEnvironment "Prod" {
     expect(screen.getByText('mTLS')).toBeTruthy()
     expect(screen.queryByRole('button', { name: /add perspective/i })).toBeNull()
     expect(screen.queryByLabelText('Edit Security perspective')).toBeNull()
+    const statusGroup = screen.getByTestId('relationship-status')
+    const liveBtn = statusGroup.querySelector('button[aria-label="Status: Live"]') as HTMLButtonElement
+    expect(liveBtn.disabled).toBe(true)
   })
 
   it('still offers them on a relationship in the root file', async () => {
@@ -540,6 +543,27 @@ deploymentEnvironment "Prod" {
     render(<RightPanel />)
     expect(screen.getByText('TLS 1.3')).toBeTruthy()
     expect(screen.getByRole('button', { name: /add perspective/i })).toBeTruthy()
+    const statusGroup = screen.getByTestId('relationship-status')
+    const deprecatedBtn = statusGroup.querySelector('button[aria-label="Status: Deprecated"]') as HTMLButtonElement
+    expect(deprecatedBtn.disabled).toBe(false)
+  })
+
+  it('sets, discovers workspace-only, and clears lifecycle status on a relationship', async () => {
+    const user = userEvent.setup()
+    const ws = makeWs()
+    ws.model.relationships[0].status = 'Proposed'
+    useWorkspaceStore.getState().loadWorkspace(ws)
+    useWorkspaceStore.getState().selectRelationship('rel1')
+    render(<RightPanel />)
+
+    const statusGroup = screen.getByTestId('relationship-status')
+    expect(statusGroup.querySelector('button[aria-label="Status: Proposed"]')?.getAttribute('aria-pressed')).toBe('true')
+
+    await user.click(screen.getByRole('button', { name: 'Status: Deprecated' }))
+    expect(useWorkspaceStore.getState().workspace?.model.relationships[0].status).toBe('Deprecated')
+
+    await user.click(screen.getByRole('button', { name: 'Status: Not set' }))
+    expect(useWorkspaceStore.getState().workspace?.model.relationships[0].status).toBeUndefined()
   })
 
   it('offers no add or edit on a deployment node the file owns', async () => {

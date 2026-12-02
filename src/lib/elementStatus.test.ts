@@ -98,6 +98,18 @@ describe('statusesInWorkspace', () => {
       .toEqual(['Beyond MVP', 'Live'])
   })
 
+  it('discovers statuses present only on relationships and deduplicates against elements', () => {
+    const workspace = ws(['Live'])
+    workspace.model.relationships.push(
+      { id: 'r1', sourceId: 'p0', destinationId: 'p0', tags: ['Relationship'], properties: {}, status: 'Live' },
+      { id: 'r2', sourceId: 'p0', destinationId: 'p0', tags: ['Relationship'], properties: {}, status: 'Under review' },
+      { id: 'r3', sourceId: 'p0', destinationId: 'p0', tags: ['Relationship'], properties: {}, status: 'Under review' },
+    )
+    expect(statusesInWorkspace(workspace)).toEqual(['Live', 'Under review'])
+    expect(elementStatusVocabulary([], workspace))
+      .toEqual(['Live', 'Planned', 'Deprecated', 'Removed', 'Under review'])
+  })
+
   it('is empty for no workspace', () => {
     expect(statusesInWorkspace(null)).toEqual([])
   })

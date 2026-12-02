@@ -8,8 +8,8 @@ vi.mock('@xyflow/react', async () => {
   const actual = await vi.importActual<typeof import('@xyflow/react')>('@xyflow/react')
   return {
     ...actual,
-    BaseEdge: ({ id, path, markerStart, markerEnd }: { id: string; path: string; markerStart?: string; markerEnd?: string }) => (
-      <path data-testid={id} d={path} markerStart={markerStart} markerEnd={markerEnd} />
+    BaseEdge: ({ id, path, markerStart, markerEnd, style }: { id: string; path: string; markerStart?: string; markerEnd?: string; style?: React.CSSProperties }) => (
+      <path data-testid={id} d={path} markerStart={markerStart} markerEnd={markerEnd} style={style} />
     ),
     EdgeLabelRenderer: ({ children }: { children: React.ReactNode }) => <>{children}</>,
     getStraightPath: () => ['M0,0 L100,0', 50, 0],
@@ -155,5 +155,90 @@ describe('RelationshipEdge markers', () => {
     expect(markerIdSuffix('abc-1')).toBe('abc-1')
     expect(markerIdSuffix('rel#2')).not.toBe(markerIdSuffix('rel_23_2'))
     expect(markerIdSuffix('a b')).not.toBe(markerIdSuffix('a_b'))
+  })
+})
+
+describe('RelationshipEdge lifecycle status', () => {
+  function renderStatusEdge(
+    relPatch: Partial<typeof relationship> & { status?: string; description?: string; technology?: string } = {},
+    relStyle?: { tag: string; dashed?: boolean; opacity?: number },
+  ) {
+    return render(
+      <svg>
+        <RelationshipEdge
+          id="edge-status"
+          sourceX={0}
+          sourceY={0}
+          targetX={240}
+          targetY={0}
+          sourcePosition={Position.Right}
+          targetPosition={Position.Left}
+          selected={false}
+          data={{
+            relationship: {
+              ...relationship,
+              description: 'Calls API',
+              technology: 'HTTPS',
+              ...relPatch,
+            },
+            relationshipStyle: relStyle,
+          }}
+        />
+      </svg>,
+    )
+  }
+
+  it('renders no status dot when status is unset', () => {
+    renderStatusEdge({ status: undefined })
+    expect(screen.queryByTestId('relationship-status-dot')).toBeNull()
+  })
+
+  it('renders a themed status dot for built-in statuses and a deterministic hsl color for custom statuses', () => {
+    const builtIn = renderStatusEdge({ status: 'Deprecated' })
+    const dot = screen.getByTestId('relationship-status-dot')
+    expect(dot.getAttribute('aria-label')).toBe('Status: Deprecated')
+    expect(dot.getAttribute('style')).toContain('--color-status-deprecated')
+    builtIn.unmount()
+
+    renderStatusEdge({ status: 'Awaiting sign-off' })
+    const customDot = screen.getByTestId('relationship-status-dot')
+    expect(customDot.getAttribute('aria-label')).toBe('Status: Awaiting sign-off')
+    expect(customDot.getAttribute('style')).not.toContain('--color-status-')
+    expect(customDot.style.background).toBeTruthy()
+  })
+
+  it('shows a status indicator even when the relationship has no description or technology', () => {
+    renderStatusEdge({ description: undefined, technology: undefined, status: 'Planned' })
+    expect(screen.getByTestId('relationship-status-dot')).toBeTruthy()
+    expect(screen.getByText('Planned')).toBeTruthy()
+  })
+
+  it('applies subtle semantic styling for Planned, Deprecated, and Removed while respecting explicit relationship styles', () => {
+    const planned = renderStatusEdge({ status: 'Planned' })
+    expect(screen.getByTestId('edge-status').style.strokeDasharray).not.toBe('')
+    planned.unmount()
+
+    const plannedSolidOverride = renderStatusEdge({ status: 'Planned' }, { tag: 'Relationship', dashed: false })
+    expect(screen.getByTestId('edge-status').style.strokeDasharray).toBe('')
+    plannedSolidOverride.unmount()
+
+    const deprecated = renderStatusEdge({ status: 'Deprecated' })
+    expect(Number(screen.getByTestId('edge-status').style.opacity)).toBeCloseTo(0.78)
+    deprecated.unmount()
+
+    const removed = renderStatusEdge({ status: 'Removed' })
+    expect(Number(screen.getByTestId('edge-status').style.opacity)).toBeCloseTo(0.55)
+    expect(screen.getByText('Calls API').style.textDecoration).toBe('line-through')
+    removed.unmount()
+
+    renderStatusEdge({ status: 'Removed' }, { tag: 'Relationship', opacity: 0.9 })
+    expect(Number(screen.getByTestId('edge-status').style.opacity)).toBeCloseTo(0.9)
+  })
+
+  it('includes the status in the hover tooltip', () => {
+    const { container } = renderStatusEdge({ status: 'Proposed' })
+    const hoverPath = container.querySelector('path[stroke="transparent"]') as SVGPathElement
+    fireEvent.mouseEnter(hoverPath)
+    expect(screen.getByText('Proposed')).toBeTruthy()
   })
 })

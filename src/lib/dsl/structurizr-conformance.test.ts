@@ -1768,4 +1768,51 @@ describe.skipIf(!CLI_AVAILABLE)('Structurizr CLI perspectives conformance', () =
         expect(dsl).toContain('"Security" "mTLS enforced" "High"')
         expect(validate(dsl)).toBeNull()
     })
+
+    it('round-trips built-in and custom c4hero.status properties on relationships through the real Structurizr CLI', () => {
+        const { workspace, errors } = parseDSL(`
+            workspace "Relationship Status Conformance" {
+                model {
+                    u = person "User"
+                    a = softwareSystem "API"
+                    b = softwareSystem "Legacy"
+                    u -> a "Calls" "HTTPS" {
+                        properties {
+                            "c4hero.status" "Live"
+                        }
+                    }
+                    a -> b "Migrates from" "gRPC" {
+                        properties {
+                            "c4hero.status" "Deprecated"
+                            "sla" "best-effort"
+                        }
+                    }
+                    u -> b "Planned direct flow" {
+                        properties {
+                            "c4hero.status" "Awaiting sign-off"
+                        }
+                    }
+                }
+                views {
+                    systemLandscape "Landscape" {
+                        include *
+                    }
+                }
+            }
+        `)
+        expect(errors).toEqual([])
+        expect(workspace.model.relationships.map(r => r.status)).toEqual(['Live', 'Deprecated', 'Awaiting sign-off'])
+
+        const dsl = serializeDSL(workspace)
+        expect(validate(dsl)).toBeNull()
+
+        const exported = exportModel(dsl)
+        const rels = allRelationships(exported)
+        expect(rels.find(r => r.description === 'Calls')?.properties?.['c4hero.status']).toBe('Live')
+        expect(rels.find(r => r.description === 'Migrates from')?.properties).toMatchObject({
+            'c4hero.status': 'Deprecated',
+            sla: 'best-effort',
+        })
+        expect(rels.find(r => r.description === 'Planned direct flow')?.properties?.['c4hero.status']).toBe('Awaiting sign-off')
+    })
 })

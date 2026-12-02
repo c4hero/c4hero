@@ -19,3 +19,33 @@ test('Escape saves custom statuses for the inspector and highlighter', async ({ 
   await page.getByTestId('highlighter-segment-status').click()
   await expect(page.getByRole('dialog', { name: /Highlight by Status/ }).getByRole('button', { name: /^Proposed\b/ })).toBeVisible()
 })
+
+test('custom statuses discovered only on relationships appear in inspector and highlighter', async ({ workspace }) => {
+  await workspace.parseAndLoad(`
+    workspace "Rel Status" {
+      model {
+        a = softwareSystem "Gateway"
+        b = softwareSystem "Billing"
+        a -> b "Migrating" "gRPC" {
+          properties {
+            "c4hero.status" "Shadow Traffic"
+          }
+        }
+      }
+      views {
+        systemLandscape "Land" { include * }
+      }
+    }
+  `)
+  const page = workspace.page
+  const edgeDot = page.getByTestId('relationship-status-dot').first()
+  await expect(edgeDot).toBeVisible()
+  await expect(edgeDot).toHaveAttribute('data-status', 'Shadow Traffic')
+
+  await workspace.clickRelationship()
+  await expect(page.getByTestId('relationship-status').getByRole('button', { name: 'Status: Shadow Traffic', exact: true })).toHaveAttribute('aria-pressed', 'true')
+
+  await page.getByTestId('highlighter-segment-status').click()
+  const dialog = page.getByRole('dialog', { name: /Highlight by Status/ })
+  await expect(dialog.getByRole('button', { name: /^Shadow Traffic\b/ })).toBeVisible()
+})

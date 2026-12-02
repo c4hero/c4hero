@@ -486,4 +486,99 @@ workspace {
     expect(app.status).toBe('Deprecated')
     expect(app.properties['c4hero.status']).toBeUndefined()
   })
+
+  it('round-trips built-in and custom statuses on relationships via c4hero.status', () => {
+    for (const status of ['Live', 'Planned', 'Deprecated', 'Removed', 'Awaiting sign-off'] as const) {
+      const dsl = serializeDSL(relWs({ status }))
+      expect(dsl).not.toMatch(/^\s*status\s/m)
+      expect(dsl).toContain(`"c4hero.status" "${status}"`)
+      const { workspace: parsed, errors } = parseDSL(dsl)
+      expect(errors).toHaveLength(0)
+      const rel = parsed.model.relationships[0]
+      expect(rel.status).toBe(status)
+      expect(rel.properties['c4hero.status']).toBeUndefined()
+      expect(serializeDSL(parsed)).toBe(dsl)
+    }
+  })
+
+  it('omits relationship properties block when status is unset and no other properties exist', () => {
+    const dsl = serializeDSL(relWs({}))
+    expect(dsl).not.toContain('c4hero.status')
+    expect(dsl).not.toContain('properties {')
+  })
+
+  it('hoists valid c4hero.status on a relationship and preserves unrepresentable values as plain properties', () => {
+    const valid = serializeDSL(relWs({ properties: { other: 'x', 'c4hero.status': '  Proposed  ' } }))
+    const parsedValid = parseDSL(valid)
+    expect(parsedValid.errors).toHaveLength(0)
+    expect(parsedValid.workspace.model.relationships[0].status).toBe('Proposed')
+    expect(parsedValid.workspace.model.relationships[0].properties['c4hero.status']).toBeUndefined()
+
+    const invalid = serializeDSL(relWs({ properties: { 'c4hero.status': 'one\ntwo' } }))
+    const parsedInvalid = parseDSL(invalid)
+    expect(parsedInvalid.errors).toHaveLength(0)
+    expect(parsedInvalid.workspace.model.relationships[0].status).toBeUndefined()
+    expect(parsedInvalid.workspace.model.relationships[0].properties['c4hero.status']).toBe('one\ntwo')
+  })
+
+  it('derived relationship status wins over colliding user property, byte-identically', () => {
+    const dsl1 = serializeDSL(relWs({ status: 'Deprecated', properties: { 'c4hero.status': 'Live' } }))
+    expect(dsl1).toContain('"c4hero.status" "Deprecated"')
+    expect(dsl1).not.toContain('"Live"')
+    const { workspace: parsed, errors } = parseDSL(dsl1)
+    expect(errors).toHaveLength(0)
+    expect(parsed.model.relationships[0].status).toBe('Deprecated')
+    expect(serializeDSL(parsed)).toBe(dsl1)
+  })
+})
+
+describe('relationship status with !include in properties block', () => {
+  const ROOT = `workspace "Inc" {
+    model {
+        a = softwareSystem "A"
+        b = softwareSystem "B"
+        a -> b "Calls" {
+            properties {
+                !include rel-props.dsl
+            }
+        }
+    }
+    views {
+        systemLandscape "Land" { include * }
+    }
+}`
+  const PROPS = `"c4hero.status" "Live"\n"tier" "1"\n`
+
+  it('preserves included status on load, overrides on edit, and inlines without status on clear', async () => {
+    const { loadWorkspaceDocument } = await import('@/lib/workspaceDocument')
+    const { serializeRoot } = await import('@/lib/includeWriteback')
+    const readInclude = async (path: string) => (path === 'rel-props.dsl' ? PROPS : null)
+
+    const loaded = await loadWorkspaceDocument({ content: ROOT, readInclude })
+    expect(loaded.errors).toEqual([])
+    expect(loaded.workspace.model.relationships[0].status).toBe('Live')
+
+    // Unedited save keeps the !include without duplicating c4hero.status.
+    const unchanged = serializeRoot(loaded.workspace)
+    expect(unchanged).toContain('!include rel-props.dsl')
+    expect(unchanged).not.toContain('"c4hero.status"')
+
+    // Editing status appends an override after the !include.
+    loaded.workspace.model.relationships[0].status = 'Deprecated'
+    const edited = serializeRoot(loaded.workspace)
+    expect(edited).toContain('!include rel-props.dsl')
+    expect(edited).toContain('"c4hero.status" "Deprecated"')
+    const reloadedEdit = await loadWorkspaceDocument({ content: edited, readInclude })
+    expect(reloadedEdit.workspace.model.relationships[0].status).toBe('Deprecated')
+
+    // Clearing status inlines the remaining properties and drops c4hero.status so reload stays cleared.
+    reloadedEdit.workspace.model.relationships[0].status = undefined
+    const cleared = serializeRoot(reloadedEdit.workspace)
+    expect(cleared).not.toContain('!include rel-props.dsl')
+    expect(cleared).not.toContain('c4hero.status')
+    expect(cleared).toContain('"tier" "1"')
+    const reloadedClear = await loadWorkspaceDocument({ content: cleared, readInclude })
+    expect(reloadedClear.workspace.model.relationships[0].status).toBeUndefined()
+    expect(reloadedClear.workspace.model.relationships[0].properties.tier).toBe('1')
+  })
 })

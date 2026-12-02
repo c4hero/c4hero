@@ -5,11 +5,12 @@ export type InteractionStyle = 'Synchronous' | 'Asynchronous'
 export type LayoutDirection = 'TB' | 'BT' | 'LR' | 'RL'
 /** The lifecycle statuses c4hero ships with. */
 export type BuiltInElementStatus = 'Live' | 'Planned' | 'Deprecated' | 'Removed'
-/** An element's lifecycle status. Open on purpose: the built-ins cannot express
- *  every lifecycle position a team needs, and a value c4hero does not know must
- *  never be silently dropped. `string & {}` keeps editor completion on the
- *  built-ins while accepting a user-declared or file-discovered status.
- *  See `@/lib/elementStatus` for the vocabulary and validation rules. */
+/** An element's or relationship's lifecycle status. Open on purpose: the
+ *  built-ins cannot express every lifecycle position a team needs, and a value
+ *  c4hero does not know must never be silently dropped. `string & {}` keeps
+ *  editor completion on the built-ins while accepting a user-declared or
+ *  file-discovered status. See `@/lib/elementStatus` for the vocabulary and
+ *  validation rules. */
 export type ElementStatus = BuiltInElementStatus | (string & {})
 export type LineStyle = 'Curved' | 'Straight' | 'Orthogonal'
 
@@ -169,6 +170,7 @@ export interface Relationship {
   interactionStyle?: InteractionStyle
   lineStyle?: LineStyle
   url?: string
+  status?: ElementStatus
   tags: string[]
   properties: Record<string, string>
   perspectives?: Perspective[]

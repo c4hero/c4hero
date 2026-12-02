@@ -59,6 +59,15 @@ describe('serializeContext', () => {
     expect(text).toContain('RELATIONSHIPS')
     expect(text).toContain('(none)')
   })
+
+  it('includes lifecycle status on elements and relationships when present', () => {
+    const ws = makeWorkspace()
+    ws.model.softwareSystems[0].containers[0].status = 'Live'
+    ws.model.relationships[0].status = 'Deprecated'
+    const text = serializeContext(ws)
+    expect(text).toContain('web | container | Web App | React | Storefront UI | status: Live')
+    expect(text).toContain('r1 | Customer -> Web App | Browses | - | status: Deprecated')
+  })
 })
 
 describe('viewLabel / serializeViewContext', () => {

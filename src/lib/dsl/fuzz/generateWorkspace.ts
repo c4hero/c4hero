@@ -235,6 +235,7 @@ export function generateWorkspace(seed: number, opts: GenerateOptions = {}): Wor
       properties: props(),
       interactionStyle: maybe(0.3, () => pick(['Synchronous', 'Asynchronous'] as InteractionStyle[])),
       lineStyle: maybe(0.3, () => pick(['Curved', 'Straight', 'Orthogonal'] as LineStyle[])),
+      status: maybe(0.3, () => pick(['Live', 'Planned', 'Deprecated', 'Removed', 'Awaiting sign-off'] as ElementStatus[])),
       url: maybe(0.15, () => (relax.invalidUrls && chance(0.5) ? pick(BAD_URLS) : pick(URLS))),
     })
   }

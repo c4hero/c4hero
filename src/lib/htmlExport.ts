@@ -10,6 +10,7 @@ import type {
 import { applyAutoLayout, type LayoutBoundaryCluster } from '@/lib/canvasLayout'
 import { THEMES } from '@/lib/themes'
 import { normalizeSafeExternalUrl } from '@/lib/safeUrl'
+import { elementStatusVocabulary, statusColor } from '@/lib/elementStatus'
 import { wildcardImpliedRelationships } from '@/lib/dsl/wildcard'
 import { buildFlowFrames } from '@/lib/flowPlayback'
 import { resolveTechIcon, techIconColor, type TechIconSlug } from '@/lib/techIcons/registry'
@@ -118,6 +119,7 @@ interface RenderNode {
 }
 
 interface RenderEdge {
+  id: string
   x1: number
   y1: number
   x2: number
@@ -129,6 +131,8 @@ interface RenderEdge {
   order?: string
   dashed: boolean
   color?: string
+  status?: string
+  statusColor?: string
 }
 
 interface ViewerFlowStep {
@@ -183,18 +187,32 @@ interface ViewerElement {
   perspectives?: Perspective[]
 }
 
+interface ViewerRelationship {
+  source: string
+  destination: string
+  description?: string
+  technology?: string
+  status?: string
+  tags?: string[]
+  url?: string
+  perspectives?: Perspective[]
+}
+
 export function exportWorkspaceAsHtml(workspace: Workspace, options: HtmlExportOptions = {}): string {
   const themeStyles = options.themeStyles ?? THEMES.structurizr
   const background = options.background ?? '#0a0f14'
   const title = options.title ?? workspace.name ?? 'Architecture'
   const drillTargets = buildDrillTargets(workspace)
 
-  const views = exportableViews(workspace).map((view) =>
+  const exportedViews = exportableViews(workspace)
+  const views = exportedViews.map((view) =>
     layoutView(workspace, view, themeStyles, drillTargets, options.techIcons),
   )
 
   const elements = buildElementDetails(workspace, drillTargets)
-  const perspectiveNames = collectViewerPerspectives(elements)
+  const relationships = buildRelationshipDetails(workspace, exportedViews)
+  const perspectiveNames = collectViewerPerspectives(elements, relationships)
+  const statusNames = collectViewerStatuses(workspace, elements, relationships)
   const data = {
     title,
     views: views.map((view) => ({
@@ -205,7 +223,9 @@ export function exportWorkspaceAsHtml(workspace: Workspace, options: HtmlExportO
       ...(view.flow && view.flow.length > 0 ? { flow: view.flow } : {}),
     })),
     elements,
+    ...(Object.keys(relationships).length > 0 ? { relationships } : {}),
     ...(perspectiveNames.length > 0 ? { perspectives: perspectiveNames } : {}),
+    ...(statusNames.length > 0 ? { statuses: statusNames } : {}),
   }
 
   return renderDocument({
@@ -216,6 +236,7 @@ export function exportWorkspaceAsHtml(workspace: Workspace, options: HtmlExportO
     generator: options.generator,
     techIcons: options.techIcons,
     perspectives: perspectiveNames,
+    statuses: statusNames,
   })
 }
 
@@ -289,17 +310,64 @@ function buildElementDetails(
   return details
 }
 
-function collectViewerPerspectives(elements: Record<string, ViewerElement>): string[] {
+function buildRelationshipDetails(
+  workspace: Workspace,
+  views: readonly View[],
+): Record<string, ViewerRelationship> {
+  const elements = indexElements(workspace)
+  const details: Record<string, ViewerRelationship> = {}
+  const record = (id: string, sourceId: string, destinationId: string, rel: Workspace['model']['relationships'][number]) => {
+    const tags = rel.tags.filter((t) => t !== 'Relationship')
+    details[id] = {
+      source: elements.get(sourceId)?.name ?? sourceId,
+      destination: elements.get(destinationId)?.name ?? destinationId,
+      ...(rel.description ? { description: rel.description } : {}),
+      ...(rel.technology ? { technology: rel.technology } : {}),
+      ...(rel.status ? { status: rel.status } : {}),
+      ...(tags.length > 0 ? { tags } : {}),
+      ...(safeUrl(rel.url) ? { url: safeUrl(rel.url)! } : {}),
+      ...(rel.perspectives && rel.perspectives.length > 0 ? { perspectives: rel.perspectives } : {}),
+    }
+  }
+  for (const rel of workspace.model.relationships) {
+    record(rel.id, rel.sourceId, rel.destinationId, rel)
+  }
+  for (const view of views) {
+    for (const implied of wildcardImpliedRelationships(workspace.model, view)) {
+      record(implied.id, implied.sourceId, implied.destinationId, implied.relationship)
+    }
+  }
+  return details
+}
+
+function collectViewerPerspectives(
+  elements: Record<string, ViewerElement>,
+  relationships: Record<string, ViewerRelationship>,
+): string[] {
   const byLower = new Map<string, string>()
-  for (const el of Object.values(elements)) {
-    for (const p of el.perspectives ?? []) {
+  const collect = (perspectives?: readonly Perspective[]) => {
+    for (const p of perspectives ?? []) {
       const name = p.name.trim()
       if (!name) continue
       const key = name.toLowerCase()
       if (!byLower.has(key)) byLower.set(key, name)
     }
   }
+  for (const el of Object.values(elements)) collect(el.perspectives)
+  for (const rel of Object.values(relationships)) collect(rel.perspectives)
   return Array.from(byLower.values()).sort((a, b) => a.localeCompare(b))
+}
+
+function collectViewerStatuses(
+  workspace: Workspace,
+  elements: Record<string, ViewerElement>,
+  relationships: Record<string, ViewerRelationship>,
+): string[] {
+  const used = new Set<string>()
+  for (const el of Object.values(elements)) if (el.status) used.add(el.status)
+  for (const rel of Object.values(relationships)) if (rel.status) used.add(rel.status)
+  if (used.size === 0) return []
+  return elementStatusVocabulary([], workspace).filter((s) => used.has(s))
 }
 
 function safeUrl(raw: string | undefined): string | null {
@@ -482,6 +550,9 @@ function layoutView(
 
   const relationships = new Map(workspace.model.relationships.map((rel) => [rel.id, rel]))
   interface DrawnViewRel {
+    /** The id the viewer's details panel knows this arrow by: the model
+     *  relationship's, or the implied relationship's on `include *` views. */
+    id: string
     rel: Relationship
     sourceId: string
     destinationId: string
@@ -497,6 +568,7 @@ function layoutView(
     const destinationId = viewRel.destinationId ?? (viewRel.response ? rel.sourceId : rel.destinationId)
     if (!present.has(sourceId) || !present.has(destinationId)) return
     viewRelationships.push({
+      id: rel.id,
       rel,
       sourceId,
       destinationId,
@@ -509,6 +581,7 @@ function layoutView(
   // between the elements it shows, as the canvas does (#230).
   for (const implied of wildcardImpliedRelationships(workspace.model, view)) {
     viewRelationships.push({
+      id: implied.id,
       rel: implied.relationship,
       sourceId: implied.sourceId,
       destinationId: implied.destinationId,
@@ -638,12 +711,14 @@ function layoutView(
       edgeIndexByStepIndex.set(entry.stepIndex, edges.length)
     }
     edges.push({
+      id: entry.id,
       x1: round(start.x), y1: round(start.y), x2: round(end.x), y2: round(end.y),
       ...(cx !== undefined && cy !== undefined ? { cx, cy } : {}),
       label: label ? truncate(label, 44) : undefined,
       order: entry.order,
-      dashed: style?.dashed === true || rel.interactionStyle === 'Asynchronous',
+      dashed: style?.dashed === true || rel.interactionStyle === 'Asynchronous' || (style?.dashed !== false && rel.status === 'Planned'),
       color: style?.color,
+      ...(rel.status ? { status: rel.status, statusColor: statusColor(rel.status) } : {}),
     })
   }
 
@@ -791,6 +866,7 @@ function renderNode(node: RenderNode): string {
 function renderEdge(edge: RenderEdge, index: number): string {
   const color = edge.color ? escapeHtml(edge.color) : 'var(--edge)'
   const dash = edge.dashed ? ' stroke-dasharray="7 5"' : ''
+  const lineOpacity = edge.status === 'Removed' ? ' opacity="0.55"' : edge.status === 'Deprecated' ? ' opacity="0.78"' : ''
   const hasCurve = edge.cx !== undefined && edge.cy !== undefined
   const midX = hasCurve
     ? round(0.25 * edge.x1 + 0.5 * edge.cx! + 0.25 * edge.x2)
@@ -798,20 +874,35 @@ function renderEdge(edge: RenderEdge, index: number): string {
   const midY = hasCurve
     ? round(0.25 * edge.y1 + 0.5 * edge.cy! + 0.25 * edge.y2)
     : round((edge.y1 + edge.y2) / 2)
-  const strokeGeom = hasCurve
-    ? `<path class="e-line" d="M ${edge.x1} ${edge.y1} Q ${edge.cx} ${edge.cy} ${edge.x2} ${edge.y2}" fill="none" stroke="${color}" stroke-width="1.6"${dash} marker-end="url(#c4-arrow)"/>`
-    : `<line class="e-line" x1="${edge.x1}" y1="${edge.y1}" x2="${edge.x2}" y2="${edge.y2}" stroke="${color}" stroke-width="1.6"${dash} marker-end="url(#c4-arrow)"/>`
+  const geometry = hasCurve
+    ? `d="M ${edge.x1} ${edge.y1} Q ${edge.cx} ${edge.cy} ${edge.x2} ${edge.y2}" fill="none"`
+    : `x1="${edge.x1}" y1="${edge.y1}" x2="${edge.x2}" y2="${edge.y2}"`
+  const shape = hasCurve ? 'path' : 'line'
+  const hitGeom = `<${shape} class="e-hit" ${geometry} stroke="transparent" stroke-width="14"/>`
+  const strokeGeom = `<${shape} class="e-line" ${geometry} stroke="${color}" stroke-width="1.6"${dash}${lineOpacity} marker-end="url(#c4-arrow)"/>`
   const badge = edge.order
     ? `<g class="e-badge"><circle class="e-badge-bg" cx="${midX}" cy="${round(midY - 19)}" r="10"/><text class="e-badge-text" x="${midX}" y="${round(midY - 15)}" text-anchor="middle">${escapeHtml(edge.order)}</text></g>`
     : ''
+  const labelStyle = edge.status === 'Removed' ? ' text-decoration="line-through"' : ''
   const label = edge.label
-    ? `<text class="e-label" x="${midX}" y="${round(midY - 3)}" text-anchor="middle">${escapeHtml(edge.label)}</text>`
+    ? `<text class="e-label" x="${midX}" y="${round(midY - 3)}" text-anchor="middle"${labelStyle}>${escapeHtml(edge.label)}</text>`
+    : ''
+  // The status dot sits just before the label text; with no label it sits at
+  // the midpoint, or beside the step badge so the two never overlap.
+  const dotX = edge.label ? round(midX - edge.label.length * 3 - 7) : edge.order ? round(midX + 15) : midX
+  const dotY = edge.label ? round(midY - 6.5) : edge.order ? round(midY - 19) : round(midY - 7)
+  const dot = edge.status
+    ? `<circle class="e-status" cx="${dotX}" cy="${dotY}" r="3.5" fill="${escapeHtml(edge.statusColor ?? 'var(--edge)')}"><title>Status: ${escapeHtml(edge.status)}</title></circle>`
     : ''
   const orderAttr = edge.order ? ` data-step-order="${escapeHtml(edge.order)}"` : ''
+  const statusAttr = edge.status ? ` data-status="${escapeHtml(edge.status)}"` : ''
+  const ariaLabel = ['Relationship', edge.label, edge.status ? `Status: ${edge.status}` : ''].filter(Boolean).join(' — ')
   return (
-    `<g class="edge" data-edge="${index}"${orderAttr}>` +
+    `<g class="edge" data-edge="${index}" data-rel-id="${escapeHtml(edge.id)}"${orderAttr}${statusAttr} tabindex="0" role="button" aria-label="${escapeHtml(ariaLabel)}">` +
+    hitGeom +
     strokeGeom +
     badge +
+    dot +
     label +
     '</g>'
   )
@@ -859,6 +950,7 @@ interface DocumentInput {
   generator?: string
   techIcons?: TechIconCatalog
   perspectives?: string[]
+  statuses?: string[]
 }
 
 function iconSymbolId(slug: TechIconSlug): string {
@@ -888,7 +980,7 @@ function iconBody(icon: TechIconData): string {
   return `<g fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round">${shapes}</g>`
 }
 
-function renderDocument({ title, background, views, data, generator, techIcons, perspectives = [] }: DocumentInput): string {
+function renderDocument({ title, background, views, data, generator, techIcons, perspectives = [], statuses = [] }: DocumentInput): string {
   const tabs = views
     .map(
       (view, index) =>
@@ -902,6 +994,9 @@ function renderDocument({ title, background, views, data, generator, techIcons, 
   const stages = views.map((view, index) => renderViewSvg(view, index === 0)).join('')
   const empty = views.length === 0
     ? '<p class="empty">This workspace has no views to render.</p>'
+    : ''
+  const statusPicker = statuses.length > 0
+    ? `<select id="status-filter" aria-label="Status filter"><option value="">Status: All</option>${statuses.map((s) => `<option value="${escapeHtml(s)}">${escapeHtml(s)}</option>`).join('')}</select>`
     : ''
   const lensPicker = perspectives.length > 0
     ? `<select id="lens" aria-label="Perspective lens"><option value="">Lens: All</option>${perspectives.map((p) => `<option value="${escapeHtml(p)}">${escapeHtml(p)}</option>`).join('')}</select>`
@@ -939,7 +1034,7 @@ function renderDocument({ title, background, views, data, generator, techIcons, 
 <h1>${escapeHtml(title)}</h1>
 <div class="tabs" role="tablist">${tabs}</div>
 <div class="tools">
-${lensPicker}<input id="q" type="search" placeholder="Search" aria-label="Search elements" autocomplete="off">
+${statusPicker}${lensPicker}<input id="q" type="search" placeholder="Search" aria-label="Search elements" autocomplete="off">
 <button type="button" id="back" hidden>Back</button>
 <button type="button" id="fit">Fit</button>
 </div>
@@ -965,6 +1060,10 @@ const VIEWER_CSS = `
   --muted: #93a4b8;
   --edge: #7d8ea3;
   --accent: #4c9aff;
+  --color-status-live: #22c55e;
+  --color-status-planned: #60a5fa;
+  --color-status-deprecated: #f97316;
+  --color-status-removed: #ef4444;
 }
 /* The diagram keeps the palette it was exported with; only the surrounding
    chrome follows the reader's system theme. */
@@ -1030,6 +1129,11 @@ body {
   font-size: 10.5px; fill: var(--muted);
   paint-order: stroke; stroke: var(--bg); stroke-width: 4px; stroke-linejoin: round;
 }
+.edge { cursor: pointer; }
+.edge.dim { opacity: 0.18; }
+.edge.hit .e-line, .edge.selected .e-line, .edge:focus-visible .e-line { stroke: var(--accent); stroke-width: 2.4; }
+.edge:focus { outline: none; }
+.e-status { stroke: rgba(255, 255, 255, 0.25); stroke-width: 0.8; }
 .e-badge-bg { fill: var(--edge); }
 .e-badge-text { font-size: 10px; font-weight: 700; fill: var(--bg); pointer-events: none; }
 .node.flow-active rect { stroke: var(--accent); stroke-width: 3; }
@@ -1130,6 +1234,7 @@ const VIEWER_SCRIPT = `
   var backBtn = document.getElementById('back');
   var search = document.getElementById('q');
   var lens = document.getElementById('lens');
+  var statusFilter = document.getElementById('status-filter');
   var flowBar = document.getElementById('flow-bar');
   var flowBadge = document.getElementById('flow-badge');
   var flowParallel = document.getElementById('flow-parallel');
@@ -1366,10 +1471,44 @@ const VIEWER_SCRIPT = `
   }
 
   function clearSelection() {
-    var selected = document.querySelectorAll('.node.selected');
+    var selected = document.querySelectorAll('.node.selected, .edge.selected');
     for (var i = 0; i < selected.length; i++) selected[i].classList.remove('selected');
     details.hidden = true;
     details.textContent = '';
+  }
+
+  function appendPerspectives(perspectives) {
+    if (!perspectives || !perspectives.length) return;
+    var activeLens = lens ? (lens.value || '').toLowerCase() : '';
+    var pHead = document.createElement('div');
+    pHead.className = 'persp-head';
+    pHead.textContent = 'Perspectives';
+    details.appendChild(pHead);
+    var pList = document.createElement('ul');
+    pList.className = 'persp-list';
+    for (var p = 0; p < perspectives.length; p++) {
+      var item = perspectives[p];
+      var li = document.createElement('li');
+      li.className = 'persp-item' + (activeLens && item.name.toLowerCase() === activeLens ? ' active' : '');
+      var nm = document.createElement('span');
+      nm.className = 'persp-name';
+      nm.textContent = item.name;
+      li.appendChild(nm);
+      if (item.value) {
+        var val = document.createElement('span');
+        val.className = 'persp-val';
+        val.textContent = item.value;
+        li.appendChild(val);
+      }
+      if (item.description) {
+        var pd = document.createElement('div');
+        pd.className = 'persp-desc';
+        pd.textContent = item.description;
+        li.appendChild(pd);
+      }
+      pList.appendChild(li);
+    }
+    details.appendChild(pList);
   }
 
   function row(list, label, value) {
@@ -1407,38 +1546,7 @@ const VIEWER_SCRIPT = `
     row(list, 'Status', element.status);
     row(list, 'Tags', element.tags ? element.tags.join(', ') : '');
     if (list.childNodes.length) details.appendChild(list);
-    if (element.perspectives && element.perspectives.length) {
-      var activeLens = lens ? (lens.value || '').toLowerCase() : '';
-      var pHead = document.createElement('div');
-      pHead.className = 'persp-head';
-      pHead.textContent = 'Perspectives';
-      details.appendChild(pHead);
-      var pList = document.createElement('ul');
-      pList.className = 'persp-list';
-      for (var p = 0; p < element.perspectives.length; p++) {
-        var item = element.perspectives[p];
-        var li = document.createElement('li');
-        li.className = 'persp-item' + (activeLens && item.name.toLowerCase() === activeLens ? ' active' : '');
-        var nm = document.createElement('span');
-        nm.className = 'persp-name';
-        nm.textContent = item.name;
-        li.appendChild(nm);
-        if (item.value) {
-          var val = document.createElement('span');
-          val.className = 'persp-val';
-          val.textContent = item.value;
-          li.appendChild(val);
-        }
-        if (item.description) {
-          var pd = document.createElement('div');
-          pd.className = 'persp-desc';
-          pd.textContent = item.description;
-          li.appendChild(pd);
-        }
-        pList.appendChild(li);
-      }
-      details.appendChild(pList);
-    }
+    appendPerspectives(element.perspectives);
     if (element.url) {
       var link = document.createElement('a');
       link.href = element.url;
@@ -1457,8 +1565,44 @@ const VIEWER_SCRIPT = `
     details.hidden = false;
   }
 
-  function hasPerspective(element, nameLower) {
-    var list = element.perspectives || [];
+  function selectEdge(edgeEl) {
+    var id = edgeEl.getAttribute('data-rel-id');
+    var rel = (data.relationships || {})[id];
+    if (!rel) return;
+    clearSelection();
+    edgeEl.classList.add('selected');
+
+    var kind = document.createElement('div');
+    kind.className = 'kind';
+    kind.textContent = 'Relationship';
+    var title = document.createElement('h2');
+    title.textContent = rel.source + ' \u2192 ' + rel.destination;
+    details.appendChild(kind);
+    details.appendChild(title);
+    if (rel.description) {
+      var desc = document.createElement('p');
+      desc.textContent = rel.description;
+      details.appendChild(desc);
+    }
+    var list = document.createElement('dl');
+    row(list, 'Technology', rel.technology);
+    row(list, 'Status', rel.status);
+    row(list, 'Tags', rel.tags ? rel.tags.join(', ') : '');
+    if (list.childNodes.length) details.appendChild(list);
+    appendPerspectives(rel.perspectives);
+    if (rel.url) {
+      var link = document.createElement('a');
+      link.href = rel.url;
+      link.target = '_blank';
+      link.rel = 'noreferrer noopener';
+      link.textContent = 'Open link';
+      details.appendChild(link);
+    }
+    details.hidden = false;
+  }
+
+  function hasPerspective(item, nameLower) {
+    var list = item.perspectives || [];
     for (var i = 0; i < list.length; i++) {
       if ((list[i].name || '').toLowerCase() === nameLower) return true;
     }
@@ -1468,19 +1612,33 @@ const VIEWER_SCRIPT = `
   function applyFilter() {
     var query = (search.value || '').trim().toLowerCase();
     var activeLens = lens ? (lens.value || '').trim().toLowerCase() : '';
-    var filtering = query !== '' || activeLens !== '';
+    var activeStatus = statusFilter ? (statusFilter.value || '').trim() : '';
+    var filtering = query !== '' || activeLens !== '' || activeStatus !== '';
     var stage = stageFor(current);
     if (!stage) return;
     var nodes = stage.querySelectorAll('.node');
     for (var i = 0; i < nodes.length; i++) {
       var element = (data.elements || {})[nodes[i].getAttribute('data-id')] || {};
       var perspText = (element.perspectives || []).map(function (p) { return (p.name || '') + ' ' + (p.description || '') + ' ' + (p.value || ''); }).join(' ');
-      var haystack = (element.name + ' ' + (element.description || '') + ' ' + (element.technology || '') + ' ' + ((element.tags || []).join(' ')) + ' ' + perspText).toLowerCase();
+      var haystack = (element.name + ' ' + (element.description || '') + ' ' + (element.technology || '') + ' ' + (element.status || '') + ' ' + ((element.tags || []).join(' ')) + ' ' + perspText).toLowerCase();
       var queryOk = query === '' || haystack.indexOf(query) !== -1;
       var lensOk = activeLens === '' || hasPerspective(element, activeLens);
-      var hit = filtering && queryOk && lensOk;
+      var statusOk = activeStatus === '' || element.status === activeStatus;
+      var hit = filtering && queryOk && lensOk && statusOk;
       nodes[i].classList.toggle('dim', filtering && !hit);
       nodes[i].classList.toggle('hit', hit);
+    }
+    var edges = stage.querySelectorAll('.edge');
+    for (var e = 0; e < edges.length; e++) {
+      var rel = (data.relationships || {})[edges[e].getAttribute('data-rel-id')] || {};
+      var rPerspText = (rel.perspectives || []).map(function (p) { return (p.name || '') + ' ' + (p.description || '') + ' ' + (p.value || ''); }).join(' ');
+      var rHaystack = ((rel.source || '') + ' ' + (rel.destination || '') + ' ' + (rel.description || '') + ' ' + (rel.technology || '') + ' ' + (rel.status || '') + ' ' + ((rel.tags || []).join(' ')) + ' ' + rPerspText).toLowerCase();
+      var rQueryOk = query === '' || rHaystack.indexOf(query) !== -1;
+      var rLensOk = activeLens === '' || hasPerspective(rel, activeLens);
+      var rStatusOk = activeStatus === '' || rel.status === activeStatus;
+      var rHit = filtering && rQueryOk && rLensOk && rStatusOk;
+      edges[e].classList.toggle('dim', filtering && !rHit);
+      edges[e].classList.toggle('hit', rHit);
     }
   }
 
@@ -1491,7 +1649,7 @@ const VIEWER_SCRIPT = `
     var origin = null;
 
     svg.addEventListener('pointerdown', function (event) {
-      if (event.target.closest && event.target.closest('.node')) return;
+      if (event.target.closest && event.target.closest('.node, .edge')) return;
       dragging = true;
       origin = { x: event.clientX, y: event.clientY, state: { x: pan[key].x, y: pan[key].y } };
       svg.classList.add('grabbing');
@@ -1524,7 +1682,9 @@ const VIEWER_SCRIPT = `
 
     stage.addEventListener('click', function (event) {
       var node = event.target.closest ? event.target.closest('.node') : null;
-      if (node) select(node);
+      if (node) { select(node); return; }
+      var edge = event.target.closest ? event.target.closest('.edge') : null;
+      if (edge) selectEdge(edge);
       else clearSelection();
     });
     stage.addEventListener('dblclick', function (event) {
@@ -1533,8 +1693,9 @@ const VIEWER_SCRIPT = `
     });
     stage.addEventListener('keydown', function (event) {
       var node = event.target.closest ? event.target.closest('.node') : null;
-      if (!node) return;
-      if (event.key === 'Enter' || event.key === ' ') { event.preventDefault(); select(node); }
+      if (node && (event.key === 'Enter' || event.key === ' ')) { event.preventDefault(); select(node); return; }
+      var edge = event.target.closest ? event.target.closest('.edge') : null;
+      if (edge && (event.key === 'Enter' || event.key === ' ')) { event.preventDefault(); selectEdge(edge); }
     });
   }
 
@@ -1559,6 +1720,7 @@ const VIEWER_SCRIPT = `
   });
   search.addEventListener('input', applyFilter);
   if (lens) lens.addEventListener('change', applyFilter);
+  if (statusFilter) statusFilter.addEventListener('change', applyFilter);
   if (flowBar) {
     flowPrev.addEventListener('click', function () {
       if (!flow.active || flow.index <= 0) return;
@@ -1620,9 +1782,10 @@ const VIEWER_SCRIPT = `
         renderFlow();
         return;
       }
-      if (search.value || (lens && lens.value)) {
+      if (search.value || (lens && lens.value) || (statusFilter && statusFilter.value)) {
         search.value = '';
         if (lens) lens.value = '';
+        if (statusFilter) statusFilter.value = '';
         applyFilter();
       }
       else clearSelection();

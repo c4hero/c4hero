@@ -354,6 +354,20 @@ describe('exportWorkspaceAsOkf — deployment and views', () => {
     expect(customer).toContain('- **Security** (High): MFA required')
     expect(customer).toContain('- **Data Privacy**: Holds PII')
   })
+
+  it('includes a Status column in relationship tables when any relationship carries a status', () => {
+    const ws = full()
+    ws.model.relationships.find((r) => r.description === 'Reads from and writes to')!.status = 'Deprecated'
+    const files = byPath(exportWorkspaceAsOkf(ws))
+
+    const web = files.get('containers/webApplication.md')!
+    expect(web).toContain('| Direction | Element | Description | Technology | Status |')
+    expect(web).toContain('| -> | [Database](/containers/database.md) | Reads from and writes to | JDBC | Deprecated |')
+
+    const containersView = files.get('views/Containers.md')!
+    expect(containersView).toContain('| From | To | Description | Status |')
+    expect(containersView).toContain('| [Web Application](/containers/webApplication.md) | [Database](/containers/database.md) | Reads from and writes to | Deprecated |')
+  })
 })
 
 describe('conceptStem', () => {

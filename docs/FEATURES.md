@@ -33,7 +33,7 @@ A more detailed reference for what c4hero ships. The README is the elevator pitc
 
 ## Editing UX
 
-- **Inspector** (right panel) for element and relationship properties: name, description, technology, owner (with autocomplete from existing teams), URL, status, tags. Status offers the four built-in lifecycle values (`Live`, `Planned`, `Deprecated`, `Removed`) plus any extras declared under **Custom statuses** in canvas settings and any the open workspace already uses — c4hero's status axis is its own (neither C4 nor Structurizr has a lifecycle concept), so the vocabulary is not closed.
+- **Inspector** (right panel) for element and relationship properties: name, description, technology, owner (with autocomplete from existing teams), URL, status (on both elements and relationships), tags. Status offers the four built-in lifecycle values (`Live`, `Planned`, `Deprecated`, `Removed`) plus any extras declared under **Custom statuses** in canvas settings and any the open workspace already uses on elements or relationships — c4hero's status axis is its own (neither C4 nor Structurizr has a lifecycle concept), so the vocabulary is not closed.
 - **Add Element panel** (left): quick-create new elements or pull existing-but-out-of-view elements onto the canvas. Auto-wires relationships from the model on add.
 - **Multi-select** mode (M) for batch operations: group, delete, duplicate.
 - **Removal impact** — before you delete anything, see exactly what goes with it:
@@ -43,7 +43,7 @@ A more detailed reference for what c4hero ships. The README is the elevator pitc
   element did. Deterministic — counted off the model, never estimated. Open it
   from the inspector or the command palette, select the blast radius on the
   canvas, then delete through the usual confirmation.
-- **Highlighter panel** (H): tag, status, technology, and team filters that stack across facets to highlight matching subgraphs without hiding the rest of the diagram. Each facet has Any-of / All-of mode.
+- **Highlighter panel** (H): tag, status, technology, team, and perspective lens filters that stack across facets to highlight matching elements and relationships without hiding the rest of the diagram. Each facet has Any-of / All-of mode.
 - **Search** (⌘F): jump to any element across views.
 - **Command palette** (⌘K): every action is reachable from here, with shortcuts shown alongside.
 

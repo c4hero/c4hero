@@ -11,6 +11,7 @@ import { useSettingsStore } from '@/store/settings'
 import { elementStatusVocabulary, statusColor } from '@/lib/elementStatus'
 import { perspectiveColor, workspacePerspectiveNames } from '@/lib/perspectives'
 import { deploymentEnvironmentOf, buildDeploymentContentNodes, deploymentViewRelationships, walkDeploymentNodes } from '@/lib/deployment'
+import { wildcardImpliedRelationships } from '@/lib/dsl/wildcard'
 
 const DEFAULT_BUILTIN_TAGS = ['Person', 'Software System', 'Container', 'Component', 'Element', 'Relationship',
   'Web Application', 'Service', 'Database', 'Queue', 'Mobile App', 'File System']
@@ -86,13 +87,46 @@ export default function BottomHighlighterBar() {
 
   const statusCounts = useMemo(() => {
     const map = new Map<ElementStatus, number>()
-    if (!view) return map
-    for (const ve of view.elements) {
-      const el = elementMap.get(ve.id)
-      if (el?.status) map.set(el.status, (map.get(el.status) ?? 0) + 1)
+    if (!view || !workspace) return map
+    const bump = (status: ElementStatus | undefined) => {
+      if (status) map.set(status, (map.get(status) ?? 0) + 1)
+    }
+    if (view.type === 'deployment') {
+      const env = deploymentEnvironmentOf(workspace.model, view)
+      if (env) {
+        const viewIds = new Set(view.elements.map((ve) => ve.id))
+        const content = buildDeploymentContentNodes(workspace.model, env)
+        for (const id of viewIds) {
+          const spec = content.get(id)
+          if (spec?.element) bump(spec.element.status)
+        }
+        for (const rel of deploymentViewRelationships(workspace.model, view)) bump(rel.status)
+      }
+    } else {
+      const viewIds = new Set(view.elements.map((ve) => ve.id))
+      for (const ve of view.elements) {
+        bump(elementMap.get(ve.id)?.status)
+      }
+      const relMap = buildRelationshipMap(workspace)
+      const seenRels = new Set<string>()
+      for (const vr of view.relationships) {
+        if (seenRels.has(vr.id)) continue
+        const rel = relMap.get(vr.id)
+        if (!rel) continue
+        const src = vr.sourceId ?? rel.sourceId
+        const dst = vr.destinationId ?? rel.destinationId
+        if (!viewIds.has(src) || !viewIds.has(dst)) continue
+        seenRels.add(vr.id)
+        bump(rel.status)
+      }
+      for (const implied of wildcardImpliedRelationships(workspace.model, view)) {
+        if (seenRels.has(implied.relationship.id)) continue
+        seenRels.add(implied.relationship.id)
+        bump(implied.relationship.status)
+      }
     }
     return map
-  }, [view, elementMap])
+  }, [view, workspace, elementMap])
 
   const techCounts = useMemo(() => {
     const map = new Map<string, number>()
