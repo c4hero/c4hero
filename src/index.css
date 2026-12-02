@@ -2052,6 +2052,55 @@ body {
   opacity: 0.35;
 }
 
+/* Dynamic-view Flow Playback states.
+   Active endpoints & edges stand out with an accent glow (and animated flowing
+   dash when motion is permitted); previously visited steps stay softly visible
+   so the path read so far remains legible; unvisited elements recede cleanly. */
+.c4-playback-node-active > .c4-node {
+  box-shadow: var(--c4-highlight-shadow);
+}
+.react-flow__node.c4-playback-node-visited {
+  opacity: 0.72;
+  transition: opacity 0.2s ease, filter 0.2s ease;
+}
+.react-flow__node.c4-playback-node-inactive {
+  opacity: 0.22;
+  filter: saturate(0.5);
+  transition: opacity 0.2s ease, filter 0.2s ease;
+}
+
+.c4-playback-edge-active path.react-flow__edge-path {
+  stroke: var(--canvas-selection, var(--color-accent)) !important;
+  filter: drop-shadow(0 0 5px color-mix(in srgb, var(--canvas-selection, var(--color-accent)) 60%, transparent));
+}
+.c4-playback-edge-visited path.react-flow__edge-path {
+  opacity: 0.58 !important;
+  transition: opacity 0.2s ease;
+}
+.c4-playback-edge-inactive path.react-flow__edge-path {
+  opacity: 0.14 !important;
+  transition: opacity 0.2s ease;
+}
+
+@keyframes c4-flow-dash {
+  from { stroke-dashoffset: 26; }
+  to { stroke-dashoffset: 0; }
+}
+@media (prefers-reduced-motion: no-preference) {
+  .c4-playback-edge-active path.react-flow__edge-path {
+    stroke-dasharray: 8 5 !important;
+    animation: c4-flow-dash 0.85s linear infinite;
+  }
+}
+@media (prefers-reduced-motion: reduce) {
+  .react-flow__node.c4-playback-node-visited,
+  .react-flow__node.c4-playback-node-inactive,
+  .c4-playback-edge-visited path.react-flow__edge-path,
+  .c4-playback-edge-inactive path.react-flow__edge-path {
+    transition: none;
+  }
+}
+
 .c4-node-violation {
   position: absolute;
   top: -8px;

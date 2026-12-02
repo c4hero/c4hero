@@ -51,6 +51,7 @@ import {
 import { buildDeploymentNodes, deploymentBoundaryMemberIds } from './deploymentBuilders'
 import { deploymentViewRelationships } from '@/lib/deployment'
 import { wildcardImpliedRelationships } from '@/lib/dsl/wildcard'
+import { buildFlowFrames, computePlaybackVisuals } from '@/lib/flowPlayback'
 import CanvasGuide from './CanvasGuide'
 
 const edgeTypes: EdgeTypes = {
@@ -212,6 +213,8 @@ export default function Canvas() {
   const layoutVersion = useWorkspaceStore((s) => s.layoutVersion)
   const canvasGuideOpen = useWorkspaceStore((s) => s.canvasGuideOpen)
   const setCanvasGuideOpen = useWorkspaceStore((s) => s.setCanvasGuideOpen)
+  const flowPlaybackActive = useWorkspaceStore((s) => s.flowPlaybackActive)
+  const flowPlaybackFrameIndex = useWorkspaceStore((s) => s.flowPlaybackFrameIndex)
 
   const highlightFilters = useMemo<HighlightFilters>(() => ({
     tags: activeTagFilter,
@@ -268,10 +271,11 @@ export default function Canvas() {
   }, [])
 
 
-  // Space-to-pan
+  // Space-to-pan (yields to Flow Playback Play/Pause when playback is active)
   const [spaceHeld, setSpaceHeld] = useState(false)
   useEffect(() => {
     const onKeyDown = (e: KeyboardEvent) => {
+      if (useWorkspaceStore.getState().flowPlaybackActive) return
       if (e.code === 'Space' && !(e.target as HTMLElement).matches('input, textarea, select, [contenteditable]')) {
         setSpaceHeld(true)
       }
@@ -288,6 +292,11 @@ export default function Canvas() {
   }, [])
 
   const view = workspace && activeViewKey ? getActiveView(workspace, activeViewKey) : undefined
+  const playbackVisuals = useMemo(() => {
+    if (!flowPlaybackActive || !workspace || !view || view.type !== 'dynamic') return null
+    const frames = buildFlowFrames(workspace, view)
+    return computePlaybackVisuals(frames, flowPlaybackFrameIndex)
+  }, [flowPlaybackActive, flowPlaybackFrameIndex, workspace, view])
 
   // Compute a stable numeric fingerprint of the view structure so that
   // viewCountMap only recomputes when views are actually added/removed or
@@ -340,7 +349,7 @@ export default function Canvas() {
     const drillableIds = buildDrillableSet(workspace)
     const rawNodes = view.type === 'deployment'
       ? buildDeploymentNodes(workspace, view, highlightFilters, themeStyles)
-      : buildNodes(workspace, view, stableDrillInto, highlightFilters, viewCountMap, drillableIds, themeStyles)
+      : buildNodes(workspace, view, stableDrillInto, highlightFilters, viewCountMap, drillableIds, themeStyles, playbackVisuals)
     const layoutNodes = carryForwardMeasurements(rawNodes, reactFlowInstance.getNodes())
     const placed = new Set(view.elements.filter(e => e.x !== undefined && e.y !== undefined).map(e => e.id))
     const estimatedIds = unmeasurable.current.has(view.key) ? [] : layoutNodes
@@ -387,12 +396,12 @@ export default function Canvas() {
     const allNodes = [...overlayNodes, ...laidOut]
 
     // 5. Build final edges using post-layout positions for handle routing
-    const edges = buildEdges(workspace, view, allNodes, highlightFilters)
+    const edges = buildEdges(workspace, view, allNodes, highlightFilters, playbackVisuals)
 
     return { initialNodes: allNodes, initialEdges: edges, estimatedIds }
     // measureTick only re-reads the measured sizes.
     // eslint-disable-next-line react-hooks/exhaustive-deps
-  }, [workspace, view, stableDrillInto, highlightFilters, viewCountMap, themeStyles, reactFlowInstance, measureTick])
+  }, [workspace, view, stableDrillInto, highlightFilters, viewCountMap, themeStyles, playbackVisuals, reactFlowInstance, measureTick])
   const estimated = estimatedIds.length > 0
 
   // Canonicalize the initial dagre layout: write computed positions back to
@@ -665,6 +674,53 @@ export default function Canvas() {
       requestAnimationFrame(rebuildOverlays)
     }
   }, [initialNodes, initialEdges, setNodes, setEdges, fitContentNodes, rebuildOverlays, activeViewKey, view, layoutVersion, tryRestoreViewport, estimated])
+
+  // Gently bring active Flow Playback nodes into view ONLY if one is clipped
+  // outside the visible canvas bounds — keeps the user's zoom level intact.
+  useEffect(() => {
+    if (!playbackVisuals || !active) return
+    const rf = rfInitInstance.current ?? reactFlowInstance
+    const canvasEl = host.current?.querySelector('.react-flow') as HTMLElement | null
+    if (!canvasEl) return
+    const rect = canvasEl.getBoundingClientRect()
+    if (rect.width < 100 || rect.height < 100) return
+    const activeNodes = rf.getNodes().filter((n) => playbackVisuals.activeNodeIds.has(n.id))
+    if (activeNodes.length === 0) return
+
+    const vp = rf.getViewport()
+    const padX = 80
+    const padTop = 80
+    const padBottom = 140
+    let minX = Infinity
+    let minY = Infinity
+    let maxX = -Infinity
+    let maxY = -Infinity
+    let anyClipped = false
+
+    for (const n of activeNodes) {
+      const w = n.measured?.width ?? 220
+      const h = n.measured?.height ?? 110
+      const sx1 = n.position.x * vp.zoom + vp.x
+      const sy1 = n.position.y * vp.zoom + vp.y
+      const sx2 = (n.position.x + w) * vp.zoom + vp.x
+      const sy2 = (n.position.y + h) * vp.zoom + vp.y
+      if (sx1 < padX || sy1 < padTop || sx2 > rect.width - padX || sy2 > rect.height - padBottom) {
+        anyClipped = true
+      }
+      minX = Math.min(minX, n.position.x)
+      minY = Math.min(minY, n.position.y)
+      maxX = Math.max(maxX, n.position.x + w)
+      maxY = Math.max(maxY, n.position.y + h)
+    }
+
+    if (!anyClipped) return
+    const cx = (minX + maxX) / 2
+    const cy = (minY + maxY) / 2
+    const targetX = rect.width / 2 - cx * vp.zoom
+    const targetY = (rect.height - 60) / 2 - cy * vp.zoom
+    const reduced = typeof window !== 'undefined' && window.matchMedia?.('(prefers-reduced-motion: reduce)').matches
+    void rf.setViewport({ x: targetX, y: targetY, zoom: vp.zoom }, { duration: reduced ? 0 : 280 })
+  }, [playbackVisuals, active, reactFlowInstance])
 
   // Wait for the cards of an estimated layout to be measured, then lay the view
   // out again with their real sizes. If they never are, keep the estimate.

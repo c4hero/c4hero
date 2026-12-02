@@ -14,6 +14,7 @@ import { getEdgeLabelDensity, truncateEdgeLabel } from './relationshipEdgeLabels
 import { markerIdSuffix } from './edgeMarkers'
 import { useWorkspaceStore } from '@/store/workspace'
 import { findPerspective, perspectiveBadgeText, perspectiveColor } from '@/lib/perspectives'
+import type { PlaybackElementState } from '@/lib/flowPlayback'
 
 interface RelationshipEdgeData {
   sourceScale?: number
@@ -28,6 +29,8 @@ interface RelationshipEdgeData {
   stepDescription?: string
   /** Tech-filter highlight; the CSS recolors the line, so the markers follow. */
   highlighted?: boolean
+  /** Dynamic view Flow Playback state when playback is active. */
+  playbackState?: PlaybackElementState
   /** `include *` views: an arrow Structurizr implies from `relationship`
    *  between the elements the view shows instead of its own ends. It is
    *  drawn exactly like the relationship, as Structurizr draws it (#230). */
@@ -101,14 +104,17 @@ function RelationshipEdge({
   }
 
   // Apply style from RelationshipStyle if available
-  const strokeColor = emphasized ? SELECTION_COLOR : (relStyle?.color ?? EDGE_COLOR)
+  const playbackState = data?.playbackState
+  const isPlaybackActive = playbackState === 'active'
+  const playbackOverlayOpacity = playbackState === 'inactive' ? 0.2 : playbackState === 'visited' ? 0.72 : 1
+  const strokeColor = (emphasized || isPlaybackActive) ? SELECTION_COLOR : (relStyle?.color ?? EDGE_COLOR)
   // Markers are defined per edge, inside the edge layer, so they match the
   // line's color and travel with the subtree image export clones (#207).
-  const markerColor = data?.highlighted ? SELECTION_COLOR : strokeColor
+  const markerColor = (data?.highlighted || isPlaybackActive) ? SELECTION_COLOR : strokeColor
   const markerSuffix = markerIdSuffix(id)
   const arrowId = `c4-arrow-${markerSuffix}`
   const dotId = `c4-dot-${markerSuffix}`
-  const strokeWidth = (emphasized ? 2 : (relStyle?.thickness ?? 1.5)) * semanticScale
+  const strokeWidth = (isPlaybackActive ? Math.max(2.6, (relStyle?.thickness ?? 1.5) + 1) : emphasized ? 2 : (relStyle?.thickness ?? 1.5)) * semanticScale
   const isDashed = isAsync || (relStyle?.dashed ?? false)
 
   const [hovered, setHovered] = useState(false)
@@ -191,9 +197,10 @@ function RelationshipEdge({
           <div
             className="nodrag nopan"
             aria-label={`Step ${order}`}
+            data-playback-state={playbackState}
             style={{
               position: 'absolute',
-              transform: `translate(-50%, -50%) translate(${labelX}px, ${labelY - 22}px)`,
+              transform: `translate(-50%, -50%) translate(${labelX}px, ${labelY - 22}px)${isPlaybackActive ? ' scale(1.14)' : ''}`,
               minWidth: 20,
               height: 20,
               padding: '0 6px',
@@ -204,10 +211,14 @@ function RelationshipEdge({
               fontSize: 11,
               fontWeight: 700,
               lineHeight: '20px',
-              background: emphasized ? SELECTION_COLOR : EDGE_COLOR,
+              background: (emphasized || isPlaybackActive) ? SELECTION_COLOR : EDGE_COLOR,
               color: 'var(--color-bg-primary, #0b0f17)',
-              boxShadow: '0 1px 3px rgba(0,0,0,0.35)',
+              opacity: playbackOverlayOpacity,
+              boxShadow: isPlaybackActive
+                ? '0 0 0 3px color-mix(in srgb, var(--canvas-selection, var(--color-accent)) 35%, transparent), 0 1px 4px rgba(0,0,0,0.45)'
+                : '0 1px 3px rgba(0,0,0,0.35)',
               pointerEvents: 'none',
+              transition: 'opacity 0.18s ease, transform 0.18s ease, background 0.18s ease',
             }}
           >
             {order}
@@ -223,16 +234,18 @@ function RelationshipEdge({
             data-relationship-label={id}
             data-relationship-description={effectiveDescription ?? ''}
             data-relationship-technology={relationship?.technology ?? ''}
+            data-playback-state={playbackState}
             style={{
               position: 'absolute',
               transform: `translate(-50%, -50%) translate(${labelX}px, ${labelY}px) scale(${semanticScale})`,
-              opacity: data?.semanticAlpha,
+              opacity: (data?.semanticAlpha ?? 1) * playbackOverlayOpacity,
               pointerEvents: data?.semanticAlpha === 0 ? 'none' : undefined,
-              zIndex: data?.semanticZIndex,
+              zIndex: isPlaybackActive ? (data?.semanticZIndex ?? 0) + 10 : data?.semanticZIndex,
               maxWidth: labelMaxWidth,
               padding: labelDensity === 'compact' ? '3px 7px' : '4px 8px',
               borderRadius: 10,
               background: 'color-mix(in srgb, var(--canvas-bg, var(--color-bg-primary)) 82%, transparent)',
+              border: isPlaybackActive ? '1px solid color-mix(in srgb, var(--canvas-selection, var(--color-accent)) 55%, transparent)' : undefined,
               boxShadow: '0 1px 2px color-mix(in srgb, black 12%, transparent)',
               textAlign: 'center',
               lineHeight: 1.3,
@@ -242,6 +255,7 @@ function RelationshipEdge({
               gap: labelDensity === 'compact' ? 3 : 4,
               overflowWrap: 'anywhere',
               wordBreak: 'break-word',
+              transition: 'opacity 0.18s ease',
             }}
           >
             {descriptionText && (

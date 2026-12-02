@@ -6,7 +6,7 @@ A more detailed reference for what c4hero ships. The README is the elevator pitc
 
 - Visual editing for **people, software systems, containers, and components** — the full C4 element vocabulary. **Deployment nodes, infrastructure nodes, and container / software-system instances** render on the canvas, round-trip through the DSL, and are authored visually from the add panel on a deployment view: nest nodes, place instances and infrastructure, rename inline, and delete with the subtree cascading.
 - All six view types: **system landscape, system context, container, component, dynamic, and deployment**.
-- **Dynamic views** render an ordered interaction sequence — each step carries its numbered badge and an optional per-step description on the edge. Steps are edited visually from the add panel: add (including response steps travelling back over an existing relationship), reorder, describe, and delete, with the sequence renumbering automatically.
+- **Dynamic views** render an ordered interaction sequence — each step carries its numbered badge and an optional per-step description on the edge. Steps are edited visually from the add panel: add (including response steps travelling back over an existing relationship), group adjacent steps to run in parallel (round-tripping as Structurizr `{ ... }` parallel blocks), reorder, describe, and delete. **Flow Playback** steps through the sequence right on the canvas (and in presentation mode) with Play/Pause, Next/Previous, step scrubber, speed control, and parallel-step indicators — highlighting active interactions and softly fading visited and upcoming elements. Dynamic views can also be copied as Mermaid or PlantUML sequence diagrams.
 - **Deployment views** render the deployment environment as nested deployment-node boundaries wrapping the container / system instances and infrastructure nodes that run inside them.
 - Drill-through navigation between views (zoom into a system → its containers; zoom into a container → its components). View history with back navigation.
 - **Zoom** (tool rail, on landscape, context, container and component views): a toggle that lets the camera go inside a card. Zooming in opens a system to show its containers and a container to show its components, with the relationships between them; zooming out folds each level back into its summary. Nested cards are the same cards as everywhere else: select them, edit them in the inspector, connect them, lock them, and drag them within their parent. Their positions are saved per view in the layout file. A double-click, Enter on a selected card, or a search result flies to a card and opens each level on the way; Escape steps out one level and `0` fits the view. Pinch works on touch screens. Dynamic and deployment views keep the ordinary canvas.
@@ -82,12 +82,14 @@ A more detailed reference for what c4hero ships. The README is the elevator pitc
 
 - **PNG** and **SVG** export of the current view, with optional padding control.
 - **Standalone interactive HTML** — one `.html` file containing every view of the
-  workspace, laid out and rendered as inline SVG, plus a small read-only viewer:
-  view tabs, pan and zoom, drill-through, search, and a details panel for any
-  element. No network, no dependencies, no c4hero required. The file carries its
-  own `Content-Security-Policy` forbidding outside requests, so it renders the
-  same in a wiki, in a chat attachment, or from a build artifact years later.
-  It also renders the first view with scripts blocked.
+  workspace (landscape, context, container, component, and dynamic), laid out and
+  rendered as inline SVG, plus a small read-only viewer: view tabs, pan and zoom,
+  drill-through, search, perspective lens, Flow Playback controls on dynamic
+  views, and a details panel for any element. No network, no dependencies, no
+  c4hero required. The file carries its own `Content-Security-Policy` forbidding
+  outside requests, so it renders the same in a wiki, in a chat attachment, or
+  from a build artifact years later. It also renders the first view with scripts
+  blocked.
 - **DSL** export (Save As) writes a clean `.dsl` plus its sidecar JSON.
 - **OKF knowledge bundle** — the workspace as an [Open Knowledge Format](https://github.com/GoogleCloudPlatform/knowledge-catalog/blob/main/okf/SPEC.md)
   bundle: a folder of markdown files with YAML frontmatter, one concept per

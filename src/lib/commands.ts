@@ -7,6 +7,7 @@ import {
   LayoutGrid, Search, Save, Settings, Monitor,
   Presentation, FolderOpen, Image, FileCode, Copy, Plus,
   Highlighter, MousePointerClick, RotateCcw, CircleHelp, Sparkles, Radar, Eye, EyeOff, FileInput, FolderDown, BookOpen,
+  Play, Pause, SkipForward, SkipBack, Square,
 } from 'lucide-react'
 import { useWorkspaceStore, getActiveView, getAllViews, isFocalScopeElement } from '@/store/workspace'
 import { computeCascadeImpact, orphanedLayoutViewKeys } from '@/store/workspace-helpers'
@@ -21,6 +22,8 @@ import { announce } from '@/lib/announce'
 import { useSettingsStore } from '@/store/settings'
 import { THEMES, THEME_CANVAS_BACKGROUNDS } from '@/lib/themes'
 import { workspacePerspectiveNames } from '@/lib/perspectives'
+import { buildFlowFrames } from '@/lib/flowPlayback'
+import { exportDynamicViewAsMermaid, exportDynamicViewAsPlantUml } from '@/lib/sequenceExport'
 import type { ReactFlowInstance } from '@xyflow/react'
 
 const isMac = typeof navigator !== 'undefined' && /Mac|iPhone|iPad/.test(navigator.platform)
@@ -427,6 +430,60 @@ export function getCommands(reactFlow: ReactFlowInstance | null): Command[] {
       },
     },
     {
+      id: 'play-flow',
+      label: store().flowPlaybackPlaying ? 'Pause Flow' : 'Play Flow',
+      category: 'view',
+      icon: store().flowPlaybackPlaying ? Pause : Play,
+      shortcut: store().flowPlaybackActive ? 'Space' : undefined,
+      keywords: ['play', 'flow', 'playback', 'dynamic', 'step', 'animate', 'walkthrough', 'sequence'],
+      when: () => {
+        const s = store()
+        if (!s.workspace || !s.activeViewKey) return false
+        const view = getActiveView(s.workspace, s.activeViewKey)
+        return buildFlowFrames(s.workspace, view).length > 0
+      },
+      execute: () => {
+        const s = store()
+        if (s.flowPlaybackActive) s.toggleFlowPlaybackPlaying()
+        else s.startFlowPlayback(0, true)
+      },
+    },
+    {
+      id: 'next-flow-step',
+      label: 'Next Flow Step',
+      category: 'view',
+      icon: SkipForward,
+      shortcut: store().flowPlaybackActive ? '→' : undefined,
+      keywords: ['next', 'flow', 'step', 'playback', 'dynamic', 'forward'],
+      when: () => {
+        const s = store()
+        if (!s.workspace || !s.activeViewKey) return false
+        const view = getActiveView(s.workspace, s.activeViewKey)
+        return buildFlowFrames(s.workspace, view).length > 0
+      },
+      execute: () => store().nextFlowPlaybackFrame(),
+    },
+    {
+      id: 'prev-flow-step',
+      label: 'Previous Flow Step',
+      category: 'view',
+      icon: SkipBack,
+      shortcut: '←',
+      keywords: ['previous', 'prev', 'back', 'flow', 'step', 'playback', 'dynamic'],
+      when: () => store().flowPlaybackActive,
+      execute: () => store().prevFlowPlaybackFrame(),
+    },
+    {
+      id: 'exit-flow-playback',
+      label: 'Exit Flow Playback',
+      category: 'view',
+      icon: Square,
+      shortcut: 'Esc',
+      keywords: ['exit', 'stop', 'close', 'reset', 'flow', 'playback', 'show all'],
+      when: () => store().flowPlaybackActive,
+      execute: () => store().stopFlowPlayback(),
+    },
+    {
       id: 'canvas-settings',
       label: 'Canvas Settings',
       category: 'view',
@@ -582,6 +639,60 @@ export function getCommands(reactFlow: ReactFlowInstance | null): Command[] {
         await settleTechIcons()
         const svg = exportCanvasAsSVG()
         if (svg) downloadFile(svg, `${s.workspace.name ?? 'workspace'}.svg`, 'image/svg+xml')
+      },
+    },
+    {
+      id: 'copy-sequence-mermaid',
+      label: 'Copy Sequence Diagram (Mermaid)',
+      category: 'export',
+      icon: Copy,
+      keywords: ['copy', 'export', 'mermaid', 'sequence', 'dynamic', 'diagram', 'steps'],
+      when: () => {
+        const s = store()
+        if (!s.workspace || !s.activeViewKey) return false
+        const view = getActiveView(s.workspace, s.activeViewKey)
+        return buildFlowFrames(s.workspace, view).length > 0
+      },
+      execute: async () => {
+        const s = store()
+        if (!s.workspace || !s.activeViewKey) return
+        const view = getActiveView(s.workspace, s.activeViewKey)
+        if (!view) return
+        const mermaid = exportDynamicViewAsMermaid(s.workspace, view)
+        try {
+          await navigator.clipboard.writeText(mermaid)
+          announce('Copied Mermaid sequence diagram to clipboard')
+        } catch {
+          downloadFile(mermaid, `${view.key || 'sequence'}.mmd`, 'text/plain')
+          announce('Downloaded Mermaid sequence diagram')
+        }
+      },
+    },
+    {
+      id: 'copy-sequence-plantuml',
+      label: 'Copy Sequence Diagram (PlantUML)',
+      category: 'export',
+      icon: Copy,
+      keywords: ['copy', 'export', 'plantuml', 'puml', 'sequence', 'dynamic', 'diagram', 'steps'],
+      when: () => {
+        const s = store()
+        if (!s.workspace || !s.activeViewKey) return false
+        const view = getActiveView(s.workspace, s.activeViewKey)
+        return buildFlowFrames(s.workspace, view).length > 0
+      },
+      execute: async () => {
+        const s = store()
+        if (!s.workspace || !s.activeViewKey) return
+        const view = getActiveView(s.workspace, s.activeViewKey)
+        if (!view) return
+        const puml = exportDynamicViewAsPlantUml(s.workspace, view)
+        try {
+          await navigator.clipboard.writeText(puml)
+          announce('Copied PlantUML sequence diagram to clipboard')
+        } catch {
+          downloadFile(puml, `${view.key || 'sequence'}.puml`, 'text/plain')
+          announce('Downloaded PlantUML sequence diagram')
+        }
       },
     },
   ]

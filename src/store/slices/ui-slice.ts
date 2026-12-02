@@ -3,6 +3,8 @@ import type { Workspace } from '@/types/model'
 import type { WorkspaceState } from '../workspace-types'
 import { pushUndoSnapshot } from '../internals'
 import { readString, writeString } from '@/lib/safeStorage'
+import { findViewHelper } from '../workspace-helpers'
+import { buildFlowFrames, DEFAULT_FLOW_PLAYBACK_SPEED_MS } from '@/lib/flowPlayback'
 
 const WATCH_DISK_KEY = 'c4hero_watch_disk'
 
@@ -37,6 +39,10 @@ export type UiSlice = Pick<WorkspaceState,
   | 'setCreateViewDialogOpen'
   | 'aiPanelOpen' | 'aiPanelFeature' | 'setAiPanelOpen' | 'clearAiPanelFeature' | 'aiSettingsOpen' | 'setAiSettingsOpen'
   | 'aiPanelBusy' | 'setAiPanelBusy' | 'batchApplying' | 'setBatchApplying'
+  | 'flowPlaybackActive' | 'flowPlaybackFrameIndex' | 'flowPlaybackPlaying' | 'flowPlaybackSpeedMs'
+  | 'startFlowPlayback' | 'stopFlowPlayback' | 'setFlowPlaybackFrame'
+  | 'setFlowPlaybackPlaying' | 'toggleFlowPlaybackPlaying'
+  | 'nextFlowPlaybackFrame' | 'prevFlowPlaybackFrame' | 'setFlowPlaybackSpeedMs'
 >
 
 export const createUiSlice: StateCreator<
@@ -77,6 +83,10 @@ export const createUiSlice: StateCreator<
   minimapEnabled: true,
   snapToGrid: false,
   multiSelectMode: false,
+  flowPlaybackActive: false,
+  flowPlaybackFrameIndex: 0,
+  flowPlaybackPlaying: false,
+  flowPlaybackSpeedMs: DEFAULT_FLOW_PLAYBACK_SPEED_MS,
 
   toggleLeftPanel: () => set((s) => { s.leftPanelOpen = !s.leftPanelOpen }),
   toggleRightPanel: () => set((s) => { s.rightPanelOpen = !s.rightPanelOpen }),
@@ -174,4 +184,86 @@ export const createUiSlice: StateCreator<
       : { message: payload.message, details: payload.details, impact: payload.impact, targetIds: payload.targetIds, onConfirm },
   }),
   cancelDelete: () => set({ pendingDelete: null }),
+
+  startFlowPlayback: (frameIndex = 0, autoPlay = false) => set((s) => {
+    if (!s.workspace || !s.activeViewKey) return
+    const view = findViewHelper(s.workspace, s.activeViewKey)
+    const frames = buildFlowFrames(s.workspace, view)
+    if (frames.length === 0) return
+    const clamped = Math.max(0, Math.min(frameIndex, frames.length - 1))
+    s.flowPlaybackActive = true
+    s.flowPlaybackFrameIndex = clamped
+    s.flowPlaybackPlaying = autoPlay && frames.length > 1
+    s.highlighterOpenFacet = null
+    s.commandPaletteOpen = false
+  }),
+  stopFlowPlayback: () => set((s) => {
+    s.flowPlaybackActive = false
+    s.flowPlaybackPlaying = false
+    s.flowPlaybackFrameIndex = 0
+  }),
+  setFlowPlaybackFrame: (frameIndex) => set((s) => {
+    if (!s.workspace || !s.activeViewKey) return
+    const view = findViewHelper(s.workspace, s.activeViewKey)
+    const frames = buildFlowFrames(s.workspace, view)
+    if (frames.length === 0) return
+    s.flowPlaybackActive = true
+    s.flowPlaybackFrameIndex = Math.max(0, Math.min(frameIndex, frames.length - 1))
+    s.flowPlaybackPlaying = false
+  }),
+  setFlowPlaybackPlaying: (playing) => set((s) => {
+    if (!s.flowPlaybackActive) return
+    s.flowPlaybackPlaying = playing
+  }),
+  toggleFlowPlaybackPlaying: () => set((s) => {
+    if (!s.workspace || !s.activeViewKey) return
+    const view = findViewHelper(s.workspace, s.activeViewKey)
+    const frames = buildFlowFrames(s.workspace, view)
+    if (frames.length === 0) return
+    if (!s.flowPlaybackActive) {
+      s.flowPlaybackActive = true
+      s.flowPlaybackFrameIndex = 0
+      s.flowPlaybackPlaying = frames.length > 1
+      s.highlighterOpenFacet = null
+      s.commandPaletteOpen = false
+      return
+    }
+    if (s.flowPlaybackPlaying) {
+      s.flowPlaybackPlaying = false
+    } else {
+      // Restart from step 1 when pressing Play at the end of the flow.
+      if (s.flowPlaybackFrameIndex >= frames.length - 1) {
+        s.flowPlaybackFrameIndex = 0
+      }
+      s.flowPlaybackPlaying = frames.length > 1
+    }
+  }),
+  nextFlowPlaybackFrame: (fromTimer = false) => set((s) => {
+    if (!s.workspace || !s.activeViewKey) return
+    const view = findViewHelper(s.workspace, s.activeViewKey)
+    const frames = buildFlowFrames(s.workspace, view)
+    if (frames.length === 0) return
+    if (!s.flowPlaybackActive) {
+      s.flowPlaybackActive = true
+      s.flowPlaybackFrameIndex = 0
+      s.flowPlaybackPlaying = false
+      s.highlighterOpenFacet = null
+      return
+    }
+    if (s.flowPlaybackFrameIndex < frames.length - 1) {
+      s.flowPlaybackFrameIndex += 1
+      if (!fromTimer) s.flowPlaybackPlaying = false
+      else if (s.flowPlaybackFrameIndex >= frames.length - 1) s.flowPlaybackPlaying = false
+    } else {
+      s.flowPlaybackPlaying = false
+    }
+  }),
+  prevFlowPlaybackFrame: () => set((s) => {
+    if (!s.flowPlaybackActive) return
+    s.flowPlaybackPlaying = false
+    if (s.flowPlaybackFrameIndex > 0) {
+      s.flowPlaybackFrameIndex -= 1
+    }
+  }),
+  setFlowPlaybackSpeedMs: (ms) => set({ flowPlaybackSpeedMs: ms }),
 })

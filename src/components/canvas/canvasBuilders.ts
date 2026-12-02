@@ -10,6 +10,7 @@ import { CENTER_SLOT, handleId, pickSlots, type Side } from './handleSlots'
 import { buildDeploymentLayoutClusters, buildDeploymentBoundaryNodes } from './deploymentBuilders'
 import { deploymentViewRelationships } from '@/lib/deployment'
 import { wildcardImpliedRelationships } from '@/lib/dsl/wildcard'
+import type { PlaybackVisuals } from '@/lib/flowPlayback'
 import type { ModelElement, ElementStyle, RelationshipStyle, View, Workspace } from '@/types/model'
 
 import { buildDiagramStyleIndex, getElementStyle } from '@/lib/elementStyles'
@@ -116,6 +117,7 @@ export function buildNodes(
   viewCountMap: Map<string, number>,
   drillableIds: Set<string>,
   themeStyles: ElementStyle[],
+  playback?: PlaybackVisuals | null,
 ): Node[] {
   const elementMap = buildElementMap(workspace)
   // Theme styles form the base layer. Truly custom workspace styles still
@@ -123,7 +125,7 @@ export function buildNodes(
   // theme-managed so switching themes updates node fills consistently.
   const styleIndex = buildDiagramStyleIndex(workspace, themeStyles)
 
-  const active = highlightActive(filters)
+  const active = !playback && highlightActive(filters)
   const nodes: Node[] = []
 
   for (const viewEl of view.elements) {
@@ -132,7 +134,15 @@ export function buildNodes(
 
     const style = getElementStyle(element, styleIndex)
     const highlighted = active && isHighlighted(element, filters)
+    const playbackState = playback ? playback.nodeState(element.id) : undefined
     const pos = { x: viewEl.x ?? 0, y: viewEl.y ?? 0 }
+
+    let className: string | undefined
+    if (playbackState) {
+      className = `c4-playback-node-${playbackState}`
+    } else if (active) {
+      className = highlighted ? 'c4-node-highlighted' : 'c4-node-faded'
+    }
 
     nodes.push({
       id: element.id,
@@ -145,16 +155,16 @@ export function buildNodes(
         canDrill: drillableIds.has(element.id),
         onDrillIn,
         highlighted,
+        playbackState,
         viewCount: viewCountMap.get(element.id) ?? 1,
         locked: viewEl.locked === true,
       },
       // A locked node holds its place against Auto-arrange, so it should hold it
       // against a stray drag too. A locked VIEW freezes every node the same way.
       draggable: (view.locked === true || viewEl.locked === true) ? false : undefined,
-      // Highlighter focus mode: matched nodes get the highlighted ring; the rest
-      // fade to ghost context. When no facets are active, every node renders
-      // normally (no class either way).
-      className: active ? (highlighted ? 'c4-node-highlighted' : 'c4-node-faded') : undefined,
+      // Flow Playback takes visual focus when active; otherwise highlighter
+      // focus mode gives matched nodes the highlight ring and fades the rest.
+      className,
     })
   }
 
@@ -461,6 +471,7 @@ export function buildEdges(
   view: View,
   nodes: Node[],
   filters: HighlightFilters,
+  playback?: PlaybackVisuals | null,
 ): Edge[] {
   const relationshipMap = buildRelationshipMap(workspace)
   const relationshipStyles = workspace.views.configuration.styles.relationships
@@ -608,8 +619,8 @@ export function buildEdges(
   //   - Tech / Perspective filter active: edges that match get the bright ring.
   //   - Any facet active: edges whose source or target is faded also fade so
   //     focus stays on the highlighted subgraph.
-  const active = highlightActive(filters)
-  const relFilterActive = filters.techs.length > 0 || !!filters.perspective
+  const active = !playback && highlightActive(filters)
+  const relFilterActive = !playback && (filters.techs.length > 0 || !!filters.perspective)
   const highlightedNodeIds = new Set(nodes.filter((n) => (n.data as { highlighted?: boolean })?.highlighted).map((n) => n.id))
   const edges: Edge[] = []
   for (let i = 0; i < edgeInfos.length; i++) {
@@ -617,13 +628,15 @@ export function buildEdges(
     const srcSlot = sourceSlots.get(i) ?? CENTER_SLOT
     const tgtSlot = targetSlots.get(i) ?? CENTER_SLOT
 
+    const playbackState = playback ? playback.edgeState(e.edgeId) : undefined
     const directRelHighlighted = relFilterActive && isHighlightedRel(e.rel, filters)
     const endpointsHighlighted = highlightedNodeIds.has(e.sourceId) && highlightedNodeIds.has(e.targetId)
-    const highlighted = directRelHighlighted || (active && endpointsHighlighted)
-    const faded = active && !highlighted
+    const highlighted = !playbackState && (directRelHighlighted || (active && endpointsHighlighted))
+    const faded = !playbackState && active && !highlighted
 
     let className: string | undefined
-    if (highlighted) className = 'c4-edge-highlighted'
+    if (playbackState) className = `c4-playback-edge-${playbackState}`
+    else if (highlighted) className = 'c4-edge-highlighted'
     else if (faded) className = 'c4-edge-faded'
 
     edges.push({
@@ -637,11 +650,13 @@ export function buildEdges(
         relationship: e.rel,
         relationshipStyle: e.relStyle,
         highlighted,
+        playbackState,
         order: e.order,
         stepDescription: e.stepDescription,
         implied: e.implied,
       },
       className,
+      zIndex: playbackState === 'active' ? 10 : undefined,
       // An implied edge stands for a relationship between other elements:
       // dragging its end would move that relationship instead (#230).
       ...(e.implied ? { reconnectable: false } : {}),

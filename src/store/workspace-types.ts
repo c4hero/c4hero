@@ -226,12 +226,18 @@ export interface WorkspaceState extends UndoState {
   reconnectRelationship: (id: string, newSourceId: string, newTargetId: string) => void
   deleteRelationship: (id: string) => void
 
-  // Dynamic view steps. Edits renumber the sequence 1..n (an edit through
-  // the linear editor flattens any parallel-sequence numbering) and
-  // recompute the view's derived element membership.
-  addDynamicStep: (viewKey: string, sourceId: string, destinationId: string, description?: string) => void
+  // Dynamic view steps. Edits preserve parallel-sequence groups (steps sharing
+  // the same order) and recompute the view's derived element membership.
+  addDynamicStep: (
+    viewKey: string,
+    sourceId: string,
+    destinationId: string,
+    description?: string,
+    options?: { parallel?: boolean },
+  ) => void
   updateDynamicStepDescription: (viewKey: string, stepIndex: number, description: string) => void
   moveDynamicStep: (viewKey: string, stepIndex: number, direction: 'up' | 'down') => void
+  toggleDynamicStepParallel: (viewKey: string, stepIndex: number) => void
   deleteDynamicStep: (viewKey: string, stepIndex: number) => void
 
   // Deployment topology authoring. Views of the environment recompute their
@@ -383,4 +389,18 @@ export interface WorkspaceState extends UndoState {
   openImpactPanel: (ids: string[]) => void
   closeImpactPanel: () => void
   setPresentationMode: (on: boolean) => void
+
+  // Dynamic view Flow Playback (transient UI state — never persisted or in undo)
+  flowPlaybackActive: boolean
+  flowPlaybackFrameIndex: number
+  flowPlaybackPlaying: boolean
+  flowPlaybackSpeedMs: number
+  startFlowPlayback: (frameIndex?: number, autoPlay?: boolean) => void
+  stopFlowPlayback: () => void
+  setFlowPlaybackFrame: (frameIndex: number) => void
+  setFlowPlaybackPlaying: (playing: boolean) => void
+  toggleFlowPlaybackPlaying: () => void
+  nextFlowPlaybackFrame: (fromTimer?: boolean) => void
+  prevFlowPlaybackFrame: () => void
+  setFlowPlaybackSpeedMs: (ms: number) => void
 }

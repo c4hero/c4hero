@@ -58,6 +58,10 @@ interface GroupScope<T extends ModelElement> {
     nested: boolean
 }
 
+type ParallelStepNode =
+    | { parallel: false; step: RelationshipInView }
+    | { parallel: true; children: ParallelStepNode[] }
+
 /** Raised when c4hero's richer boundary model cannot be represented by
  * Structurizr's single hierarchical group path per element. */
 export class GroupSerializationError extends Error {
@@ -1692,25 +1696,26 @@ class SerializerContext {
         // Re-emit parallel-sequence brace groups. Structurizr's counter
         // clones at `{` and reverts at `}` (branches renumber from the same
         // base, as does the step after the groups), so a stored order
-        // sequence like 1,2,3,2,2 is only reproducible with braces. Runs of
-        // consecutive steps whose orders increment by one either stand alone
-        // (advancing the counter) or form a braced branch (reverting it);
-        // the next run's start order decides which. One level of nesting is
-        // reconstructed — sequences only a nested group could produce fall
-        // back to flat emission, whose orders regenerate sequentially.
-        const groups = this.parallelGroupsFor(steps)
-        if (groups) {
-            for (const group of groups) {
-                if (group.parallel) {
-                    this.emit('{')
-                    this.depth++
-                    group.steps.forEach(emitStep)
-                    this.depth--
-                    this.emit('}')
-                } else {
-                    group.steps.forEach(emitStep)
+        // sequence like 1,2,3,2,2 or nested 1,2,3,3,2 is only reproducible
+        // with braces. Reconstruct the minimal brace tree that reproduces
+        // the exact orders; fall back to flat emission only when no valid
+        // Structurizr brace tree can produce the orders (e.g. non-numeric).
+        const tree = this.parallelTreeFor(steps)
+        if (tree) {
+            const emitTree = (nodes: ParallelStepNode[]) => {
+                for (const node of nodes) {
+                    if (node.parallel) {
+                        this.emit('{')
+                        this.depth++
+                        emitTree(node.children)
+                        this.depth--
+                        this.emit('}')
+                    } else {
+                        emitStep(node.step)
+                    }
                 }
             }
+            emitTree(tree)
         } else {
             steps.forEach(emitStep)
         }
@@ -1723,20 +1728,19 @@ class SerializerContext {
         this.emit('}')
     }
 
-    /** Partition dynamic-view steps into plain sequences and parallel brace
-     *  groups whose reparse reproduces the stored orders exactly.
+    /** Partition dynamic-view steps into a tree of plain steps and `{ ... }`
+     *  parallel-sequence brace groups whose reparse reproduces the stored
+     *  orders exactly (including nested parallel groups).
      *
-     *  Orders are grouped into maximal runs that increment by one. A run is
-     *  plain when the next run continues where it ended; when the next run
-     *  restarts INSIDE it, the run splits — the prefix before the restart
-     *  point stays plain and the rest becomes a braced branch (whose close
-     *  reverts the counter, which is what lets the next run restart there).
-     *  Returns null when no split assignment reproduces the sequence (only
-     *  deeply nested parallel groups produce such orders) — the caller then
-     *  emits flat lines, whose orders regenerate sequentially on reparse. */
-    private parallelGroupsFor(
-        steps: RelationshipInView[],
-    ): Array<{ parallel: boolean; steps: RelationshipInView[] }> | null {
+     *  At any point where `order[i]` equals `counter + 1`:
+     *  - If a later step `j` in the current range drops back to `order[i]`
+     *    (meaning `steps[i..j-1]` must revert the counter to `counter` before
+     *    `j` starts), wrap `steps[i..j-1]` in a `{ ... }` parallel block and
+     *    recursively reconstruct inside it with base `counter`; after closing
+     *    `}`, `counter` stays reverted and parsing resumes at `j`.
+     *  - Otherwise emit `steps[i]` directly and advance `counter`.
+     *  Returns null when no Structurizr brace tree can produce the orders. */
+    private parallelTreeFor(steps: RelationshipInView[]): ParallelStepNode[] | null {
         const orders = steps.map(step => {
             const n = Number(step.order)
             return Number.isInteger(n) && n > 0 ? n : null
@@ -1744,35 +1748,44 @@ class SerializerContext {
         if (orders.some(o => o === null)) return steps.length === 0 ? [] : null
         const ints = orders as number[]
 
-        const runs: Array<{ from: number; to: number; start: number; end: number }> = []
-        for (let i = 0; i < ints.length;) {
-            let j = i
-            while (j + 1 < ints.length && ints[j + 1] === ints[j] + 1) j++
-            runs.push({ from: i, to: j, start: ints[i], end: ints[j] })
-            i = j + 1
+        const build = (start: number, end: number, baseCounter: number): ParallelStepNode[] | null => {
+            const nodes: ParallelStepNode[] = []
+            let i = start
+            let counter = baseCounter
+            while (i < end) {
+                const expected = counter + 1
+                if (ints[i] !== expected) return null
+
+                // Find the first later step within [i+1, end) that drops back
+                // to or below `expected`. If it drops STRICTLY below `expected`
+                // we cannot express it within this scope. If it equals
+                // `expected`, `steps[i..j-1]` is a parallel branch that reverts
+                // the counter to `counter` so `j` restarts at `expected`.
+                let branchEnd = -1
+                for (let j = i + 1; j < end; j++) {
+                    if (ints[j] < expected) return null
+                    if (ints[j] === expected) {
+                        branchEnd = j
+                        break
+                    }
+                }
+
+                if (branchEnd !== -1) {
+                    const children = build(i, branchEnd, counter)
+                    if (!children) return null
+                    nodes.push({ parallel: true, children })
+                    i = branchEnd
+                    // Closing `}` reverts the counter back to `counter`.
+                } else {
+                    nodes.push({ parallel: false, step: steps[i] })
+                    counter = expected
+                    i += 1
+                }
+            }
+            return nodes
         }
 
-        const groups: Array<{ parallel: boolean; steps: RelationshipInView[] }> = []
-        let counter = 0
-        for (let r = 0; r < runs.length; r++) {
-            const run = runs[r]
-            if (run.start !== counter + 1) return null
-            const next = runs[r + 1]
-            if (next === undefined || next.start === run.end + 1) {
-                groups.push({ parallel: false, steps: steps.slice(run.from, run.to + 1) })
-                counter = run.end
-            } else if (next.start >= run.start && next.start <= run.end) {
-                const splitAt = run.from + (next.start - run.start)
-                if (splitAt > run.from) {
-                    groups.push({ parallel: false, steps: steps.slice(run.from, splitAt) })
-                }
-                groups.push({ parallel: true, steps: steps.slice(splitAt, run.to + 1) })
-                counter = next.start - 1
-            } else {
-                return null
-            }
-        }
-        return groups
+        return build(0, steps.length, 0)
     }
 
     /** A view's scope as its header writes it: the element's variable, or,

@@ -446,3 +446,89 @@ describe('exportWorkspaceAsHtml — technology logos (TEA-384)', () => {
     expect(exportWorkspaceAsHtml(shop(), { techIcons })).toBe(html)
   })
 })
+
+describe('exportWorkspaceAsHtml — dynamic view Flow Playback', () => {
+  const DYNAMIC_FLOW_DSL = `
+workspace "FlowShop" {
+  model {
+    cust = person "Customer"
+    shop = softwareSystem "Shop" {
+      web = container "Web App"
+      api = container "API"
+      db = container "Database"
+      mailer = container "Mailer"
+      cust -> web "Opens checkout"
+      web -> api "Submits order"
+      api -> db "Persists order"
+      api -> mailer "Sends receipt"
+    }
+  }
+  views {
+    container shop "Containers" { include * }
+    dynamic shop "Checkout" "Order flow" {
+      cust -> web "Clicks pay"
+      {
+        api -> db "Saves order"
+      }
+      api -> mailer "Emails receipt"
+      api -> web "Returns 201"
+      autoLayout lr
+    }
+  }
+}`
+
+  it('exports dynamic views with step badges, parallel playback bar, and stays deterministic & CSP-safe', () => {
+    const ws = parseDSL(DYNAMIC_FLOW_DSL).workspace
+    const html = exportWorkspaceAsHtml(ws)
+    expect(exportWorkspaceAsHtml(ws)).toBe(html)
+    expect(html).toContain(`default-src 'none'`)
+    expect(html).not.toMatch(/url\((?!#)/)
+    expect(html).toContain('data-view="Checkout"')
+    expect(html).toContain('id="flow-bar"')
+    expect(html).toContain('class="e-badge"')
+  })
+
+  it('steps through dynamic frames in the exported viewer, highlighting parallel steps and resetting on Escape', () => {
+    const ws = parseDSL(DYNAMIC_FLOW_DSL).workspace
+    const { window, document } = dom(exportWorkspaceAsHtml(ws))
+
+    // Hidden on static view
+    const bar = document.getElementById('flow-bar') as HTMLElement
+    expect(bar.hidden).toBe(true)
+
+    // Switch to dynamic view
+    click(document, document.querySelector('.tab[data-view="Checkout"]')!)
+    expect(bar.hidden).toBe(false)
+    expect(document.getElementById('flow-counter')!.textContent).toBe('3 steps')
+
+    const stage = document.querySelector('.stage[data-view="Checkout"]')!
+
+    // Step 1: cust -> web active, others dimmed
+    click(document, document.getElementById('flow-next')!)
+    expect(document.getElementById('flow-badge')!.textContent).toBe('Step 1')
+    expect(document.getElementById('flow-caption')!.textContent).toContain('Customer → Web App: Clicks pay')
+    expect(stage.querySelector('.node[data-id="cust"]')!.classList.contains('flow-active')).toBe(true)
+    expect(stage.querySelector('.node[data-id="web"]')!.classList.contains('flow-active')).toBe(true)
+    expect(stage.querySelector('.node[data-id="db"]')!.classList.contains('flow-dim')).toBe(true)
+
+    // Step 2 (parallel): api -> db AND api -> mailer active together
+    click(document, document.getElementById('flow-next')!)
+    expect(document.getElementById('flow-badge')!.textContent).toBe('Step 2')
+    expect((document.getElementById('flow-parallel') as HTMLElement).hidden).toBe(false)
+    expect(document.getElementById('flow-parallel')!.textContent).toBe('Parallel (2)')
+    expect(stage.querySelectorAll('.edge.flow-active')).toHaveLength(2)
+    expect(stage.querySelector('.node[data-id="api"]')!.classList.contains('flow-active')).toBe(true)
+    expect(stage.querySelector('.node[data-id="db"]')!.classList.contains('flow-active')).toBe(true)
+    expect(stage.querySelector('.node[data-id="mailer"]')!.classList.contains('flow-active')).toBe(true)
+    expect(stage.querySelector('.node[data-id="cust"]')!.classList.contains('flow-visited')).toBe(true)
+
+    // Prev returns to step 1
+    click(document, document.getElementById('flow-prev')!)
+    expect(document.getElementById('flow-badge')!.textContent).toBe('Step 1')
+
+    // Escape exits active playback and removes dimming
+    document.dispatchEvent(new window.KeyboardEvent('keydown', { key: 'Escape', bubbles: true }))
+    expect(stage.querySelectorAll('.node.flow-dim')).toHaveLength(0)
+    expect(stage.querySelectorAll('.edge.flow-active')).toHaveLength(0)
+  })
+})

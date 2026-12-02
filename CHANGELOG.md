@@ -53,6 +53,22 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
   back, so gaps are easy to spot. The interactive HTML export has the same
   Lens selector and lists perspectives in its details panel, and the OKF
   export writes them as a Perspectives section (TEA-406).
+- **Interactive Flow Playback and visual parallel-step editing on dynamic views.**
+  Step through any dynamic view one interaction at a time directly on the
+  canvas (including in presentation mode): launch playback from the tool rail,
+  the step editor, or the command palette (`Play Flow`, `Next Flow Step`,
+  `Previous Flow Step`, `Exit Flow Playback`). The floating bottom playback bar
+  shows the active step caption(s), parallel indicator, speed control, and a
+  clickable step scrubber, with `Space` to play/pause, `←`/`→` to step, and
+  `Esc` to return to the full view. Active edges and endpoints stand out while
+  visited steps stay softly visible and upcoming elements recede; edge motion
+  honours `prefers-reduced-motion`. In the dynamic step editor, toggle adjacent
+  steps to run in parallel (or add a new step directly in parallel) — parallel
+  siblings share a sequence number and round-trip faithfully through Structurizr
+  `{ ... }` parallel blocks (including nested blocks). Dynamic views can also be
+  copied as Mermaid or PlantUML sequence diagrams (with `par` blocks for
+  parallel steps), and the standalone offline HTML export now includes dynamic
+  views with built-in Flow Playback controls (TEA-409).
 
 ### Fixed
 

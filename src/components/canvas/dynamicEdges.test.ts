@@ -1,7 +1,8 @@
 import { describe, it, expect } from 'vitest'
 import type { Node } from '@xyflow/react'
 import { parseDSL } from '@/lib/dsl'
-import { buildEdges } from './canvasBuilders'
+import { buildEdges, buildNodes } from './canvasBuilders'
+import { buildFlowFrames, computePlaybackVisuals } from '@/lib/flowPlayback'
 
 const DYNAMIC_DSL = `
 workspace "Ordering" {
@@ -144,5 +145,24 @@ workspace {
     const edges = buildEdges(ws, view, nodes, NO_FILTERS)
     expect(edges).toHaveLength(2)
     expect(new Set(edges.map(e => e.id)).size).toBe(2)
+  })
+
+  it('applies playback active, visited, and inactive classes to nodes and edges', () => {
+    const { workspace: ws } = parseDSL(DYNAMIC_DSL)
+    const view = ws.views.dynamicViews[0]
+    const frames = buildFlowFrames(ws, view)
+    const playback = computePlaybackVisuals(frames, 1)!
+
+    const nodes = buildNodes(ws, view, () => {}, NO_FILTERS, new Map(), new Set(), [], playback)
+    const nodeClass = (id: string) => nodes.find((n) => n.id === id)?.className
+    expect(nodeClass('spa')).toBe('c4-playback-node-active')
+    expect(nodeClass('api')).toBe('c4-playback-node-active')
+    expect(nodeClass('customer')).toBe('c4-playback-node-visited')
+    expect(nodeClass('db')).toBe('c4-playback-node-inactive')
+
+    const edges = buildEdges(ws, view, nodes, NO_FILTERS, playback)
+    expect(edges[0].className).toBe('c4-playback-edge-visited')
+    expect(edges[1].className).toBe('c4-playback-edge-active')
+    expect(edges[2].className).toBe('c4-playback-edge-inactive')
   })
 })

@@ -17,7 +17,9 @@ import {
   Sparkles,
   Lock,
   LockOpen,
+  Play,
 } from 'lucide-react'
+import { buildFlowFrames } from '@/lib/flowPlayback'
 import { useAiSettingsStore, isAiReady } from '@/store/ai-settings'
 import { missingInfoGaps } from '@/lib/ai'
 import { viewScopeIds } from '@/components/ai/sweepModel'
@@ -87,6 +89,9 @@ export default function FloatingToolRail() {
 
   const canvasSettingsOpen = useWorkspaceStore((s) => s.canvasSettingsOpen)
   const setCanvasSettingsOpen = useWorkspaceStore((s) => s.setCanvasSettingsOpen)
+  const flowPlaybackActive = useWorkspaceStore((s) => s.flowPlaybackActive)
+  const startFlowPlayback = useWorkspaceStore((s) => s.startFlowPlayback)
+  const stopFlowPlayback = useWorkspaceStore((s) => s.stopFlowPlayback)
 
   const arrangeFlyoutRef = useRef<HTMLDivElement>(null)
 
@@ -139,6 +144,8 @@ export default function FloatingToolRail() {
   const currentDirection = view?.autoLayout?.direction ?? 'TB'
   const lockedCount = view?.elements.filter((el) => el.locked).length ?? 0
   const viewLocked = view?.locked === true
+  const isDynamicView = view?.type === 'dynamic'
+  const hasFlowSteps = isDynamicView && buildFlowFrames(workspace, view).length > 0
 
   function handleAutoArrange(direction?: LayoutDirection) {
     if (!activeViewKey) return
@@ -249,14 +256,28 @@ export default function FloatingToolRail() {
       </div>
 
       <RailSep />
-      <RailBtn
-        icon={<ScanSearch size={16} />}
-        label="Zoom"
-        disabled={!supportsSemanticZoom(activeViewKey ? getActiveView(workspace, activeViewKey) : undefined)}
-        title="Zoom inside systems and containers (static C4 views)"
-        active={rendererMode === 'zoom'}
-        onClick={() => useWorkspaceStore.getState().setRendererMode(rendererMode === 'zoom' ? 'diagram' : 'zoom')}
-      />
+      {isDynamicView ? (
+        <RailBtn
+          icon={<Play size={16} />}
+          label={flowPlaybackActive ? 'Exit flow playback' : 'Play flow'}
+          disabled={!hasFlowSteps}
+          title={hasFlowSteps ? (flowPlaybackActive ? 'Exit flow playback (Esc)' : 'Step through dynamic view interactions') : 'Add steps to play this flow'}
+          active={flowPlaybackActive}
+          onClick={() => {
+            if (flowPlaybackActive) stopFlowPlayback()
+            else startFlowPlayback(0, false)
+          }}
+        />
+      ) : (
+        <RailBtn
+          icon={<ScanSearch size={16} />}
+          label="Zoom"
+          disabled={!supportsSemanticZoom(activeViewKey ? getActiveView(workspace, activeViewKey) : undefined)}
+          title="Zoom inside systems and containers (static C4 views)"
+          active={rendererMode === 'zoom'}
+          onClick={() => useWorkspaceStore.getState().setRendererMode(rendererMode === 'zoom' ? 'diagram' : 'zoom')}
+        />
+      )}
 
       {/* Auto-arrange */}
       <RailSep />

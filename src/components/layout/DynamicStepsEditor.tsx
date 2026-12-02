@@ -2,7 +2,22 @@ import { useMemo, useState } from 'react'
 import { useWorkspaceStore } from '@/store/workspace'
 import type { View } from '@/types/model'
 import { eligibleStepElements } from '@/lib/dynamicSteps'
-import { ArrowDown, ArrowUp, CornerUpLeft, Plus, Trash2 } from 'lucide-react'
+import { buildFlowFrames } from '@/lib/flowPlayback'
+import { exportDynamicViewAsMermaid, exportDynamicViewAsPlantUml } from '@/lib/sequenceExport'
+import { downloadFile } from '@/lib/exportUtils'
+import { announce } from '@/lib/announce'
+import {
+  ArrowDown,
+  ArrowUp,
+  Check,
+  Copy,
+  CornerUpLeft,
+  GitFork,
+  Play,
+  Plus,
+  Square,
+  Trash2,
+} from 'lucide-react'
 
 const iconButtonStyle: React.CSSProperties = {
   display: 'inline-flex',
@@ -26,16 +41,37 @@ const selectStyle: React.CSSProperties = {
   color: 'var(--color-text-primary)',
 }
 
+const miniChipBtnStyle: React.CSSProperties = {
+  display: 'inline-flex',
+  alignItems: 'center',
+  gap: 3,
+  padding: '2px 6px',
+  fontSize: 10,
+  fontWeight: 600,
+  borderRadius: 'var(--radius-sm)',
+  border: '1px solid var(--color-border)',
+  background: 'var(--color-surface-2)',
+  color: 'var(--color-text-secondary)',
+  cursor: 'pointer',
+}
+
 /** Ordered interaction-step editor for the active dynamic view. Rendered
  *  inside the Add Element flyout shell. */
 export default function DynamicStepsEditor({ view }: { view: View }) {
   const workspace = useWorkspaceStore((s) => s.workspace)
   const selectRelationship = useWorkspaceStore((s) => s.selectRelationship)
+  const flowPlaybackActive = useWorkspaceStore((s) => s.flowPlaybackActive)
+  const startFlowPlayback = useWorkspaceStore((s) => s.startFlowPlayback)
+  const stopFlowPlayback = useWorkspaceStore((s) => s.stopFlowPlayback)
+  const setFlowPlaybackFrame = useWorkspaceStore((s) => s.setFlowPlaybackFrame)
+
   const [sourceId, setSourceId] = useState('')
   const [destinationId, setDestinationId] = useState('')
   const [description, setDescription] = useState('')
+  const [addParallel, setAddParallel] = useState(false)
   const [editingIndex, setEditingIndex] = useState<number | null>(null)
   const [editText, setEditText] = useState('')
+  const [copiedFormat, setCopiedFormat] = useState<'mermaid' | 'plantuml' | null>(null)
 
   const elements = useMemo(
     () => (workspace ? eligibleStepElements(workspace, view) : []),
@@ -47,13 +83,30 @@ export default function DynamicStepsEditor({ view }: { view: View }) {
     return map
   }, [elements])
 
+  const frames = useMemo(() => buildFlowFrames(workspace, view), [workspace, view])
+  const frameIndexByStepIndex = useMemo(() => {
+    const map = new Map<number, number>()
+    for (const f of frames) {
+      for (const s of f.steps) map.set(s.stepIndex, f.index)
+    }
+    return map
+  }, [frames])
+
   if (!workspace) return null
   const relById = new Map(workspace.model.relationships.map(r => [r.id, r]))
+  const hasSteps = view.relationships.length > 0
 
   const addStep = () => {
     if (!sourceId || !destinationId || sourceId === destinationId) return
-    useWorkspaceStore.getState().addDynamicStep(view.key, sourceId, destinationId, description.trim() || undefined)
+    useWorkspaceStore.getState().addDynamicStep(
+      view.key,
+      sourceId,
+      destinationId,
+      description.trim() || undefined,
+      { parallel: addParallel && hasSteps },
+    )
     setDescription('')
+    setAddParallel(false)
   }
 
   const commitEdit = (index: number) => {
@@ -61,14 +114,56 @@ export default function DynamicStepsEditor({ view }: { view: View }) {
     setEditingIndex(null)
   }
 
+  const copySequence = async (format: 'mermaid' | 'plantuml') => {
+    const text = format === 'mermaid'
+      ? exportDynamicViewAsMermaid(workspace, view)
+      : exportDynamicViewAsPlantUml(workspace, view)
+    try {
+      await navigator.clipboard.writeText(text)
+      announce(`Copied ${format === 'mermaid' ? 'Mermaid' : 'PlantUML'} sequence diagram`)
+    } catch {
+      downloadFile(text, `${view.key || 'sequence'}.${format === 'mermaid' ? 'mmd' : 'puml'}`, 'text/plain')
+      announce(`Downloaded ${format === 'mermaid' ? 'Mermaid' : 'PlantUML'} sequence diagram`)
+    }
+    setCopiedFormat(format)
+    window.setTimeout(() => setCopiedFormat((cur) => (cur === format ? null : cur)), 1500)
+  }
+
   return (
     <div style={{ display: 'flex', flexDirection: 'column', overflow: 'hidden' }}>
-      <div style={{ padding: '10px 12px 4px' }}>
-        <span className="flyout-label">Interaction steps</span>
+      <div
+        style={{
+          padding: '10px 12px 6px',
+          display: 'flex',
+          alignItems: 'center',
+          justifyContent: 'space-between',
+          gap: 6,
+        }}
+      >
+        <span className="flyout-label" style={{ margin: 0 }}>Interaction steps</span>
+        {hasSteps && (
+          <button
+            type="button"
+            aria-label={flowPlaybackActive ? 'Stop flow playback' : 'Play flow'}
+            onClick={() => {
+              if (flowPlaybackActive) stopFlowPlayback()
+              else startFlowPlayback(0, false)
+            }}
+            style={{
+              ...miniChipBtnStyle,
+              background: flowPlaybackActive ? 'var(--color-accent-active)' : 'var(--color-accent)',
+              color: flowPlaybackActive ? 'var(--color-accent)' : 'var(--color-bg-primary)',
+              borderColor: 'var(--color-accent)',
+            }}
+          >
+            {flowPlaybackActive ? <Square size={10} /> : <Play size={10} />}
+            {flowPlaybackActive ? 'Exit' : 'Play'}
+          </button>
+        )}
       </div>
 
       <div style={{ overflowY: 'auto', maxHeight: 240, padding: '2px 6px' }}>
-        {view.relationships.length === 0 && (
+        {!hasSteps && (
           <div style={{ padding: '6px 8px', fontSize: 12, color: 'var(--color-text-muted)' }}>
             No steps yet — add the first interaction below.
           </div>
@@ -79,16 +174,23 @@ export default function DynamicStepsEditor({ view }: { view: View }) {
           const to = step.destinationId ?? (step.response ? rel?.sourceId : rel?.destinationId)
           const label = `${nameOf.get(from ?? '') ?? from ?? '?'} → ${nameOf.get(to ?? '') ?? to ?? '?'}`
           const stepDescription = step.description ?? rel?.description
+          const parallelWithPrev = index > 0 && step.order !== undefined && step.order === view.relationships[index - 1]?.order
+          const parallelWithNext = index < view.relationships.length - 1 && step.order !== undefined && step.order === view.relationships[index + 1]?.order
+          const inParallelGroup = parallelWithPrev || parallelWithNext
+
           return (
             <div
               key={`${step.id}-${index}`}
               data-step-row
+              data-parallel-step={inParallelGroup ? 'true' : undefined}
               style={{
                 display: 'flex',
                 alignItems: 'center',
                 gap: 6,
                 padding: '4px 6px',
                 borderRadius: 'var(--radius-sm)',
+                borderLeft: inParallelGroup ? '2px solid var(--color-accent)' : '2px solid transparent',
+                marginLeft: parallelWithPrev ? 4 : 0,
               }}
             >
               <span
@@ -100,15 +202,22 @@ export default function DynamicStepsEditor({ view }: { view: View }) {
                   fontWeight: 600,
                   borderRadius: 9,
                   padding: '1px 4px',
-                  background: 'var(--color-surface-3)',
-                  color: 'var(--color-text-secondary)',
+                  background: inParallelGroup ? 'var(--color-accent-active)' : 'var(--color-surface-3)',
+                  color: inParallelGroup ? 'var(--color-accent)' : 'var(--color-text-secondary)',
                   flexShrink: 0,
                 }}
               >
                 {step.order}
               </span>
               <button
-                onClick={() => selectRelationship(step.id)}
+                type="button"
+                onClick={() => {
+                  selectRelationship(step.id)
+                  const fIdx = frameIndexByStepIndex.get(index)
+                  if (flowPlaybackActive && fIdx !== undefined) {
+                    setFlowPlaybackFrame(fIdx)
+                  }
+                }}
                 title={stepDescription || label}
                 style={{
                   flex: 1,
@@ -155,8 +264,25 @@ export default function DynamicStepsEditor({ view }: { view: View }) {
                   </span>
                 )}
               </button>
-              <span style={{ display: 'flex', flexShrink: 0 }}>
+              <span style={{ display: 'flex', flexShrink: 0, alignItems: 'center' }}>
+                {index > 0 && (
+                  <button
+                    type="button"
+                    aria-label={parallelWithPrev ? `Make step ${index + 1} sequential` : `Run step ${index + 1} in parallel with previous`}
+                    aria-pressed={parallelWithPrev}
+                    title={parallelWithPrev ? 'Ungroup from parallel step' : 'Run in parallel with previous step'}
+                    onClick={() => useWorkspaceStore.getState().toggleDynamicStepParallel(view.key, index)}
+                    style={{
+                      ...iconButtonStyle,
+                      color: parallelWithPrev ? 'var(--color-accent)' : 'var(--color-text-muted)',
+                      background: parallelWithPrev ? 'var(--color-accent-active)' : 'none',
+                    }}
+                  >
+                    <GitFork size={11} />
+                  </button>
+                )}
                 <button
+                  type="button"
                   aria-label={`Move step ${step.order} up`}
                   disabled={index === 0}
                   onClick={() => useWorkspaceStore.getState().moveDynamicStep(view.key, index, 'up')}
@@ -165,6 +291,7 @@ export default function DynamicStepsEditor({ view }: { view: View }) {
                   <ArrowUp size={12} />
                 </button>
                 <button
+                  type="button"
                   aria-label={`Move step ${step.order} down`}
                   disabled={index === view.relationships.length - 1}
                   onClick={() => useWorkspaceStore.getState().moveDynamicStep(view.key, index, 'down')}
@@ -173,6 +300,7 @@ export default function DynamicStepsEditor({ view }: { view: View }) {
                   <ArrowDown size={12} />
                 </button>
                 <button
+                  type="button"
                   aria-label={`Delete step ${step.order}`}
                   onClick={() => useWorkspaceStore.getState().deleteDynamicStep(view.key, index)}
                   style={{ ...iconButtonStyle, color: 'var(--color-danger, #e5484d)' }}
@@ -184,6 +312,38 @@ export default function DynamicStepsEditor({ view }: { view: View }) {
           )
         })}
       </div>
+
+      {hasSteps && (
+        <div
+          style={{
+            borderTop: '1px solid var(--color-border)',
+            padding: '6px 12px',
+            display: 'flex',
+            alignItems: 'center',
+            gap: 6,
+          }}
+        >
+          <span style={{ fontSize: 10, color: 'var(--color-text-muted)', flex: 1 }}>Copy sequence</span>
+          <button
+            type="button"
+            aria-label="Copy Mermaid sequence diagram"
+            onClick={() => void copySequence('mermaid')}
+            style={miniChipBtnStyle}
+          >
+            {copiedFormat === 'mermaid' ? <Check size={10} /> : <Copy size={10} />}
+            Mermaid
+          </button>
+          <button
+            type="button"
+            aria-label="Copy PlantUML sequence diagram"
+            onClick={() => void copySequence('plantuml')}
+            style={miniChipBtnStyle}
+          >
+            {copiedFormat === 'plantuml' ? <Check size={10} /> : <Copy size={10} />}
+            PlantUML
+          </button>
+        </div>
+      )}
 
       <div style={{ borderTop: '1px solid var(--color-border)', padding: '8px 12px 10px', display: 'flex', flexDirection: 'column', gap: 6 }}>
         <span className="flyout-label">Add step</span>
@@ -207,6 +367,7 @@ export default function DynamicStepsEditor({ view }: { view: View }) {
             style={selectStyle}
           />
           <button
+            type="button"
             aria-label="Add step"
             disabled={!sourceId || !destinationId || sourceId === destinationId}
             onClick={addStep}
@@ -229,9 +390,30 @@ export default function DynamicStepsEditor({ view }: { view: View }) {
             <Plus size={12} /> Add
           </button>
         </div>
+        {hasSteps && (
+          <label
+            style={{
+              display: 'inline-flex',
+              alignItems: 'center',
+              gap: 6,
+              fontSize: 11,
+              color: 'var(--color-text-secondary)',
+              cursor: 'pointer',
+              userSelect: 'none',
+            }}
+          >
+            <input
+              type="checkbox"
+              checked={addParallel}
+              onChange={(e) => setAddParallel(e.target.checked)}
+              style={{ accentColor: 'var(--color-accent)', margin: 0 }}
+            />
+            Run in parallel with previous step
+          </label>
+        )}
         <span style={{ fontSize: 10, color: 'var(--color-text-muted)' }}>
           Picking the reverse of an existing relationship adds a response step.
-          Editing renumbers steps 1..n.
+          Use the fork icon to group parallel steps.
         </span>
       </div>
     </div>

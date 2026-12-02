@@ -163,4 +163,102 @@ describe('dynamic step editing', () => {
     expect(unscopedNames).toContain('User')
     expect(unscopedNames).not.toContain('Web')
   })
+
+  it('toggles parallel grouping on adjacent steps and round-trips through DSL', () => {
+    useWorkspaceStore.getState().addDynamicStep('Flow', idOf('Api'), idOf('Other'), 'Notifies other')
+    useWorkspaceStore.getState().addDynamicStep('Flow', idOf('Api'), idOf('Web'), 'Responds')
+    expect(view().relationships.map(r => r.order)).toEqual(['1', '2', '3', '4'])
+
+    // Group step index 2 (was 3) in parallel with step index 1 (2)
+    useWorkspaceStore.getState().toggleDynamicStepParallel('Flow', 2)
+    expect(view().relationships.map(r => r.order)).toEqual(['1', '2', '2', '3'])
+
+    // Round-trips faithfully through DSL with `{ ... }` parallel block
+    const dsl = serializeDSL(useWorkspaceStore.getState().workspace!)
+    expect(dsl).toContain('{')
+    const { workspace: reparsed, errors } = parseDSL(dsl)
+    expect(errors).toEqual([])
+    expect(reparsed.views.dynamicViews[0].relationships.map(r => r.order)).toEqual(['1', '2', '2', '3'])
+
+    // Toggling off restores sequential numbering, and undo brings parallel back
+    useWorkspaceStore.getState().toggleDynamicStepParallel('Flow', 2)
+    expect(view().relationships.map(r => r.order)).toEqual(['1', '2', '3', '4'])
+    useWorkspaceStore.getState().undo()
+    expect(view().relationships.map(r => r.order)).toEqual(['1', '2', '2', '3'])
+  })
+
+  it('supports adding a step in parallel and preserves parallel groups on subsequent adds and deletes', () => {
+    useWorkspaceStore.getState().addDynamicStep('Flow', idOf('Api'), idOf('Other'), 'Fanout', { parallel: true })
+    expect(view().relationships.map(r => r.order)).toEqual(['1', '2', '2'])
+
+    // Adding a sequential step after a parallel group preserves the parallel group
+    useWorkspaceStore.getState().addDynamicStep('Flow', idOf('Api'), idOf('Web'), 'Responds')
+    expect(view().relationships.map(r => r.order)).toEqual(['1', '2', '2', '3'])
+
+    // Deleting step 1 compacts to 1, 1, 2 while keeping the parallel pair grouped
+    useWorkspaceStore.getState().deleteDynamicStep('Flow', 0)
+    expect(view().relationships.map(r => r.order)).toEqual(['1', '1', '2'])
+  })
+})
+
+describe('flow playback state', () => {
+  beforeEach(() => {
+    load()
+    useWorkspaceStore.getState().setActiveView('Flow')
+  })
+
+  it('steps through frames, toggles play/pause, replays from end, and exits cleanly', () => {
+    const store = useWorkspaceStore.getState()
+    expect(store.flowPlaybackActive).toBe(false)
+
+    store.startFlowPlayback(0, false)
+    expect(useWorkspaceStore.getState().flowPlaybackActive).toBe(true)
+    expect(useWorkspaceStore.getState().flowPlaybackFrameIndex).toBe(0)
+    expect(useWorkspaceStore.getState().flowPlaybackPlaying).toBe(false)
+
+    useWorkspaceStore.getState().nextFlowPlaybackFrame()
+    expect(useWorkspaceStore.getState().flowPlaybackFrameIndex).toBe(1)
+
+    // At the last frame, toggling play restarts from frame 0
+    useWorkspaceStore.getState().toggleFlowPlaybackPlaying()
+    expect(useWorkspaceStore.getState().flowPlaybackFrameIndex).toBe(0)
+    expect(useWorkspaceStore.getState().flowPlaybackPlaying).toBe(true)
+
+    // Timer tick advances and stops cleanly at the last frame
+    useWorkspaceStore.getState().nextFlowPlaybackFrame(true)
+    expect(useWorkspaceStore.getState().flowPlaybackFrameIndex).toBe(1)
+    expect(useWorkspaceStore.getState().flowPlaybackPlaying).toBe(false)
+
+    useWorkspaceStore.getState().prevFlowPlaybackFrame()
+    expect(useWorkspaceStore.getState().flowPlaybackFrameIndex).toBe(0)
+
+    useWorkspaceStore.getState().stopFlowPlayback()
+    expect(useWorkspaceStore.getState().flowPlaybackActive).toBe(false)
+  })
+
+  it('resets playback when switching views or deleting all steps, and clamps when steps shrink', () => {
+    useWorkspaceStore.getState().addDynamicStep('Flow', idOf('Api'), idOf('Other'), 'Step 3')
+    useWorkspaceStore.getState().startFlowPlayback(2, false)
+    expect(useWorkspaceStore.getState().flowPlaybackFrameIndex).toBe(2)
+
+    // Deleting the last step clamps frame index to 1
+    useWorkspaceStore.getState().deleteDynamicStep('Flow', 2)
+    expect(useWorkspaceStore.getState().flowPlaybackActive).toBe(true)
+    expect(useWorkspaceStore.getState().flowPlaybackFrameIndex).toBe(1)
+
+    // Switching to a non-dynamic view turns playback off
+    useWorkspaceStore.getState().setActiveView('Containers')
+    expect(useWorkspaceStore.getState().flowPlaybackActive).toBe(false)
+
+    // Starting playback on a non-dynamic view is a no-op
+    useWorkspaceStore.getState().startFlowPlayback(0, true)
+    expect(useWorkspaceStore.getState().flowPlaybackActive).toBe(false)
+
+    // Deleting all steps on a dynamic view exits playback
+    useWorkspaceStore.getState().setActiveView('Flow')
+    useWorkspaceStore.getState().startFlowPlayback(0, false)
+    useWorkspaceStore.getState().deleteDynamicStep('Flow', 0)
+    useWorkspaceStore.getState().deleteDynamicStep('Flow', 0)
+    expect(useWorkspaceStore.getState().flowPlaybackActive).toBe(false)
+  })
 })
