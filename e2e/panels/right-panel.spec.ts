@@ -7,12 +7,6 @@ test.describe('Right Panel', () => {
     await expect(workspace.page.getByTestId('element-status')).toBeVisible()
   })
 
-  test('shows status dropdown', async ({ workspace }) => {
-    await workspace.loadSample()
-    await workspace.clickNode('Personal Banking Customer')
-    await expect(workspace.page.getByTestId('element-status')).toBeVisible()
-  })
-
   test('shows owner field', async ({ workspace }) => {
     await workspace.loadSample()
     await workspace.clickNode('Personal Banking Customer')
