@@ -1227,6 +1227,59 @@ workspace "Parallel" {
             // (which requires the brace groups to survive re-emission).
             expect(ordersOf(exportModel(serializeDSL(workspace)))).toEqual(theirs)
         })
+
+        it('nested parallel-sequence blocks and consecutive parallel groups match the real Structurizr CLI', () => {
+            const NESTED_PARALLEL_DSL = `
+workspace "NestedParallel" {
+  model {
+    a = softwareSystem "A"
+    b = softwareSystem "B"
+    c = softwareSystem "C"
+    d = softwareSystem "D"
+    e = softwareSystem "E"
+    a -> b "start"
+    b -> c "branch-1"
+    c -> d "inner-1"
+    c -> e "inner-2"
+    b -> e "branch-2"
+    d -> e "finish"
+  }
+  views {
+    dynamic * "NestedFlow" {
+      a -> b "1"
+      {
+        b -> c "2a"
+        {
+          c -> d "3a"
+        }
+        c -> e "3b"
+      }
+      b -> e "2b"
+      d -> e "3c"
+    }
+  }
+}
+`
+            const ordersOf = (exported: Record<string, unknown>): string[] => {
+                const views = exported.views as {
+                    dynamicViews?: { relationships?: { order?: string }[] }[]
+                } | undefined
+                return (views?.dynamicViews?.[0]?.relationships ?? [])
+                    .map(r => String(r.order))
+                    .sort()
+            }
+
+            const theirs = ordersOf(exportModel(NESTED_PARALLEL_DSL))
+            expect(theirs).toEqual(['1', '2', '2', '3', '3', '3'])
+
+            const { workspace, errors } = parseDSL(NESTED_PARALLEL_DSL)
+            expect(errors).toEqual([])
+            expect(workspace.views.dynamicViews[0].relationships.map(s => s.order).sort()).toEqual(theirs)
+
+            const serialized = serializeDSL(workspace)
+            expect(validate(serialized)).toBeNull()
+            expect(ordersOf(exportModel(serialized))).toEqual(theirs)
+        })
     })
 
     it('nested model, container and component groups serialize to DSL Structurizr accepts', () => {

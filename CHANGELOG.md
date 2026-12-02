@@ -9,6 +9,31 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ### Added
 
+- **Interactive Flow Playback and visual parallel-step editing on dynamic views.**
+  Step through any dynamic view one interaction at a time directly on the
+  canvas (including in presentation mode): launch playback from the tool rail,
+  the step editor, or the command palette (`Play Flow`, `Next Flow Step`,
+  `Previous Flow Step`, `Exit Flow Playback`). The floating bottom playback bar
+  (a swipeable bottom sheet on phones) leads with each step's description, shows
+  how many interactions run at once, and has a step track that fills while
+  autoplay counts down to the next step, a speed menu, and an option to loop;
+  `Space` plays/pauses, `←`/`→` step, and `Esc` or Done returns to the full
+  view. Active edges and endpoints stand out, visited steps keep their colour,
+  and upcoming elements stay readable as dashed outlines; the camera keeps the
+  active step in view. Step numbers now sit inside their edge labels, parallel
+  branches are lettered (3a, 3b) during playback, and response steps get their
+  own curved, dotted arrow so they no longer sit on top of the request. Edge
+  motion honours `prefers-reduced-motion`. In the dynamic step editor, parallel
+  steps show as one group you can extend with a new branch or ungroup, row
+  actions appear on hover, and new steps run after or with the last step —
+  parallel siblings share a sequence number and round-trip faithfully through
+  Structurizr `{ ... }` parallel blocks (including nested blocks). Dynamic views can also be
+  copied as Mermaid or PlantUML sequence diagrams (with `par` blocks for
+  parallel steps), and the standalone offline HTML export now includes dynamic
+  views with built-in Flow Playback controls. Every sample template now ships
+  a dynamic view to try it on: Big Bank's sign-in (with responses), a
+  Microservices order, a Monolith password reset, and an Event-Driven webhook
+  pipeline that fans out to three consumers at once (TEA-409).
 - **Lifecycle status on relationships.** Relationships now support the same
   open-vocabulary lifecycle status (`Live`, `Planned`, `Deprecated`, `Removed`,
   plus custom statuses from settings or discovered anywhere in the workspace)

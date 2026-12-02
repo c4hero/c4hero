@@ -173,7 +173,28 @@ export function createEventDrivenTemplate(): Workspace {
         },
       ],
       componentViews: [],
-      dynamicViews: [],
+      dynamicViews: [
+        {
+          // Step 5 fans out to three consumers in parallel.
+          type: 'dynamic',
+          key: 'WebhookPipeline',
+          title: 'Webhook event pipeline',
+          description: 'An incoming webhook flows through ingestion, enrichment and fan-out.',
+          softwareSystemId: 'eventPlatform',
+          elements: [{ id: 'externalSource' }, { id: 'ingestService' }, { id: 'kafka' }, { id: 'enrichmentService' }, { id: 'analyticsService' }, { id: 'notificationService' }, { id: 'dataLake' }],
+          relationships: [
+            { id: 'r3', sourceId: 'externalSource', destinationId: 'ingestService', order: '1', description: 'Pushes an order webhook' },
+            { id: 'r4', sourceId: 'ingestService', destinationId: 'kafka', order: '2', description: 'Publishes the raw event' },
+            { id: 'r6', sourceId: 'kafka', destinationId: 'enrichmentService', order: '3', description: 'Delivers the raw event' },
+            { id: 'r7', sourceId: 'enrichmentService', destinationId: 'kafka', order: '4', description: 'Publishes the enriched event' },
+            { id: 'r8', sourceId: 'kafka', destinationId: 'analyticsService', order: '5', description: 'Delivers the enriched event' },
+            { id: 'r9', sourceId: 'kafka', destinationId: 'notificationService', order: '5', description: 'Delivers an alert' },
+            { id: 'r11', sourceId: 'enrichmentService', destinationId: 'dataLake', order: '5', description: 'Archives the enriched event' },
+            { id: 'r10', sourceId: 'analyticsService', destinationId: 'dataLake', order: '6', description: 'Writes the aggregates' },
+          ],
+          autoLayout: { direction: 'LR' },
+        },
+      ],
       deploymentViews: [],
       configuration: {
         styles: {

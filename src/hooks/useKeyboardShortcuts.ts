@@ -138,10 +138,11 @@ const GLOBAL_SHORTCUTS: Record<string, KeyHandler> = {
     if (store.workspace) store.setPresentationMode(!store.presentationMode)
   },
   'Escape': (store) => {
-    if (store.presentationMode) { store.setPresentationMode(false); return }
     if (store.commandPaletteOpen) { store.setCommandPaletteOpen(false); return }
     if (store.searchOpen) { store.setSearchOpen(false); return }
     if (store.addElementPanelOpen) { store.setAddElementPanelOpen(false); return }
+    if (store.flowPlaybackActive) { store.stopFlowPlayback(); return }
+    if (store.presentationMode) { store.setPresentationMode(false); return }
     if (store.selectedElementIds.length > 0 || store.selectedRelationshipId || store.selectedGroupId) { store.clearSelection(); return }
     if (store.viewHistory.length > 0) { store.navigateBack() }
   },
@@ -294,6 +295,36 @@ export function useKeyboardShortcuts() {
           Escape: () => { if (store.presentationMode) store.setPresentationMode(false); else camera?.escape() },
         }
         if (!store.searchOpen && !store.commandPaletteOpen && navigation[e.key]) { e.preventDefault(); navigation[e.key](); return }
+      }
+
+      // Flow Playback shortcuts on dynamic views (only when playback is active
+      // and no modal dialog or overlay picker holds focus).
+      if (
+        store.flowPlaybackActive
+        && !store.searchOpen
+        && !store.commandPaletteOpen
+        && !store.pendingDelete
+        && !store.createViewDialogOpen
+        && !store.importDialogOpen
+        && !store.docsDialogOpen
+        && !store.canvasSettingsOpen
+        && !target.closest('[role="dialog"][aria-modal="true"]')
+      ) {
+        if (e.key === 'ArrowRight') {
+          e.preventDefault()
+          store.nextFlowPlaybackFrame()
+          return
+        }
+        if (e.key === 'ArrowLeft') {
+          e.preventDefault()
+          store.prevFlowPlaybackFrame()
+          return
+        }
+        if (e.key === ' ' && !target.closest('button, summary, [role=button]')) {
+          e.preventDefault()
+          store.toggleFlowPlaybackPlaying()
+          return
+        }
       }
 
       // Global shortcuts

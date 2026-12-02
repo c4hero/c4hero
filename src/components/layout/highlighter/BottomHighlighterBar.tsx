@@ -351,10 +351,11 @@ export default function BottomHighlighterBar() {
   }
 
   // On phone screens the floating tool rail relocates to the bottom edge,
-  // which would collide with this bar. Hide on mobile and let the user
-  // reach the highlighter via the command palette.
+  // which would collide with this bar. Also yield the bottom-center slot while
+  // Flow Playback is active on a dynamic view so the two bars never overlap.
   const breakpoint = useBreakpoint()
-  if (!workspace || breakpoint === 'mobile') return null
+  const flowPlaybackActive = useWorkspaceStore((s) => s.flowPlaybackActive)
+  if (!workspace || breakpoint === 'mobile' || flowPlaybackActive) return null
 
   return (
     <div

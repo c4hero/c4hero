@@ -208,7 +208,9 @@ describe('exportWorkspaceAsHtml — the Big Bank sample', () => {
       sample.views.systemLandscapeViews.length +
       sample.views.systemContextViews.length +
       sample.views.containerViews.length +
-      sample.views.componentViews.length
+      sample.views.componentViews.length +
+      sample.views.dynamicViews.length
+    expect(sample.views.dynamicViews.length).toBeGreaterThan(0)
     expect(html.match(/class="stage"/g)).toHaveLength(expected)
   })
 
@@ -485,5 +487,101 @@ describe('exportWorkspaceAsHtml — relationship lifecycle status', () => {
     expect(deprecatedEdge.classList.contains('hit')).toBe(true)
     expect(deprecatedEdge.classList.contains('dim')).toBe(false)
     expect(plannedEdge.classList.contains('dim')).toBe(true)
+  })
+})
+
+describe('exportWorkspaceAsHtml — dynamic view Flow Playback', () => {
+  const DYNAMIC_FLOW_DSL = `
+workspace "FlowShop" {
+  model {
+    cust = person "Customer"
+    shop = softwareSystem "Shop" {
+      web = container "Web App"
+      api = container "API"
+      db = container "Database"
+      mailer = container "Mailer"
+      cust -> web "Opens checkout"
+      web -> api "Submits order"
+      api -> db "Persists order"
+      api -> mailer "Sends receipt"
+    }
+  }
+  views {
+    container shop "Containers" { include * }
+    dynamic shop "Checkout" "Order flow" {
+      cust -> web "Clicks pay"
+      {
+        api -> db "Saves order"
+      }
+      api -> mailer "Emails receipt"
+      api -> web "Returns 201"
+      autoLayout lr
+    }
+  }
+}`
+
+  it('exports dynamic views with step badges, parallel playback bar, and stays deterministic & CSP-safe', () => {
+    const ws = parseDSL(DYNAMIC_FLOW_DSL).workspace
+    const html = exportWorkspaceAsHtml(ws)
+    expect(exportWorkspaceAsHtml(ws)).toBe(html)
+    expect(html).toContain(`default-src 'none'`)
+    expect(html).not.toMatch(/url\((?!#)/)
+    expect(html).toContain('data-view="Checkout"')
+    expect(html).toContain('id="flow-bar"')
+    expect(html).toContain('class="e-badge"')
+  })
+
+  it('steps through dynamic frames in the exported viewer, highlighting parallel steps and resetting on Escape', () => {
+    const ws = parseDSL(DYNAMIC_FLOW_DSL).workspace
+    const { window, document } = dom(exportWorkspaceAsHtml(ws))
+
+    // Hidden on static view
+    const bar = document.getElementById('flow-bar') as HTMLElement
+    expect(bar.hidden).toBe(true)
+
+    // Switch to dynamic view
+    click(document, document.querySelector('.tab[data-view="Checkout"]')!)
+    expect(bar.hidden).toBe(false)
+    expect(document.getElementById('flow-counter')!.textContent).toBe('3 steps')
+
+    const stage = document.querySelector('.stage[data-view="Checkout"]')!
+
+    // Step 1: cust -> web active, others dimmed
+    click(document, document.getElementById('flow-next')!)
+    expect(document.getElementById('flow-badge')!.textContent).toBe('Step 1')
+    expect(document.getElementById('flow-caption')!.querySelector('.flow-desc')!.textContent).toBe('Clicks pay')
+    expect(document.getElementById('flow-caption')!.querySelector('.flow-route')!.textContent).toBe('Customer → Web App')
+    expect(document.getElementById('flow-counter')!.textContent).toBe(' of 3')
+    expect(stage.querySelector('.node[data-id="cust"]')!.classList.contains('flow-active')).toBe(true)
+    expect(stage.querySelector('.node[data-id="web"]')!.classList.contains('flow-active')).toBe(true)
+    expect(stage.querySelector('.node[data-id="db"]')!.classList.contains('flow-dim')).toBe(true)
+
+    // Step 2 (parallel): api -> db AND api -> mailer active together
+    click(document, document.getElementById('flow-next')!)
+    expect(document.getElementById('flow-badge')!.textContent).toBe('Step 2')
+    expect((document.getElementById('flow-parallel') as HTMLElement).hidden).toBe(false)
+    expect(document.getElementById('flow-parallel')!.textContent).toBe('2 at once')
+    expect(document.querySelectorAll('#flow-caption .flow-lane')).toHaveLength(2)
+    expect(stage.querySelectorAll('.edge.flow-active')).toHaveLength(2)
+    expect(stage.querySelector('.node[data-id="api"]')!.classList.contains('flow-active')).toBe(true)
+    expect(stage.querySelector('.node[data-id="db"]')!.classList.contains('flow-active')).toBe(true)
+    expect(stage.querySelector('.node[data-id="mailer"]')!.classList.contains('flow-active')).toBe(true)
+    expect(stage.querySelector('.node[data-id="cust"]')!.classList.contains('flow-visited')).toBe(true)
+
+    // Prev returns to step 1
+    click(document, document.getElementById('flow-prev')!)
+    expect(document.getElementById('flow-badge')!.textContent).toBe('Step 1')
+
+    // The step track jumps straight to a step
+    expect(document.querySelectorAll('#flow-track .flow-seg')).toHaveLength(3)
+    click(document, document.querySelector('#flow-track .flow-seg[data-frame="2"]')!)
+    expect(document.getElementById('flow-badge')!.textContent).toBe('Step 3')
+    click(document, document.querySelector('#flow-track .flow-seg[data-frame="0"]')!)
+    expect(document.getElementById('flow-badge')!.textContent).toBe('Step 1')
+
+    // Escape exits active playback and removes dimming
+    document.dispatchEvent(new window.KeyboardEvent('keydown', { key: 'Escape', bubbles: true }))
+    expect(stage.querySelectorAll('.node.flow-dim')).toHaveLength(0)
+    expect(stage.querySelectorAll('.edge.flow-active')).toHaveLength(0)
   })
 })

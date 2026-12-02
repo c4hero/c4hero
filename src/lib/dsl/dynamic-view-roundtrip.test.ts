@@ -323,6 +323,53 @@ describe('dynamic view round-trip (serialize → parse)', () => {
     expect(dynamicBlock).not.toContain('include')
   })
 
+  it('round-trips nested parallel sequences and consecutive parallel groups', () => {
+    const dsl = `workspace {
+      model {
+        a = softwareSystem "A"
+        b = softwareSystem "B"
+        c = softwareSystem "C"
+        d = softwareSystem "D"
+        e = softwareSystem "E"
+        a -> b "step1"
+        b -> c "step2a"
+        c -> d "step3a"
+        c -> e "step3b"
+        b -> e "step2b"
+      }
+      views {
+        dynamic * "Nested" {
+          a -> b "1"
+          {
+            b -> c "2a"
+            {
+              c -> d "3a"
+            }
+            c -> e "3b"
+          }
+          b -> e "2b"
+        }
+      }
+    }`
+    const { workspace: ws, errors } = parseDSL(dsl)
+    expect(errors).toHaveLength(0)
+    const orders = ws.views.dynamicViews[0].relationships.map(r => r.order)
+    expect(orders).toEqual(['1', '2', '3', '3', '2'])
+
+    const serialized = serializeDSL(ws)
+    const reparsed = parseDSL(serialized)
+    expect(reparsed.errors).toHaveLength(0)
+    expect(reparsed.workspace.views.dynamicViews[0].relationships.map(r => r.order)).toEqual(orders)
+  })
+
+  it('emits no parallel braces for ordinary sequential dynamic views', () => {
+    const { workspace: first } = parseDSL(BASE_DSL)
+    const dsl = serializeDSL(first)
+    const dynamicBlock = dsl.slice(dsl.indexOf('dynamic '))
+    // Only the view's own opening and closing braces (plus outer views/workspace closing braces)
+    expect(dynamicBlock.match(/\{/g)).toHaveLength(1)
+  })
+
   it('round-trips an unscoped dynamic view with a * scope marker', () => {
     const dsl = `workspace {
       model {

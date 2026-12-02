@@ -10,6 +10,7 @@ import { CENTER_SLOT, handleId, pickSlots, type Side } from './handleSlots'
 import { buildDeploymentLayoutClusters, buildDeploymentBoundaryNodes } from './deploymentBuilders'
 import { deploymentViewRelationships } from '@/lib/deployment'
 import { wildcardImpliedRelationships } from '@/lib/dsl/wildcard'
+import { laneLetter, type PlaybackVisuals } from '@/lib/flowPlayback'
 import type { ModelElement, ElementStyle, RelationshipStyle, View, Workspace } from '@/types/model'
 
 import { buildDiagramStyleIndex, getElementStyle } from '@/lib/elementStyles'
@@ -116,6 +117,7 @@ export function buildNodes(
   viewCountMap: Map<string, number>,
   drillableIds: Set<string>,
   themeStyles: ElementStyle[],
+  playback?: PlaybackVisuals | null,
 ): Node[] {
   const elementMap = buildElementMap(workspace)
   // Theme styles form the base layer. Truly custom workspace styles still
@@ -123,7 +125,7 @@ export function buildNodes(
   // theme-managed so switching themes updates node fills consistently.
   const styleIndex = buildDiagramStyleIndex(workspace, themeStyles)
 
-  const active = highlightActive(filters)
+  const active = !playback && highlightActive(filters)
   const nodes: Node[] = []
 
   for (const viewEl of view.elements) {
@@ -132,7 +134,15 @@ export function buildNodes(
 
     const style = getElementStyle(element, styleIndex)
     const highlighted = active && isHighlighted(element, filters)
+    const playbackState = playback ? playback.nodeState(element.id) : undefined
     const pos = { x: viewEl.x ?? 0, y: viewEl.y ?? 0 }
+
+    let className: string | undefined
+    if (playbackState) {
+      className = `c4-playback-node-${playbackState}`
+    } else if (active) {
+      className = highlighted ? 'c4-node-highlighted' : 'c4-node-faded'
+    }
 
     nodes.push({
       id: element.id,
@@ -145,16 +155,16 @@ export function buildNodes(
         canDrill: drillableIds.has(element.id),
         onDrillIn,
         highlighted,
+        playbackState,
         viewCount: viewCountMap.get(element.id) ?? 1,
         locked: viewEl.locked === true,
       },
       // A locked node holds its place against Auto-arrange, so it should hold it
       // against a stray drag too. A locked VIEW freezes every node the same way.
       draggable: (view.locked === true || viewEl.locked === true) ? false : undefined,
-      // Highlighter focus mode: matched nodes get the highlighted ring; the rest
-      // fade to ghost context. When no facets are active, every node renders
-      // normally (no class either way).
-      className: active ? (highlighted ? 'c4-node-highlighted' : 'c4-node-faded') : undefined,
+      // Flow Playback takes visual focus when active; otherwise highlighter
+      // focus mode gives matched nodes the highlight ring and fades the rest.
+      className,
     })
   }
 
@@ -461,6 +471,7 @@ export function buildEdges(
   view: View,
   nodes: Node[],
   filters: HighlightFilters,
+  playback?: PlaybackVisuals | null,
 ): Edge[] {
   const relationshipMap = buildRelationshipMap(workspace)
   const relationshipStyles = workspace.views.configuration.styles.relationships
@@ -485,6 +496,11 @@ export function buildEdges(
     rel: NonNullable<ReturnType<typeof relationshipMap.get>>
     order?: string
     stepDescription?: string
+    /** Dynamic views: a response step travelling back over a relationship. */
+    response?: boolean
+    /** Dynamic views: display-only branch letter ("a", "b"…) when several
+     *  steps share this step's order (a parallel step). */
+    lane?: string
     implied?: boolean
   }
 
@@ -502,6 +518,8 @@ export function buildEdges(
     targetId: string
     order?: string
     stepDescription?: string
+    response?: boolean
+    lane?: string
     implied?: boolean
   }
   const drawn: DrawnRel[] = []
@@ -510,6 +528,17 @@ export function buildEdges(
       drawn.push({ rel, edgeId: rel.id, sourceId: rel.sourceId, targetId: rel.destinationId })
     }
   } else {
+    // Parallel steps share an order: letter each branch in step order.
+    const branchesByOrder = new Map<string, number>()
+    const laneByStep = new Map<number, number>()
+    if (view.type === 'dynamic') {
+      view.relationships.forEach((viewRel, stepIndex) => {
+        if (viewRel.order === undefined) return
+        const n = branchesByOrder.get(viewRel.order) ?? 0
+        laneByStep.set(stepIndex, n)
+        branchesByOrder.set(viewRel.order, n + 1)
+      })
+    }
     view.relationships.forEach((viewRel, stepIndex) => {
       const rel = relationshipMap.get(viewRel.id)
       if (!rel) return
@@ -525,6 +554,10 @@ export function buildEdges(
         targetId,
         order: viewRel.order,
         stepDescription: viewRel.description,
+        response: viewRel.response ? true : undefined,
+        lane: viewRel.order !== undefined && (branchesByOrder.get(viewRel.order) ?? 0) > 1
+          ? laneLetter(laneByStep.get(stepIndex) ?? 0)
+          : undefined,
       })
     })
     for (const implied of wildcardImpliedRelationships(workspace.model, view)) {
@@ -562,6 +595,8 @@ export function buildEdges(
       // Dynamic views: the ordered interaction label and per-step description.
       order: d.order,
       stepDescription: d.stepDescription,
+      response: d.response,
+      lane: d.lane,
       implied: d.implied,
     })
   }
@@ -608,8 +643,8 @@ export function buildEdges(
   //   - Tech / Status / Perspective filter active: edges that match get the bright ring.
   //   - Any facet active: edges whose source or target is faded also fade so
   //     focus stays on the highlighted subgraph.
-  const active = highlightActive(filters)
-  const relFilterActive = filters.techs.length > 0 || filters.statuses.length > 0 || !!filters.perspective
+  const active = !playback && highlightActive(filters)
+  const relFilterActive = !playback && (filters.techs.length > 0 || filters.statuses.length > 0 || !!filters.perspective)
   const highlightedNodeIds = new Set(nodes.filter((n) => (n.data as { highlighted?: boolean })?.highlighted).map((n) => n.id))
   const edges: Edge[] = []
   for (let i = 0; i < edgeInfos.length; i++) {
@@ -617,13 +652,15 @@ export function buildEdges(
     const srcSlot = sourceSlots.get(i) ?? CENTER_SLOT
     const tgtSlot = targetSlots.get(i) ?? CENTER_SLOT
 
+    const playbackState = playback ? playback.edgeState(e.edgeId) : undefined
     const directRelHighlighted = relFilterActive && isHighlightedRel(e.rel, filters)
     const endpointsHighlighted = highlightedNodeIds.has(e.sourceId) && highlightedNodeIds.has(e.targetId)
-    const highlighted = directRelHighlighted || (active && endpointsHighlighted)
-    const faded = active && !highlighted
+    const highlighted = !playbackState && (directRelHighlighted || (active && endpointsHighlighted))
+    const faded = !playbackState && active && !highlighted
 
     let className: string | undefined
-    if (highlighted) className = 'c4-edge-highlighted'
+    if (playbackState) className = `c4-playback-edge-${playbackState}`
+    else if (highlighted) className = 'c4-edge-highlighted'
     else if (faded) className = 'c4-edge-faded'
 
     edges.push({
@@ -637,11 +674,15 @@ export function buildEdges(
         relationship: e.rel,
         relationshipStyle: e.relStyle,
         highlighted,
+        playbackState,
         order: e.order,
         stepDescription: e.stepDescription,
+        response: e.response,
+        lane: e.lane,
         implied: e.implied,
       },
       className,
+      zIndex: playbackState === 'active' ? 10 : undefined,
       // An implied edge stands for a relationship between other elements:
       // dragging its end would move that relationship instead (#230).
       ...(e.implied ? { reconnectable: false } : {}),
