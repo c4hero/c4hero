@@ -23,7 +23,7 @@
 // asserting round-trip safety has to compare the value the real parser
 // actually stored, which is why exportModel() exists below.
 
-import { describe, it, expect } from 'vitest'
+import { describe, it, expect, vi } from 'vitest'
 import { execFileSync } from 'node:child_process'
 import { mkdtempSync, writeFileSync, readFileSync, readdirSync, rmSync, existsSync } from 'node:fs'
 import { tmpdir } from 'node:os'
@@ -44,6 +44,12 @@ import { useWorkspaceStore } from '@/store/workspace'
 
 const CLI = process.env.STRUCTURIZR_CLI ?? join(process.cwd(), '.structurizr-cli', 'structurizr.sh')
 const CLI_AVAILABLE = existsSync(CLI)
+
+// Every CLI call starts a JVM, which takes 1 to 2.5 s on a fast machine and
+// more on a loaded CI runner. A test with two or three calls sits close to
+// vitest's 5 s default and has timed out there, so the whole file gets a
+// timeout sized for the JVM. Tests that pass a longer one keep it.
+vi.setConfig({ testTimeout: 30_000 })
 
 function withTempDsl<T>(dsl: string, fn: (dir: string, file: string) => T): T {
     const dir = mkdtempSync(join(tmpdir(), 'c4hero-conformance-'))
