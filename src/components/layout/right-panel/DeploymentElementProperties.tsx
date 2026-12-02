@@ -4,6 +4,7 @@ import { X, Trash2, ArrowRight } from 'lucide-react'
 import { FieldLabel, EditableField } from './fields'
 import TechIconField from './TechIconField'
 import PerspectivesEditor from './PerspectivesEditor'
+import { isReadOnlySource } from '@/lib/includeWriteback'
 
 const KIND_LABELS: Record<SelectedDeploymentElement['kind'], string> = {
   deploymentNode: 'Deployment Node',
@@ -23,6 +24,13 @@ export default function DeploymentElementProperties({ sel, onClose }: {
   const updateDeploymentElement = useWorkspaceStore((s) => s.updateDeploymentElement)
   const deleteElements = useWorkspaceStore((s) => s.deleteElements)
   const selectElements = useWorkspaceStore((s) => s.selectElements)
+  // Deployment content records its source per environment. One that came from
+  // a read-only included file is shown but never saved back, so its
+  // perspectives must not be editable.
+  const sourceReadOnly = useWorkspaceStore((s) => !!s.workspace && isReadOnlySource(
+    s.workspace,
+    s.workspace.model.deploymentEnvironments?.find((env) => env.name === sel.environment)?.sourcePath,
+  ))
 
   const isInstance = sel.kind === 'containerInstance' || sel.kind === 'softwareSystemInstance'
   const id = isInstance ? sel.instance.id : sel.element.id
@@ -76,6 +84,7 @@ export default function DeploymentElementProperties({ sel, onClose }: {
                 key={id}
                 targetKey={id}
                 perspectives={sel.instance.perspectives}
+                disabled={sourceReadOnly}
                 onUpdate={(perspectives) => updateDeploymentElement(sel.environment, id, { perspectives })}
               />
             </div>
@@ -124,6 +133,7 @@ export default function DeploymentElementProperties({ sel, onClose }: {
                 key={id}
                 targetKey={id}
                 perspectives={sel.element.perspectives}
+                disabled={sourceReadOnly}
                 onUpdate={(perspectives) => updateDeploymentElement(sel.environment, id, { perspectives })}
               />
             </div>
