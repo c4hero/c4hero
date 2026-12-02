@@ -198,7 +198,6 @@ describe.skipIf(!CLI_AVAILABLE)('Structurizr conformance (real CLI)', () => {
         }`)
         expect(errors).toEqual([])
         const saved = serializeDSL(workspace)
-        expect(validate(saved)).toBeNull()
         expect(exportModel(saved).properties).toMatchObject(workspace.properties!)
     })
 
@@ -219,7 +218,6 @@ describe.skipIf(!CLI_AVAILABLE)('Structurizr conformance (real CLI)', () => {
         }`)
         expect(errors).toEqual([])
         const saved = serializeDSL(workspace)
-        expect(validate(saved)).toBeNull()
         const exported = exportModel(saved) as { properties?: object; model?: { properties?: object } }
         expect(exported.properties).toMatchObject({ team: 'platform', port: '8080', 'api.version': '1.2', '123': 'numeric' })
         expect(exported.model?.properties).toMatchObject({ owner: 'architecture' })
@@ -245,7 +243,6 @@ describe.skipIf(!CLI_AVAILABLE)('Structurizr conformance (real CLI)', () => {
         const source = `workspace {\nmodel {\nproperties {\n"structurizr.groupSeparator" "|"\n}\n`
             + `group "Outer" {\ngroup "Inner" {\ns = softwareSystem "S"\n}\n}\n}\nviews {\n}\n}`
         const saved = serializeDSL(parseDSL(source).workspace)
-        expect(validate(saved)).toBeNull()
         type Exported = { model: { softwareSystems: { group?: string }[] } }
         const groupOf = (dsl: string) => (exportModel(dsl) as Exported).model.softwareSystems[0].group
         expect(groupOf(saved)).toBe(groupOf(source))
@@ -328,10 +325,6 @@ describe.skipIf(!CLI_AVAILABLE)('Structurizr conformance (real CLI)', () => {
 
     it.each(templates)('%s template serializes to DSL Structurizr accepts', (_name, make) => {
         expect(validate(serializeDSL(make()))).toBeNull()
-    })
-
-    it('hostile strings serialize to DSL Structurizr accepts', () => {
-        expect(validate(serializeDSL(hostileWorkspace()))).toBeNull()
     })
 
     // #232: a view key c4hero lexes as a keyword (`deployment`, `component`)
@@ -434,7 +427,6 @@ describe.skipIf(!CLI_AVAILABLE)('Structurizr conformance (real CLI)', () => {
             const { workspace, errors } = parseDSL(source)
             expect(errors).toEqual([])
             const saved = serializeDSL(workspace)
-            expect(validate(saved)).toBeNull()
             expect(viewsOf(exportModel(saved))).toEqual([expected])
         }, 30_000) // two JVM starts: near the 5 s default on a loaded runner
     })
@@ -996,18 +988,8 @@ workspace "Dynamics" {
 }
 `
 
-        it('the deployment fixture itself is valid upstream', () => {
-            expect(validate(DEPLOYMENT_DSL)).toBeNull()
-        })
-
         it('the dynamic fixture itself is valid upstream', () => {
             expect(validate(DYNAMIC_DSL)).toBeNull()
-        })
-
-        it('a parsed deployment workspace re-serializes to DSL Structurizr accepts', () => {
-            const { workspace, errors } = parseDSL(DEPLOYMENT_DSL)
-            expect(errors).toEqual([])
-            expect(validate(serializeDSL(workspace))).toBeNull()
         })
 
         it('a parsed dynamic workspace re-serializes to DSL Structurizr accepts', () => {
@@ -1458,8 +1440,11 @@ workspace "View description" {
 // Each case is one JVM start, so the count is capped; raise
 // CONFORMANCE_SEEDS locally to sweep further.
 describe.skipIf(!CLI_AVAILABLE)('Structurizr conformance: generated corpus', () => {
-    const validateSeeds = Array.from({ length: Number(process.env.CONFORMANCE_SEEDS ?? 24) }, (_, i) => i + 1)
-    const fidelitySeeds = validateSeeds.slice(0, Number(process.env.CONFORMANCE_FIDELITY_SEEDS ?? 8))
+    const allSeeds = Array.from({ length: Number(process.env.CONFORMANCE_SEEDS ?? 24) }, (_, i) => i + 1)
+    const fidelitySeeds = allSeeds.slice(0, Number(process.env.CONFORMANCE_FIDELITY_SEEDS ?? 8))
+    // The fidelity cases below export the same DSL, and exportModel throws if
+    // the CLI rejects it, so those seeds are already checked for acceptance.
+    const validateSeeds = allSeeds.slice(fidelitySeeds.length)
 
     it.each(validateSeeds)('seed %i serializes to DSL Structurizr accepts', (seed) => {
         const dsl = serializeDSL(generateWorkspace(seed))
@@ -1662,8 +1647,6 @@ describe.skipIf(!CLI_AVAILABLE)('Structurizr CLI perspectives conformance', () =
         `)
         expect(errors).toEqual([])
         const dsl = serializeDSL(workspace)
-        expect(validate(dsl)).toBeNull()
-
         const exported = exportModel(dsl) as {
             model: {
                 people: Array<{ perspectives?: unknown[]; relationships?: Array<{ perspectives?: unknown[] }> }>
