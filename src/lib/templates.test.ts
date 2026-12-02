@@ -7,6 +7,7 @@ import {
   createBlankWorkspace,
 } from './templates'
 import { serializeDSL, parseDSL } from '@/lib/dsl'
+import { buildFlowFrames } from '@/lib/flowPlayback'
 
 // ---------------------------------------------------------------------------
 // Helpers
@@ -184,6 +185,53 @@ describe('createEventDrivenTemplate', () => {
     const ws = createEventDrivenTemplate()
     const { errors } = parseDSL(serializeDSL(ws))
     expect(errors).toEqual([])
+  })
+})
+
+// ---------------------------------------------------------------------------
+// Dynamic views: every sample template ships one flow to play back
+// ---------------------------------------------------------------------------
+
+describe('template dynamic views', () => {
+  // [template, view key, frames per step (how many interactions run at once), response steps]
+  const cases = [
+    ['Big Bank', createBigBankSample, 'SignIn', [1, 1, 1, 1, 1, 1], 3],
+    ['Microservices', createMicroservicesTemplate, 'PlaceOrder', [1, 1, 1, 2, 1, 1], 2],
+    ['Monolith', createMonolithTemplate, 'PasswordReset', [1, 1, 1, 2, 1], 1],
+    ['Event-Driven', createEventDrivenTemplate, 'WebhookPipeline', [1, 1, 1, 1, 3, 1], 0],
+  ] as const
+
+  it.each(cases)('%s has a playable flow', (_label, create, key, perFrame, responses) => {
+    const ws = create()
+    expect(ws.views.dynamicViews).toHaveLength(1)
+    const view = ws.views.dynamicViews[0]
+    expect(view.key).toBe(key)
+    const frames = buildFlowFrames(ws, view)
+    expect(frames.map(f => f.steps.length)).toEqual([...perFrame])
+    expect(view.relationships.filter(r => r.response)).toHaveLength(responses)
+  })
+
+  it.each(cases)('%s steps follow model relationships in the stated direction', (_label, create) => {
+    const ws = create()
+    const view = ws.views.dynamicViews[0]
+    const rels = new Map(ws.model.relationships.map(r => [r.id, r]))
+    const inView = new Set(view.elements.map(e => e.id))
+    for (const step of view.relationships) {
+      const rel = rels.get(step.id)!
+      expect(rel).toBeDefined()
+      const [from, to] = step.response ? [rel.destinationId, rel.sourceId] : [rel.sourceId, rel.destinationId]
+      expect([step.sourceId, step.destinationId]).toEqual([from, to])
+      expect(inView.has(from) && inView.has(to)).toBe(true)
+    }
+  })
+
+  it.each(cases)('%s flow survives a DSL round trip with its orders, responses and descriptions', (_label, create) => {
+    const ws = create()
+    const { workspace, errors } = parseDSL(serializeDSL(ws))
+    expect(errors).toEqual([])
+    const pick = (v: typeof ws.views.dynamicViews[number]) =>
+      v.relationships.map(r => [r.sourceId, r.destinationId, r.order, !!r.response, r.description])
+    expect(pick(workspace!.views.dynamicViews[0])).toEqual(pick(ws.views.dynamicViews[0]))
   })
 })
 

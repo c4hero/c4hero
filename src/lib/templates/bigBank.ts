@@ -312,7 +312,26 @@ export function createBigBankSample(): Workspace {
           autoLayout: { direction: 'TB' },
         },
       ],
-      dynamicViews: [],
+      dynamicViews: [
+        {
+          // Request and response steps: the replies travel back over the same relationships.
+          type: 'dynamic',
+          key: 'SignIn',
+          title: 'Sign in',
+          description: 'How a customer signs in to the Internet Banking System.',
+          containerId: 'apiApp',
+          elements: [{ id: 'singlePageApp' }, { id: 'signinController' }, { id: 'securityComponent' }, { id: 'database' }],
+          relationships: [
+            { id: 'r19', sourceId: 'singlePageApp', destinationId: 'signinController', order: '1', description: 'Submits credentials to' },
+            { id: 'r22', sourceId: 'signinController', destinationId: 'securityComponent', order: '2', description: 'Validates credentials using' },
+            { id: 'r26', sourceId: 'securityComponent', destinationId: 'database', order: '3', description: 'select * from users where username = ?' },
+            { id: 'r26', sourceId: 'database', destinationId: 'securityComponent', order: '4', description: 'Returns user data to', response: true },
+            { id: 'r22', sourceId: 'securityComponent', destinationId: 'signinController', order: '5', description: 'Returns true if the hashed password matches', response: true },
+            { id: 'r19', sourceId: 'signinController', destinationId: 'singlePageApp', order: '6', description: 'Sends back an authentication token to', response: true },
+          ],
+          autoLayout: { direction: 'LR' },
+        },
+      ],
       deploymentViews: [],
       configuration: {
         styles: {

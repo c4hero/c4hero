@@ -208,7 +208,9 @@ describe('exportWorkspaceAsHtml — the Big Bank sample', () => {
       sample.views.systemLandscapeViews.length +
       sample.views.systemContextViews.length +
       sample.views.containerViews.length +
-      sample.views.componentViews.length
+      sample.views.componentViews.length +
+      sample.views.dynamicViews.length
+    expect(sample.views.dynamicViews.length).toBeGreaterThan(0)
     expect(html.match(/class="stage"/g)).toHaveLength(expected)
   })
 

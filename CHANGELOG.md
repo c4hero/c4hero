@@ -76,7 +76,10 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
   Structurizr `{ ... }` parallel blocks (including nested blocks). Dynamic views can also be
   copied as Mermaid or PlantUML sequence diagrams (with `par` blocks for
   parallel steps), and the standalone offline HTML export now includes dynamic
-  views with built-in Flow Playback controls (TEA-409).
+  views with built-in Flow Playback controls. Every sample template now ships
+  a dynamic view to try it on: Big Bank's sign-in (with responses), a
+  Microservices order, a Monolith password reset, and an Event-Driven webhook
+  pipeline that fans out to three consumers at once (TEA-409).
 
 ### Fixed
 
