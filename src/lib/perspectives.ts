@@ -34,7 +34,9 @@ const WELL_KNOWN_COLORS: Record<string, string> = {
  *  to a legible HSL swatch so every lens stays visually distinct. */
 export function perspectiveColor(name: string): string {
   const key = name.trim().toLowerCase()
-  if (WELL_KNOWN_COLORS[key]) return WELL_KNOWN_COLORS[key]
+  // Own keys only: a perspective can be named `constructor` or `toString`,
+  // and a plain lookup would return the inherited function for those.
+  if (Object.hasOwn(WELL_KNOWN_COLORS, key)) return WELL_KNOWN_COLORS[key]
   let h = 2166136261
   for (let i = 0; i < key.length; i++) {
     h ^= key.charCodeAt(i)

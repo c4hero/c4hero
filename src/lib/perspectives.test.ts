@@ -19,6 +19,12 @@ describe('perspectives helpers', () => {
     expect(perspectiveColor('data residency')).toBe(custom)
   })
 
+  it('gives a colour to names that match built-in object properties', () => {
+    for (const name of ['constructor', 'toString', 'valueOf', '__proto__', 'hasOwnProperty']) {
+      expect(perspectiveColor(name), name).toMatch(/^hsl\(\d+, 68%, 62%\)$/)
+    }
+  })
+
   it('finds perspectives case-insensitively', () => {
     const list = [{ name: 'Security', description: 'mTLS', value: 'High' }]
     expect(findPerspective(list, 'security')).toEqual(list[0])
