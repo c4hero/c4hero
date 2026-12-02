@@ -11,6 +11,7 @@ import { applyAutoLayout, type LayoutBoundaryCluster } from '@/lib/canvasLayout'
 import { THEMES } from '@/lib/themes'
 import { normalizeSafeExternalUrl } from '@/lib/safeUrl'
 import { wildcardImpliedRelationships } from '@/lib/dsl/wildcard'
+import { buildFlowFrames } from '@/lib/flowPlayback'
 import { resolveTechIcon, techIconColor, type TechIconSlug } from '@/lib/techIcons/registry'
 import type { TechIconCatalog } from '@/lib/techIcons/loader'
 import type { TechIconData } from '@/lib/techIcons/catalog'
@@ -30,10 +31,9 @@ import type { TechIconData } from '@/lib/techIcons/catalog'
  * Deterministic: the same workspace produces byte-identical output (no
  * timestamps, no ids from a counter), so exports diff cleanly in review.
  *
- * Only the four view types the canvas draws are exported — system landscape,
- * system context, container and component. Dynamic and deployment views are
- * carried by the model but not yet rendered anywhere, so they are skipped
- * rather than shown as blank pages.
+ * Exports system landscape, system context, container, component, and dynamic
+ * views (including interactive Flow Playback controls on dynamic views).
+ * Deployment views are skipped here rather than shown as blank pages.
  */
 
 // ─── Geometry constants ──────────────────────────────────────────────
@@ -122,9 +122,28 @@ interface RenderEdge {
   y1: number
   x2: number
   y2: number
+  /** Optional quadratic control point for parallel/reverse edges between the same node pair. */
+  cx?: number
+  cy?: number
   label?: string
+  order?: string
   dashed: boolean
   color?: string
+}
+
+interface ViewerFlowStep {
+  edgeIndex: number
+  fromId: string
+  toId: string
+  fromName: string
+  toName: string
+  description: string
+  response?: boolean
+}
+
+interface ViewerFlowFrame {
+  order: string
+  steps: ViewerFlowStep[]
 }
 
 interface RenderRect {
@@ -147,6 +166,7 @@ interface RenderView {
   nodes: RenderNode[]
   edges: RenderEdge[]
   rects: RenderRect[]
+  flow?: ViewerFlowFrame[]
 }
 
 /** Element detail shown in the viewer's side panel, keyed by element id. */
@@ -177,7 +197,13 @@ export function exportWorkspaceAsHtml(workspace: Workspace, options: HtmlExportO
   const perspectiveNames = collectViewerPerspectives(elements)
   const data = {
     title,
-    views: views.map((view) => ({ key: view.key, title: view.title, type: view.type, description: view.description })),
+    views: views.map((view) => ({
+      key: view.key,
+      title: view.title,
+      type: view.type,
+      description: view.description,
+      ...(view.flow && view.flow.length > 0 ? { flow: view.flow } : {}),
+    })),
     elements,
     ...(perspectiveNames.length > 0 ? { perspectives: perspectiveNames } : {}),
   }
@@ -206,6 +232,7 @@ function exportableViews(workspace: Workspace): View[] {
     ...workspace.views.systemContextViews,
     ...workspace.views.containerViews,
     ...workspace.views.componentViews,
+    ...(workspace.views.dynamicViews ?? []),
   ]
 }
 
@@ -454,20 +481,42 @@ function layoutView(
   }))
 
   const relationships = new Map(workspace.model.relationships.map((rel) => [rel.id, rel]))
-  const viewRelationships: Relationship[] = []
-  for (const viewRel of view.relationships) {
-    const rel = relationships.get(viewRel.id)
-    if (!rel) continue
-    if (!present.has(rel.sourceId) || !present.has(rel.destinationId)) continue
-    viewRelationships.push(rel)
+  interface DrawnViewRel {
+    rel: Relationship
+    sourceId: string
+    destinationId: string
+    description?: string
+    order?: string
+    stepIndex?: number
   }
+  const viewRelationships: DrawnViewRel[] = []
+  view.relationships.forEach((viewRel, stepIndex) => {
+    const rel = relationships.get(viewRel.id)
+    if (!rel) return
+    const sourceId = viewRel.sourceId ?? (viewRel.response ? rel.destinationId : rel.sourceId)
+    const destinationId = viewRel.destinationId ?? (viewRel.response ? rel.sourceId : rel.destinationId)
+    if (!present.has(sourceId) || !present.has(destinationId)) return
+    viewRelationships.push({
+      rel,
+      sourceId,
+      destinationId,
+      description: viewRel.description ?? rel.description,
+      order: viewRel.order,
+      stepIndex: view.type === 'dynamic' ? stepIndex : undefined,
+    })
+  })
   // An `include *` view also draws the relationships Structurizr implies
   // between the elements it shows, as the canvas does (#230).
   for (const implied of wildcardImpliedRelationships(workspace.model, view)) {
-    viewRelationships.push({ ...implied.relationship, id: implied.id, sourceId: implied.sourceId, destinationId: implied.destinationId })
+    viewRelationships.push({
+      rel: implied.relationship,
+      sourceId: implied.sourceId,
+      destinationId: implied.destinationId,
+      description: implied.relationship.description,
+    })
   }
-  const layoutEdges: Edge[] = viewRelationships.map((rel) => ({
-    id: rel.id, source: rel.sourceId, target: rel.destinationId,
+  const layoutEdges: Edge[] = viewRelationships.map((entry, idx) => ({
+    id: `${entry.rel.id}#${idx}`, source: entry.sourceId, target: entry.destinationId,
   }))
 
   const boundaries = boundariesFor(workspace, view, present)
@@ -536,10 +585,21 @@ function layoutView(
   const offsetY = CANVAS_PAD + (stageH - contentH) / 2 - bounds.minY
 
   const relationshipStyles = workspace.views.configuration.styles.relationships
+  // Count how many edges connect each unordered node pair so repeated or
+  // bidirectional dynamic steps bend slightly apart instead of overlapping.
+  const pairKeyOf = (a: string, b: string) => (a < b ? `${a}\0${b}` : `${b}\0${a}`)
+  const pairTotals = new Map<string, number>()
+  for (const entry of viewRelationships) {
+    const pk = pairKeyOf(entry.sourceId, entry.destinationId)
+    pairTotals.set(pk, (pairTotals.get(pk) ?? 0) + 1)
+  }
+  const pairSeen = new Map<string, number>()
+  const edgeIndexByStepIndex = new Map<number, number>()
   const edges: RenderEdge[] = []
-  for (const rel of viewRelationships) {
-    const from = boxes.get(rel.sourceId)
-    const to = boxes.get(rel.destinationId)
+  for (const entry of viewRelationships) {
+    const { rel, sourceId, destinationId } = entry
+    const from = boxes.get(sourceId)
+    const to = boxes.get(destinationId)
     if (!from || !to) continue
     const shifted = (box: typeof from) => ({ ...box, x: box.x + offsetX, y: box.y + offsetY })
     const source = shifted(from)
@@ -547,16 +607,62 @@ function layoutView(
     const start = borderPoint(source, target)
     const end = borderPoint(target, source)
     const style = relationshipStyles.filter((s) => rel.tags.includes(s.tag)).at(-1)
-    const label = [rel.description?.trim(), rel.technology?.trim() ? `[${rel.technology.trim()}]` : '']
+    const label = [entry.description?.trim(), rel.technology?.trim() ? `[${rel.technology.trim()}]` : '']
       .filter(Boolean)
       .join(' ')
+
+    const pk = pairKeyOf(sourceId, destinationId)
+    const totalForPair = pairTotals.get(pk) ?? 1
+    const idxInPair = pairSeen.get(pk) ?? 0
+    pairSeen.set(pk, idxInPair + 1)
+
+    let cx: number | undefined
+    let cy: number | undefined
+    if (totalForPair > 1) {
+      const dx = end.x - start.x
+      const dy = end.y - start.y
+      const len = Math.hypot(dx, dy) || 1
+      // Canonical normal based on unordered pair so opposite-direction edges
+      // curve away from each other rather than onto the same side.
+      const sign = sourceId < destinationId ? 1 : -1
+      const nx = (-dy / len) * sign
+      const ny = (dx / len) * sign
+      const offset = (idxInPair - (totalForPair - 1) / 2) * 34
+      if (Math.abs(offset) > 0.5) {
+        cx = round((start.x + end.x) / 2 + nx * offset)
+        cy = round((start.y + end.y) / 2 + ny * offset)
+      }
+    }
+
+    if (entry.stepIndex !== undefined) {
+      edgeIndexByStepIndex.set(entry.stepIndex, edges.length)
+    }
     edges.push({
       x1: round(start.x), y1: round(start.y), x2: round(end.x), y2: round(end.y),
+      ...(cx !== undefined && cy !== undefined ? { cx, cy } : {}),
       label: label ? truncate(label, 44) : undefined,
+      order: entry.order,
       dashed: style?.dashed === true || rel.interactionStyle === 'Asynchronous',
       color: style?.color,
     })
   }
+
+  const flowFrames: ViewerFlowFrame[] | undefined = view.type === 'dynamic'
+    ? buildFlowFrames(workspace, view).map((frame) => ({
+        order: frame.order,
+        steps: frame.steps
+          .filter((s) => edgeIndexByStepIndex.has(s.stepIndex))
+          .map((s) => ({
+            edgeIndex: edgeIndexByStepIndex.get(s.stepIndex)!,
+            fromId: s.sourceId,
+            toId: s.destinationId,
+            fromName: s.sourceName,
+            toName: s.destinationName,
+            description: s.description,
+            ...(s.response ? { response: true } : {}),
+          })),
+      })).filter((f) => f.steps.length > 0)
+    : undefined
 
   const nodes: RenderNode[] = members.map(({ element }) => {
     const box = boxes.get(element.id)!
@@ -608,6 +714,7 @@ function layoutView(
     nodes,
     edges,
     rects,
+    ...(flowFrames && flowFrames.length > 0 ? { flow: flowFrames } : {}),
   }
 }
 
@@ -684,14 +791,27 @@ function renderNode(node: RenderNode): string {
 function renderEdge(edge: RenderEdge, index: number): string {
   const color = edge.color ? escapeHtml(edge.color) : 'var(--edge)'
   const dash = edge.dashed ? ' stroke-dasharray="7 5"' : ''
-  const midX = round((edge.x1 + edge.x2) / 2)
-  const midY = round((edge.y1 + edge.y2) / 2)
-  const label = edge.label
-    ? `<text class="e-label" x="${midX}" y="${midY - 5}" text-anchor="middle">${escapeHtml(edge.label)}</text>`
+  const hasCurve = edge.cx !== undefined && edge.cy !== undefined
+  const midX = hasCurve
+    ? round(0.25 * edge.x1 + 0.5 * edge.cx! + 0.25 * edge.x2)
+    : round((edge.x1 + edge.x2) / 2)
+  const midY = hasCurve
+    ? round(0.25 * edge.y1 + 0.5 * edge.cy! + 0.25 * edge.y2)
+    : round((edge.y1 + edge.y2) / 2)
+  const strokeGeom = hasCurve
+    ? `<path class="e-line" d="M ${edge.x1} ${edge.y1} Q ${edge.cx} ${edge.cy} ${edge.x2} ${edge.y2}" fill="none" stroke="${color}" stroke-width="1.6"${dash} marker-end="url(#c4-arrow)"/>`
+    : `<line class="e-line" x1="${edge.x1}" y1="${edge.y1}" x2="${edge.x2}" y2="${edge.y2}" stroke="${color}" stroke-width="1.6"${dash} marker-end="url(#c4-arrow)"/>`
+  const badge = edge.order
+    ? `<g class="e-badge"><circle class="e-badge-bg" cx="${midX}" cy="${round(midY - 19)}" r="10"/><text class="e-badge-text" x="${midX}" y="${round(midY - 15)}" text-anchor="middle">${escapeHtml(edge.order)}</text></g>`
     : ''
+  const label = edge.label
+    ? `<text class="e-label" x="${midX}" y="${round(midY - 3)}" text-anchor="middle">${escapeHtml(edge.label)}</text>`
+    : ''
+  const orderAttr = edge.order ? ` data-step-order="${escapeHtml(edge.order)}"` : ''
   return (
-    `<g class="edge" data-edge="${index}">` +
-    `<line x1="${edge.x1}" y1="${edge.y1}" x2="${edge.x2}" y2="${edge.y2}" stroke="${color}" stroke-width="1.6"${dash} marker-end="url(#c4-arrow)"/>` +
+    `<g class="edge" data-edge="${index}"${orderAttr}>` +
+    strokeGeom +
+    badge +
     label +
     '</g>'
   )
@@ -720,8 +840,12 @@ function renderViewSvg(view: RenderView, active: boolean): string {
   return (
     `<div class="stage" data-view="${escapeHtml(view.key)}"${active ? '' : ' hidden'}>` +
     `<svg viewBox="0 0 ${view.width} ${view.height}" preserveAspectRatio="xMidYMid meet" role="img" aria-label="${escapeHtml(view.title)}">` +
-    '<defs><marker id="c4-arrow" viewBox="0 0 10 10" refX="9" refY="5" markerWidth="7" markerHeight="7" orient="auto-start-reverse">' +
-    '<path d="M 0 0 L 10 5 L 0 10 z" fill="var(--edge)"/></marker></defs>' +
+    '<defs>' +
+    '<marker id="c4-arrow" viewBox="0 0 10 10" refX="9" refY="5" markerWidth="7" markerHeight="7" orient="auto-start-reverse">' +
+    '<path d="M 0 0 L 10 5 L 0 10 z" fill="var(--edge)"/></marker>' +
+    '<marker id="c4-arrow-accent" viewBox="0 0 10 10" refX="9" refY="5" markerWidth="7" markerHeight="7" orient="auto-start-reverse">' +
+    '<path d="M 0 0 L 10 5 L 0 10 z" fill="var(--accent)"/></marker>' +
+    '</defs>' +
     '<g class="viewport">' + body + '</g>' +
     '</svg></div>'
   )
@@ -782,6 +906,24 @@ function renderDocument({ title, background, views, data, generator, techIcons, 
   const lensPicker = perspectives.length > 0
     ? `<select id="lens" aria-label="Perspective lens"><option value="">Lens: All</option>${perspectives.map((p) => `<option value="${escapeHtml(p)}">${escapeHtml(p)}</option>`).join('')}</select>`
     : ''
+  const hasFlow = views.some((v) => v.flow && v.flow.length > 0)
+  // Mirrors the in-app Flow Playback bar: step heading, description-first
+  // captions, a step track, icon transport and a Done button.
+  const flowIcon = (path: string) =>
+    `<svg width="18" height="18" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true">${path}</svg>`
+  const flowBar = hasFlow
+    ? '<div id="flow-bar" class="flow-bar" hidden role="region" aria-label="Flow playback">' +
+      '<div class="flow-head"><span><span id="flow-badge" class="flow-badge"></span><span id="flow-counter" class="flow-counter"></span></span><span id="flow-parallel" class="flow-parallel" hidden></span></div>' +
+      '<ol id="flow-caption" class="flow-caption"></ol>' +
+      '<div id="flow-track" class="flow-track" role="group" aria-label="Flow steps"></div>' +
+      '<div class="flow-controls">' +
+      `<button type="button" id="flow-prev" class="flow-icon" aria-label="Previous step" title="Previous step">${flowIcon('<path d="m15 18-6-6 6-6"/>')}</button>` +
+      `<button type="button" id="flow-play" class="flow-primary" aria-label="Play flow" title="Play"><span id="flow-play-icon">${flowIcon('<polygon points="6 3 20 12 6 21 6 3" fill="currentColor" stroke="none"/>')}</span><span id="flow-pause-icon" hidden>${flowIcon('<rect x="6" y="4" width="4" height="16" rx="1" fill="currentColor" stroke="none"/><rect x="14" y="4" width="4" height="16" rx="1" fill="currentColor" stroke="none"/>')}</span></button>` +
+      `<button type="button" id="flow-next" class="flow-icon" aria-label="Next step" title="Next step">${flowIcon('<path d="m9 18 6-6-6-6"/>')}</button>` +
+      '<span class="flow-spacer"></span>' +
+      '<button type="button" id="flow-reset" class="flow-done" aria-label="Exit flow playback" title="Exit playback (Esc)">Done</button>' +
+      '</div></div>'
+    : ''
 
   return `<!DOCTYPE html>
 <html lang="en">
@@ -802,7 +944,7 @@ ${lensPicker}<input id="q" type="search" placeholder="Search" aria-label="Search
 <button type="button" id="fit">Fit</button>
 </div>
 </header>
-<main class="canvas">${renderIconSymbols(views, techIcons)}${stages}${empty}</main>
+<main class="canvas">${renderIconSymbols(views, techIcons)}${stages}${empty}${flowBar}</main>
 <aside id="details" class="details" hidden aria-label="Element details"></aside>
 <footer class="foot"><span id="view-desc"></span><span class="grow"></span><span>${escapeHtml(generator ?? 'c4hero')} &middot; static export</span></footer>
 <script type="application/json" id="c4-data">${embedJson(data)}</script>
@@ -888,6 +1030,59 @@ body {
   font-size: 10.5px; fill: var(--muted);
   paint-order: stroke; stroke: var(--bg); stroke-width: 4px; stroke-linejoin: round;
 }
+.e-badge-bg { fill: var(--edge); }
+.e-badge-text { font-size: 10px; font-weight: 700; fill: var(--bg); pointer-events: none; }
+.node.flow-active rect { stroke: var(--accent); stroke-width: 3; }
+.node.flow-visited { opacity: 0.72; }
+.node.flow-dim { opacity: 0.2; }
+.edge.flow-active .e-line { stroke: var(--accent); stroke-width: 2.6; }
+.edge.flow-active .e-badge-bg { fill: var(--accent); }
+.edge.flow-active .e-label { fill: var(--text); font-weight: 600; }
+.edge.flow-visited { opacity: 0.58; }
+.edge.flow-dim { opacity: 0.14; }
+.flow-bar {
+  position: absolute; left: 50%; bottom: 14px; transform: translateX(-50%);
+  width: min(620px, calc(100% - 28px)); padding: 12px 0 0; border-radius: 12px;
+  background: var(--panel); border: 1px solid var(--border);
+  box-shadow: 0 8px 24px rgba(0, 0, 0, 0.35);
+  display: flex; flex-direction: column; gap: 8px;
+}
+.flow-bar[hidden] { display: none; }
+.flow-head { display: flex; align-items: center; gap: 8px; padding: 0 16px; font-size: 12px; }
+.flow-badge { font-weight: 700; color: var(--text); }
+.flow-counter { color: var(--muted); font-variant-numeric: tabular-nums; }
+.flow-parallel {
+  display: inline-flex; align-items: center; height: 20px; padding: 0 8px; border-radius: 999px;
+  background: color-mix(in srgb, var(--accent) 14%, transparent); color: var(--accent); font-weight: 650; font-size: 11px;
+}
+.flow-parallel[hidden] { display: none; }
+.flow-caption { list-style: none; margin: 0; padding: 0 16px; display: flex; flex-direction: column; gap: 7px; max-height: 132px; overflow: auto; }
+.flow-caption li { display: flex; gap: 10px; align-items: flex-start; }
+.flow-lane {
+  width: 18px; height: 18px; flex-shrink: 0; border-radius: 5px; display: inline-flex; align-items: center; justify-content: center;
+  font-size: 10px; font-weight: 700; background: color-mix(in srgb, var(--accent) 16%, transparent); color: var(--accent);
+}
+.flow-desc { display: block; font-size: 14px; font-weight: 600; color: var(--text); }
+.flow-route { display: block; font-size: 12px; color: var(--muted); }
+.flow-caption-muted { color: var(--muted); font-size: 12px; }
+.flow-track { display: grid; gap: 4px; padding: 0 16px; }
+.flow-track[hidden] { display: none; }
+.flow-seg { height: 16px; padding: 0; border: 0; background: none; cursor: pointer; display: flex; align-items: center; }
+.flow-seg span { display: block; width: 100%; height: 4px; border-radius: 2px; background: color-mix(in srgb, var(--muted) 30%, transparent); }
+.flow-seg.visited span { background: var(--accent); opacity: 0.6; }
+.flow-seg.current span { background: var(--accent); }
+.flow-controls { display: flex; align-items: center; gap: 6px; padding: 0 12px 12px; }
+.flow-controls button {
+  font: inherit; font-size: 12px; border-radius: 8px; border: 1px solid transparent;
+  background: transparent; color: var(--text); cursor: pointer;
+  display: inline-flex; align-items: center; justify-content: center;
+}
+.flow-controls .flow-icon { width: 40px; height: 40px; }
+.flow-controls .flow-icon:hover { background: color-mix(in srgb, var(--muted) 14%, transparent); }
+.flow-controls button.flow-primary { width: 44px; height: 44px; border-radius: 999px; background: var(--accent); color: #0a0f14; }
+.flow-controls .flow-done { height: 32px; padding: 0 14px; border-color: var(--border); font-weight: 600; }
+.flow-spacer { flex: 1; }
+.flow-controls button:disabled { opacity: 0.35; cursor: default; }
 .details {
   position: absolute; top: 62px; right: 14px; width: min(300px, 42vw); max-height: 70%;
   overflow: auto; padding: 12px 14px; border-radius: 10px;
@@ -916,8 +1111,10 @@ body {
 }
 .grow { flex: 1; }
 .empty { padding: 32px; text-align: center; color: var(--muted); }
+@keyframes flow-dash { from { stroke-dashoffset: 24; } to { stroke-dashoffset: 0; } }
 @media (prefers-reduced-motion: no-preference) {
-  .node.dim, .node.selected rect { transition: opacity 120ms ease, stroke 120ms ease; }
+  .node.dim, .node.selected rect, .node.flow-visited, .node.flow-dim, .edge.flow-visited, .edge.flow-dim { transition: opacity 140ms ease, stroke 140ms ease; }
+  .edge.flow-active .e-line { stroke-dasharray: 7 5; animation: flow-dash 0.85s linear infinite; }
 }
 `.trim()
 
@@ -933,9 +1130,22 @@ const VIEWER_SCRIPT = `
   var backBtn = document.getElementById('back');
   var search = document.getElementById('q');
   var lens = document.getElementById('lens');
+  var flowBar = document.getElementById('flow-bar');
+  var flowBadge = document.getElementById('flow-badge');
+  var flowParallel = document.getElementById('flow-parallel');
+  var flowCounter = document.getElementById('flow-counter');
+  var flowCaption = document.getElementById('flow-caption');
+  var flowPrev = document.getElementById('flow-prev');
+  var flowPlay = document.getElementById('flow-play');
+  var flowNext = document.getElementById('flow-next');
+  var flowReset = document.getElementById('flow-reset');
+  var flowTrack = document.getElementById('flow-track');
+  var flowPlayIcon = document.getElementById('flow-play-icon');
+  var flowPauseIcon = document.getElementById('flow-pause-icon');
   var history = [];
   var current = null;
   var pan = {};
+  var flow = { active: false, index: 0, playing: false, timer: null };
 
   function stageFor(key) {
     for (var i = 0; i < stages.length; i++) {
@@ -973,8 +1183,186 @@ const VIEWER_SCRIPT = `
     viewDesc.textContent = meta ? (meta.description || meta.title) : '';
     backBtn.hidden = history.length === 0;
     clearSelection();
+    stopFlowTimer();
+    flow.active = false;
+    flow.index = 0;
+    flow.playing = false;
     applyTransform(key);
     applyFilter();
+    renderFlow();
+  }
+
+  function currentFlowFrames() {
+    var meta = viewMeta(current);
+    return meta && meta.flow ? meta.flow : [];
+  }
+
+  function stopFlowTimer() {
+    if (flow.timer) {
+      window.clearTimeout(flow.timer);
+      flow.timer = null;
+    }
+  }
+
+  function scheduleFlowTick() {
+    stopFlowTimer();
+    if (!flow.active || !flow.playing) return;
+    var frames = currentFlowFrames();
+    if (flow.index >= frames.length - 1) {
+      flow.playing = false;
+      renderFlow();
+      return;
+    }
+    flow.timer = window.setTimeout(function () {
+      flow.index += 1;
+      if (flow.index >= frames.length - 1) flow.playing = false;
+      renderFlow();
+      if (flow.playing) scheduleFlowTick();
+    }, 2500);
+  }
+
+  function clearFlowClasses(stage) {
+    if (!stage) return;
+    var nodes = stage.querySelectorAll('.node');
+    for (var i = 0; i < nodes.length; i++) {
+      nodes[i].classList.remove('flow-active', 'flow-visited', 'flow-dim');
+    }
+    var edges = stage.querySelectorAll('.edge');
+    for (var j = 0; j < edges.length; j++) {
+      edges[j].classList.remove('flow-active', 'flow-visited', 'flow-dim');
+      var line = edges[j].querySelector('.e-line');
+      if (line) line.setAttribute('marker-end', 'url(#c4-arrow)');
+    }
+  }
+
+  function setPlayIcon(playing) {
+    flowPlayIcon.hidden = playing;
+    flowPauseIcon.hidden = !playing;
+    flowPlay.setAttribute('aria-label', playing ? 'Pause flow' : 'Play flow');
+    flowPlay.title = playing ? 'Pause' : 'Play';
+  }
+
+  function renderFlow() {
+    if (!flowBar) return;
+    var frames = currentFlowFrames();
+    var stage = stageFor(current);
+    clearFlowClasses(stage);
+    if (!frames.length) {
+      flowBar.hidden = true;
+      return;
+    }
+    flowBar.hidden = false;
+    if (!flow.active) {
+      flowBadge.textContent = '';
+      flowParallel.hidden = true;
+      flowCounter.textContent = frames.length + (frames.length === 1 ? ' step' : ' steps');
+      flowCaption.textContent = '';
+      var hint = document.createElement('li');
+      hint.className = 'flow-caption-muted';
+      hint.textContent = 'Step through the interactions, or press Play.';
+      flowCaption.appendChild(hint);
+      flowTrack.hidden = true;
+      flowPrev.disabled = true;
+      flowNext.disabled = false;
+      setPlayIcon(false);
+      flowPlay.disabled = frames.length === 0;
+      flowReset.disabled = true;
+      return;
+    }
+    var idx = Math.max(0, Math.min(flow.index, frames.length - 1));
+    flow.index = idx;
+    var frame = frames[idx];
+    flowBadge.textContent = 'Step ' + frame.order;
+    if (frame.steps.length > 1) {
+      flowParallel.textContent = frame.steps.length + ' at once';
+      flowParallel.hidden = false;
+    } else {
+      flowParallel.hidden = true;
+    }
+    flowCounter.textContent = ' of ' + frames.length;
+    flowCaption.textContent = '';
+    for (var s = 0; s < frame.steps.length; s++) {
+      var st = frame.steps[s];
+      var item = document.createElement('li');
+      if (frame.steps.length > 1) {
+        var laneEl = document.createElement('span');
+        laneEl.className = 'flow-lane';
+        laneEl.textContent = String.fromCharCode(97 + (s % 26));
+        item.appendChild(laneEl);
+      }
+      var body = document.createElement('div');
+      var route = (st.response ? '\\u21a9 ' : '') + st.fromName + ' \\u2192 ' + st.toName;
+      var descEl = document.createElement('span');
+      descEl.className = 'flow-desc';
+      descEl.textContent = st.description || route;
+      body.appendChild(descEl);
+      if (st.description) {
+        var routeEl = document.createElement('span');
+        routeEl.className = 'flow-route';
+        routeEl.textContent = route;
+        body.appendChild(routeEl);
+      }
+      item.appendChild(body);
+      flowCaption.appendChild(item);
+    }
+    flowTrack.hidden = false;
+    flowTrack.style.gridTemplateColumns = 'repeat(' + frames.length + ', minmax(0, 1fr))';
+    flowTrack.textContent = '';
+    for (var t = 0; t < frames.length; t++) {
+      var seg = document.createElement('button');
+      seg.type = 'button';
+      seg.className = 'flow-seg' + (t === idx ? ' current' : t < idx ? ' visited' : '');
+      seg.setAttribute('data-frame', String(t));
+      seg.setAttribute('aria-label', 'Go to step ' + frames[t].order);
+      if (t === idx) seg.setAttribute('aria-current', 'step');
+      seg.appendChild(document.createElement('span'));
+      flowTrack.appendChild(seg);
+    }
+    flowPrev.disabled = idx === 0;
+    flowNext.disabled = idx >= frames.length - 1;
+    setPlayIcon(flow.playing);
+    flowPlay.disabled = frames.length <= 1;
+    flowReset.disabled = false;
+
+    if (!stage) return;
+    var activeNodes = {};
+    var visitedNodes = {};
+    var activeEdges = {};
+    var visitedEdges = {};
+    for (var a = 0; a < frame.steps.length; a++) {
+      activeNodes[frame.steps[a].fromId] = true;
+      activeNodes[frame.steps[a].toId] = true;
+      activeEdges[String(frame.steps[a].edgeIndex)] = true;
+    }
+    for (var prev = 0; prev < idx; prev++) {
+      var pSteps = frames[prev].steps;
+      for (var ps = 0; ps < pSteps.length; ps++) {
+        if (!activeNodes[pSteps[ps].fromId]) visitedNodes[pSteps[ps].fromId] = true;
+        if (!activeNodes[pSteps[ps].toId]) visitedNodes[pSteps[ps].toId] = true;
+        var ek = String(pSteps[ps].edgeIndex);
+        if (!activeEdges[ek]) visitedEdges[ek] = true;
+      }
+    }
+    var nodes = stage.querySelectorAll('.node');
+    for (var n = 0; n < nodes.length; n++) {
+      var nid = nodes[n].getAttribute('data-id');
+      if (activeNodes[nid]) nodes[n].classList.add('flow-active');
+      else if (visitedNodes[nid]) nodes[n].classList.add('flow-visited');
+      else nodes[n].classList.add('flow-dim');
+    }
+    var edges = stage.querySelectorAll('.edge');
+    for (var e = 0; e < edges.length; e++) {
+      var eid = edges[e].getAttribute('data-edge');
+      var ln = edges[e].querySelector('.e-line');
+      if (activeEdges[eid]) {
+        edges[e].classList.add('flow-active');
+        if (ln) ln.setAttribute('marker-end', 'url(#c4-arrow-accent)');
+      } else if (visitedEdges[eid]) {
+        edges[e].classList.add('flow-visited');
+      } else {
+        edges[e].classList.add('flow-dim');
+      }
+    }
   }
 
   function clearSelection() {
@@ -1171,14 +1559,96 @@ const VIEWER_SCRIPT = `
   });
   search.addEventListener('input', applyFilter);
   if (lens) lens.addEventListener('change', applyFilter);
+  if (flowBar) {
+    flowPrev.addEventListener('click', function () {
+      if (!flow.active || flow.index <= 0) return;
+      stopFlowTimer();
+      flow.playing = false;
+      flow.index -= 1;
+      renderFlow();
+    });
+    flowNext.addEventListener('click', function () {
+      var frames = currentFlowFrames();
+      if (!frames.length) return;
+      stopFlowTimer();
+      flow.playing = false;
+      if (!flow.active) { flow.active = true; flow.index = 0; }
+      else if (flow.index < frames.length - 1) flow.index += 1;
+      renderFlow();
+    });
+    flowPlay.addEventListener('click', function () {
+      var frames = currentFlowFrames();
+      if (!frames.length) return;
+      if (!flow.active) {
+        flow.active = true;
+        flow.index = 0;
+        flow.playing = frames.length > 1;
+      } else if (flow.playing) {
+        flow.playing = false;
+        stopFlowTimer();
+      } else {
+        if (flow.index >= frames.length - 1) flow.index = 0;
+        flow.playing = frames.length > 1;
+      }
+      renderFlow();
+      if (flow.playing) scheduleFlowTick();
+    });
+    flowTrack.addEventListener('click', function (event) {
+      var seg = event.target && event.target.closest ? event.target.closest('[data-frame]') : null;
+      if (!seg) return;
+      stopFlowTimer();
+      flow.playing = false;
+      flow.active = true;
+      flow.index = Number(seg.getAttribute('data-frame')) || 0;
+      renderFlow();
+    });
+    flowReset.addEventListener('click', function () {
+      stopFlowTimer();
+      flow.active = false;
+      flow.playing = false;
+      flow.index = 0;
+      renderFlow();
+    });
+  }
   document.addEventListener('keydown', function (event) {
-    if (event.key !== 'Escape') return;
-    if (search.value || (lens && lens.value)) {
-      search.value = '';
-      if (lens) lens.value = '';
-      applyFilter();
+    if (event.key === 'Escape') {
+      if (flow.active) {
+        stopFlowTimer();
+        flow.active = false;
+        flow.playing = false;
+        flow.index = 0;
+        renderFlow();
+        return;
+      }
+      if (search.value || (lens && lens.value)) {
+        search.value = '';
+        if (lens) lens.value = '';
+        applyFilter();
+      }
+      else clearSelection();
+      return;
     }
-    else clearSelection();
+    if (!flow.active) return;
+    var tag = event.target && event.target.tagName;
+    if (tag === 'INPUT' || tag === 'SELECT' || tag === 'TEXTAREA') return;
+    if (event.key === 'ArrowRight') {
+      var frames = currentFlowFrames();
+      if (flow.index < frames.length - 1) {
+        event.preventDefault();
+        stopFlowTimer();
+        flow.playing = false;
+        flow.index += 1;
+        renderFlow();
+      }
+    } else if (event.key === 'ArrowLeft') {
+      if (flow.index > 0) {
+        event.preventDefault();
+        stopFlowTimer();
+        flow.playing = false;
+        flow.index -= 1;
+        renderFlow();
+      }
+    }
   });
 
   if (stages.length) show(stages[0].getAttribute('data-view'), false);

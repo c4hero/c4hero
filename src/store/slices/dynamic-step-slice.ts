@@ -6,14 +6,9 @@ import {
   allViewsOf, elementExists, findViewHelper, restoreViewElement, showWildcardArrivals, excludePair, viewExcludesPair,
 } from '../workspace-helpers'
 
-/** Sequential renumber + membership recompute after any step edit.
- *
- *  Orders regenerate 1..n, which flattens parallel-sequence numbering — the
- *  editor is a linear list, so an edit is the user restating the sequence as
- *  linear. Membership is a projection of the steps (steps are all that
- *  serializes), so elements whose last step died drop out here. */
-function normalizeDynamicView(ws: Workspace, view: View): void {
-  view.relationships.forEach((step, i) => { step.order = String(i + 1) })
+/** Recompute view element membership as the exact projection of step endpoints
+ *  (steps are all that serializes for a dynamic view). */
+function syncDynamicViewElements(ws: Workspace, view: View): void {
   const endpoints = new Set<string>()
   for (const step of view.relationships) {
     const rel = ws.model.relationships.find(r => r.id === step.id)
@@ -25,9 +20,41 @@ function normalizeDynamicView(ws: Workspace, view: View): void {
   view.elements = view.elements.filter(e => endpoints.has(e.id))
 }
 
+/** True when every step carries a positive integer order in non-decreasing
+ *  sequence (e.g. `1, 2, 2, 3`). Multi-step parallel branches parsed from DSL
+ *  like `1, 2, 3, 2, 3` have a step-down and return false. */
+function isMonotonicNumericSequence(view: View): boolean {
+  let prev = 0
+  for (const step of view.relationships) {
+    const n = Number(step.order)
+    if (!Number.isInteger(n) || n < 1 || n < prev) return false
+    prev = n
+  }
+  return true
+}
+
+/** Assign compact 1-based orders from per-index parallel links (`parallelWithPrev[i]`
+ *  means step `i` shares its predecessor's sequence number). Guaranteed to
+ *  produce a sequence that `parallelTreeFor` serializes faithfully into
+ *  Structurizr `{ ... }` blocks. */
+function renumberFromParallelLinks(view: View, parallelWithPrev: boolean[]): void {
+  let current = 0
+  view.relationships.forEach((step, i) => {
+    if (i === 0 || !parallelWithPrev[i]) current += 1
+    step.order = String(current)
+  })
+}
+
+/** Capture which adjacent pairs share the same sequence number. */
+function parallelLinksOf(view: View): boolean[] {
+  return view.relationships.map(
+    (step, i) => i > 0 && step.order !== undefined && step.order === view.relationships[i - 1].order,
+  )
+}
+
 export type DynamicStepSlice = Pick<WorkspaceState,
   | 'addDynamicStep' | 'updateDynamicStepDescription'
-  | 'moveDynamicStep' | 'deleteDynamicStep'
+  | 'moveDynamicStep' | 'toggleDynamicStepParallel' | 'ungroupDynamicStepGroup' | 'deleteDynamicStep'
 >
 
 export const createDynamicStepSlice: StateCreator<
@@ -36,7 +63,7 @@ export const createDynamicStepSlice: StateCreator<
   [],
   DynamicStepSlice
 > = (set) => ({
-  addDynamicStep: (viewKey, sourceId, destinationId, description) => set((s) => {
+  addDynamicStep: (viewKey, sourceId, destinationId, description, options) => set((s) => {
     if (!s.workspace) return
     const ws = s.workspace
     const view = findViewHelper(ws, viewKey)
@@ -95,19 +122,50 @@ export const createDynamicStepSlice: StateCreator<
       showWildcardArrivals(ws)
     }
 
-    view.relationships.push({
+    const prev = view.relationships[view.relationships.length - 1]
+    const prevOrderNum = prev ? Number(prev.order) : 0
+    const hasValidPrevOrder = Number.isInteger(prevOrderNum) && prevOrderNum >= 1
+    let nextOrder: string
+    if (options?.parallel && prev) {
+      nextOrder = prev.order ?? String(view.relationships.length)
+    } else if (hasValidPrevOrder) {
+      nextOrder = String(prevOrderNum + 1)
+    } else {
+      nextOrder = String(view.relationships.length + 1)
+    }
+
+    // A new branch of an existing parallel step goes right after that step's
+    // last branch and shares its order; anything else appends.
+    let insertAt = view.relationships.length
+    const branchOf = options?.parallelWithIndex
+    if (branchOf !== undefined && branchOf >= 0 && branchOf < view.relationships.length) {
+      const groupOrder = view.relationships[branchOf].order
+      let last = branchOf
+      while (
+        groupOrder !== undefined &&
+        last + 1 < view.relationships.length &&
+        view.relationships[last + 1].order === groupOrder
+      ) last += 1
+      insertAt = last + 1
+      nextOrder = groupOrder ?? String(branchOf + 1)
+    }
+
+    view.relationships.splice(insertAt, 0, {
       id: rel.id,
       sourceId,
       destinationId,
       response: response ? true : undefined,
-      order: String(view.relationships.length + 1),
+      order: nextOrder,
       // A description matching the relationship's own is not an override.
       description: description && description !== rel.description ? description : undefined,
     })
     for (const id of [sourceId, destinationId]) {
       if (!view.elements.some(e => e.id === id)) view.elements.push(restoreViewElement(ws, viewKey, id))
     }
-    normalizeDynamicView(ws, view)
+    if (isMonotonicNumericSequence(view)) {
+      renumberFromParallelLinks(view, parallelLinksOf(view))
+    }
+    syncDynamicViewElements(ws, view)
     s.layoutVersion += 1
   }),
 
@@ -134,9 +192,38 @@ export const createDynamicStepSlice: StateCreator<
     if (stepIndex < 0 || stepIndex >= view.relationships.length) return
     if (target < 0 || target >= view.relationships.length) return
     pushUndoSnapshot(s)
+    const links = parallelLinksOf(view)
     const steps = view.relationships
     ;[steps[stepIndex], steps[target]] = [steps[target], steps[stepIndex]]
-    normalizeDynamicView(s.workspace, view)
+    renumberFromParallelLinks(view, links)
+    syncDynamicViewElements(s.workspace, view)
+  }),
+
+  toggleDynamicStepParallel: (viewKey, stepIndex) => set((s) => {
+    if (!s.workspace) return
+    const view = findViewHelper(s.workspace, viewKey)
+    if (!view || view.type !== 'dynamic') return
+    if (stepIndex <= 0 || stepIndex >= view.relationships.length) return
+    pushUndoSnapshot(s)
+    const links = parallelLinksOf(view)
+    links[stepIndex] = !links[stepIndex]
+    renumberFromParallelLinks(view, links)
+  }),
+
+  ungroupDynamicStepGroup: (viewKey, stepIndex) => set((s) => {
+    if (!s.workspace) return
+    const view = findViewHelper(s.workspace, viewKey)
+    if (!view || view.type !== 'dynamic') return
+    if (stepIndex < 0 || stepIndex >= view.relationships.length) return
+    const links = parallelLinksOf(view)
+    let first = stepIndex
+    while (first > 0 && links[first]) first -= 1
+    let last = stepIndex
+    while (last + 1 < links.length && links[last + 1]) last += 1
+    if (first === last) return
+    pushUndoSnapshot(s)
+    for (let i = first + 1; i <= last; i++) links[i] = false
+    renumberFromParallelLinks(view, links)
   }),
 
   deleteDynamicStep: (viewKey, stepIndex) => set((s) => {
@@ -146,7 +233,8 @@ export const createDynamicStepSlice: StateCreator<
     if (stepIndex < 0 || stepIndex >= view.relationships.length) return
     pushUndoSnapshot(s)
     view.relationships.splice(stepIndex, 1)
-    normalizeDynamicView(s.workspace, view)
+    renumberFromParallelLinks(view, parallelLinksOf(view))
+    syncDynamicViewElements(s.workspace, view)
     s.layoutVersion += 1
   }),
 })

@@ -146,6 +146,7 @@ export default function BaseC4Node({
       data-semantic-expandable={data.semantic?.expandable || undefined}
       data-semantic-reveal={data.semantic ? data.semantic.reveal : undefined}
       data-semantic-label={labelOnly || undefined}
+      data-playback-state={data.playbackState}
       {...techIconPending}
       className={`c4-node relative ${selected ? 'selected' : ''} ${isPerson ? 'c4-node-person' : ''}`}
       style={{

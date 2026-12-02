@@ -135,7 +135,26 @@ export function createMonolithTemplate(): Workspace {
         },
       ],
       componentViews: [],
-      dynamicViews: [],
+      dynamicViews: [
+        {
+          // Step 4 sends the email while the response goes back to the browser.
+          type: 'dynamic',
+          key: 'PasswordReset',
+          title: 'Password reset',
+          description: 'A user asks for a password reset link.',
+          softwareSystemId: 'monolith',
+          elements: [{ id: 'endUser' }, { id: 'webFrontend' }, { id: 'backendApp' }, { id: 'database' }, { id: 'emailService' }],
+          relationships: [
+            { id: 'r5', sourceId: 'endUser', destinationId: 'webFrontend', order: '1', description: 'Requests a password reset' },
+            { id: 'r7', sourceId: 'webFrontend', destinationId: 'backendApp', order: '2', description: 'POST /password-reset' },
+            { id: 'r8', sourceId: 'backendApp', destinationId: 'database', order: '3', description: 'Stores a reset token' },
+            { id: 'r9', sourceId: 'backendApp', destinationId: 'emailService', order: '4', description: 'Sends the reset email' },
+            { id: 'r7', sourceId: 'backendApp', destinationId: 'webFrontend', order: '4', description: 'Returns 202 Accepted', response: true },
+            { id: 'r4', sourceId: 'emailService', destinationId: 'endUser', order: '5', description: 'Delivers the reset link' },
+          ],
+          autoLayout: { direction: 'LR' },
+        },
+      ],
       deploymentViews: [],
       configuration: {
         styles: {

@@ -14,6 +14,8 @@ import { getEdgeLabelDensity, truncateEdgeLabel } from './relationshipEdgeLabels
 import { markerIdSuffix } from './edgeMarkers'
 import { useWorkspaceStore } from '@/store/workspace'
 import { findPerspective, perspectiveBadgeText, perspectiveColor } from '@/lib/perspectives'
+import type { PlaybackElementState } from '@/lib/flowPlayback'
+import { CornerUpLeft } from 'lucide-react'
 
 interface RelationshipEdgeData {
   sourceScale?: number
@@ -28,6 +30,15 @@ interface RelationshipEdgeData {
   stepDescription?: string
   /** Tech-filter highlight; the CSS recolors the line, so the markers follow. */
   highlighted?: boolean
+  /** Dynamic view Flow Playback state when playback is active. */
+  playbackState?: PlaybackElementState
+  /** Dynamic views: a response step travelling back over a relationship. It
+   *  gets its own curved lane, a dotted line and an open arrowhead so it never
+   *  sits on top of the request it answers. */
+  response?: boolean
+  /** Dynamic views: branch letter of a parallel step ("a", "b"…), shown in
+   *  Flow Playback so each edge matches its caption row. */
+  lane?: string
   /** `include *` views: an arrow Structurizr implies from `relationship`
    *  between the elements the view shows instead of its own ends. It is
    *  drawn exactly like the relationship, as Structurizr draws it (#230). */
@@ -100,16 +111,72 @@ function RelationshipEdge({
     })
   }
 
+  // A response step usually travels back between the same two elements as
+  // its request. Bow it out to the right of its direction of travel so the
+  // two arrows, and their labels, never sit on top of each other.
+  const isResponse = data?.response === true
+  if (isResponse) {
+    const dx = targetX - sourceX
+    const dy = targetY - sourceY
+    const len = Math.hypot(dx, dy) || 1
+    const nx = -dy / len
+    const ny = dx / len
+    const bow = Math.max(120, Math.min(200, len * 0.6)) * semanticScale
+    const cx = (sourceX + targetX) / 2 + nx * bow
+    const cy = (sourceY + targetY) / 2 + ny * bow
+    edgePath = `M ${sourceX},${sourceY} Q ${cx},${cy} ${targetX},${targetY}`
+    // The label sits on the outside of the arc's apex, clear of the request's.
+    const labelPush = 24 * semanticScale
+    labelX = 0.25 * sourceX + 0.5 * cx + 0.25 * targetX + nx * labelPush
+    labelY = 0.25 * sourceY + 0.5 * cy + 0.25 * targetY + ny * labelPush
+  }
+
   // Apply style from RelationshipStyle if available
-  const strokeColor = emphasized ? SELECTION_COLOR : (relStyle?.color ?? EDGE_COLOR)
+  const playbackState = data?.playbackState
+  const isPlaybackActive = playbackState === 'active'
+  const isPlaybackVisited = playbackState === 'visited'
+  const playbackOverlayOpacity = playbackState === 'inactive' ? 0.45 : isPlaybackVisited ? 0.9 : 1
+  const strokeColor = (emphasized || isPlaybackActive) ? SELECTION_COLOR : (relStyle?.color ?? EDGE_COLOR)
   // Markers are defined per edge, inside the edge layer, so they match the
   // line's color and travel with the subtree image export clones (#207).
-  const markerColor = data?.highlighted ? SELECTION_COLOR : strokeColor
+  const markerColor = (data?.highlighted || isPlaybackActive) ? SELECTION_COLOR : strokeColor
   const markerSuffix = markerIdSuffix(id)
   const arrowId = `c4-arrow-${markerSuffix}`
   const dotId = `c4-dot-${markerSuffix}`
-  const strokeWidth = (emphasized ? 2 : (relStyle?.thickness ?? 1.5)) * semanticScale
+  const strokeWidth = (isPlaybackActive ? Math.max(2.6, (relStyle?.thickness ?? 1.5) + 1) : emphasized ? 2 : (relStyle?.thickness ?? 1.5)) * semanticScale
   const isDashed = isAsync || (relStyle?.dashed ?? false)
+  const openArrowId = `c4-open-arrow-${markerSuffix}`
+  const lane = playbackState ? data?.lane : undefined
+  const orderChipText = order ? (isPlaybackVisited ? '\u2713' : `${order}${lane ?? ''}`) : undefined
+  const orderChip = order ? (
+    <span
+      aria-label={`Step ${order}`}
+      data-step-chip={order}
+      data-playback-state={playbackState}
+      style={{
+        minWidth: 18,
+        height: 18,
+        padding: '0 5px',
+        boxSizing: 'border-box',
+        display: 'inline-flex',
+        alignItems: 'center',
+        justifyContent: 'center',
+        flexShrink: 0,
+        borderRadius: 999,
+        fontSize: 10,
+        fontWeight: 700,
+        lineHeight: 1,
+        fontVariantNumeric: 'tabular-nums',
+        background: (emphasized || isPlaybackActive)
+          ? SELECTION_COLOR
+          : isPlaybackVisited ? 'var(--color-surface-3)' : EDGE_COLOR,
+        color: isPlaybackVisited ? 'var(--color-text-secondary)' : 'var(--color-bg-primary, #0b0f17)',
+        transition: 'background 0.18s ease',
+      }}
+    >
+      {orderChipText}
+    </span>
+  ) : null
 
   const [hovered, setHovered] = useState(false)
   const technologyTokens = useMemo(
@@ -150,16 +217,31 @@ function RelationshipEdge({
         >
           <path d="M 0 0 L 10 5 L 0 10 z" style={{ fill: markerColor }} />
         </marker>
-        <marker
-          id={dotId}
-          viewBox="0 0 10 10"
-          refX="5"
-          refY="5"
-          markerWidth={6}
-          markerHeight={6}
-        >
-          <circle cx="5" cy="5" r="4" style={{ fill: markerColor }} />
-        </marker>
+        {/* A response has no start dot; it ends in an open arrowhead instead. */}
+        {isResponse ? (
+          <marker
+            id={openArrowId}
+            viewBox="0 0 10 10"
+            refX="9"
+            refY="5"
+            markerWidth={9}
+            markerHeight={9}
+            orient="auto-start-reverse"
+          >
+            <path d="M 1 1 L 9 5 L 1 9" fill="none" strokeWidth={1.6} strokeLinecap="round" strokeLinejoin="round" style={{ stroke: markerColor }} />
+          </marker>
+        ) : (
+          <marker
+            id={dotId}
+            viewBox="0 0 10 10"
+            refX="5"
+            refY="5"
+            markerWidth={6}
+            markerHeight={6}
+          >
+            <circle cx="5" cy="5" r="4" style={{ fill: markerColor }} />
+          </marker>
+        )}
       </defs>
       {/* Invisible wider path for easier hover targeting */}
       <path
@@ -178,39 +260,39 @@ function RelationshipEdge({
         style={{
           stroke: strokeColor,
           strokeWidth,
-          strokeDasharray: isDashed ? `${6 * semanticScale} ${4 * semanticScale}` : undefined,
+          strokeDasharray: isResponse
+            ? `${2 * semanticScale} ${4 * semanticScale}`
+            : isDashed ? `${6 * semanticScale} ${4 * semanticScale}` : undefined,
+          strokeLinecap: isResponse ? 'round' : undefined,
           ...edgeStyle,
           opacity: Number(edgeStyle?.opacity ?? relStyle?.opacity ?? 1) * (data?.semanticAlpha ?? 1),
         }}
-        markerStart={`url(#${dotId})`}
-        markerEnd={`url(#${arrowId})`}
+        markerStart={isResponse ? undefined : `url(#${dotId})`}
+        markerEnd={`url(#${isResponse ? openArrowId : arrowId})`}
       />
-      {/* Dynamic-view interaction order badge — a numbered chip on the edge. */}
-      {order && (
+      {/* Dynamic-view step number with no label to sit in: a chip on the edge. */}
+      {order && !(effectiveDescription || relationship?.technology || matchedPerspective) && (
         <EdgeLabelRenderer>
           <div
             className="nodrag nopan"
-            aria-label={`Step ${order}`}
+            data-playback-state={playbackState}
             style={{
               position: 'absolute',
-              transform: `translate(-50%, -50%) translate(${labelX}px, ${labelY - 22}px)`,
-              minWidth: 20,
-              height: 20,
-              padding: '0 6px',
+              transform: `translate(-50%, -50%) translate(${labelX}px, ${labelY}px) scale(${semanticScale})`,
+              opacity: (data?.semanticAlpha ?? 1) * playbackOverlayOpacity,
+              zIndex: isPlaybackActive ? (data?.semanticZIndex ?? 0) + 10 : data?.semanticZIndex,
               display: 'flex',
               alignItems: 'center',
-              justifyContent: 'center',
+              gap: 4,
               borderRadius: 999,
-              fontSize: 11,
-              fontWeight: 700,
-              lineHeight: '20px',
-              background: emphasized ? SELECTION_COLOR : EDGE_COLOR,
-              color: 'var(--color-bg-primary, #0b0f17)',
-              boxShadow: '0 1px 3px rgba(0,0,0,0.35)',
+              boxShadow: isPlaybackActive
+                ? '0 0 0 3px color-mix(in srgb, var(--canvas-selection, var(--color-accent)) 35%, transparent)'
+                : '0 1px 3px rgba(0,0,0,0.35)',
               pointerEvents: 'none',
+              transition: 'opacity 0.18s ease',
             }}
           >
-            {order}
+            {orderChip}
           </div>
         </EdgeLabelRenderer>
       )}
@@ -223,16 +305,20 @@ function RelationshipEdge({
             data-relationship-label={id}
             data-relationship-description={effectiveDescription ?? ''}
             data-relationship-technology={relationship?.technology ?? ''}
+            data-playback-state={playbackState}
             style={{
               position: 'absolute',
               transform: `translate(-50%, -50%) translate(${labelX}px, ${labelY}px) scale(${semanticScale})`,
-              opacity: data?.semanticAlpha,
+              opacity: (data?.semanticAlpha ?? 1) * playbackOverlayOpacity,
               pointerEvents: data?.semanticAlpha === 0 ? 'none' : undefined,
-              zIndex: data?.semanticZIndex,
+              zIndex: isPlaybackActive ? (data?.semanticZIndex ?? 0) + 10 : data?.semanticZIndex,
               maxWidth: labelMaxWidth,
               padding: labelDensity === 'compact' ? '3px 7px' : '4px 8px',
               borderRadius: 10,
               background: 'color-mix(in srgb, var(--canvas-bg, var(--color-bg-primary)) 82%, transparent)',
+              border: isPlaybackActive
+                ? `1px ${isResponse ? 'dashed' : 'solid'} color-mix(in srgb, var(--canvas-selection, var(--color-accent)) 55%, transparent)`
+                : isResponse ? '1px dashed color-mix(in srgb, var(--canvas-label-muted, var(--color-text-muted)) 45%, transparent)' : undefined,
               boxShadow: '0 1px 2px color-mix(in srgb, black 12%, transparent)',
               textAlign: 'center',
               lineHeight: 1.3,
@@ -242,20 +328,33 @@ function RelationshipEdge({
               gap: labelDensity === 'compact' ? 3 : 4,
               overflowWrap: 'anywhere',
               wordBreak: 'break-word',
+              transition: 'opacity 0.18s ease',
             }}
           >
-            {descriptionText && (
-              <span
-                className="text-[11px]"
-                title={labelDensity === 'compact' ? relationship?.description : undefined}
-                style={{
-                  color: 'var(--canvas-label-color, var(--color-text-secondary))',
-                  overflowWrap: 'anywhere',
-                  wordBreak: 'break-word',
-                  maxWidth: '100%',
-                }}
-              >
-                {descriptionText}
+            {(orderChip || descriptionText || isResponse) && (
+              <span style={{ display: 'flex', alignItems: 'center', gap: 5, maxWidth: '100%', minWidth: 0 }}>
+                {orderChip}
+                {isResponse && (
+                  <CornerUpLeft
+                    size={11}
+                    aria-label="Response"
+                    style={{ flexShrink: 0, color: 'var(--canvas-label-muted, var(--color-text-muted))' }}
+                  />
+                )}
+                {descriptionText && (
+                  <span
+                    className="text-[11px]"
+                    title={labelDensity === 'compact' ? relationship?.description : undefined}
+                    style={{
+                      color: 'var(--canvas-label-color, var(--color-text-secondary))',
+                      overflowWrap: 'anywhere',
+                      wordBreak: 'break-word',
+                      maxWidth: '100%',
+                    }}
+                  >
+                    {descriptionText}
+                  </span>
+                )}
               </span>
             )}
             {technologyTokens.length > 0 && (

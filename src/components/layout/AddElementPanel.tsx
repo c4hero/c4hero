@@ -114,7 +114,7 @@ export default function AddElementPanel({ onClose }: { onClose: () => void }) {
         ref={panelRef}
         className="glass-flyout"
         data-flyout="add-element"
-        style={{ position: 'absolute', left: 56, top: 0, zIndex: 50, width: 300 }}
+        style={{ position: 'absolute', left: 56, top: 0, zIndex: 50, width: 360 }}
       >
         <DynamicStepsEditor view={view} />
       </div>

@@ -161,7 +161,27 @@ export function createMicroservicesTemplate(): Workspace {
         },
       ],
       componentViews: [],
-      dynamicViews: [],
+      dynamicViews: [
+        {
+          // Step 4 runs two steps in parallel; steps 5 and 6 are responses.
+          type: 'dynamic',
+          key: 'PlaceOrder',
+          title: 'Place an order',
+          description: 'A customer places an order through the API gateway.',
+          softwareSystemId: 'platform',
+          elements: [{ id: 'customer' }, { id: 'apiGateway' }, { id: 'redis' }, { id: 'orderService' }, { id: 'postgres' }, { id: 'rabbitMQ' }],
+          relationships: [
+            { id: 'r2', sourceId: 'customer', destinationId: 'apiGateway', order: '1', description: 'Submits an order' },
+            { id: 'r9', sourceId: 'apiGateway', destinationId: 'redis', order: '2', description: 'Validates the session token' },
+            { id: 'r4', sourceId: 'apiGateway', destinationId: 'orderService', order: '3', description: 'Creates the order' },
+            { id: 'r7', sourceId: 'orderService', destinationId: 'postgres', order: '4', description: 'Saves the order' },
+            { id: 'r10', sourceId: 'orderService', destinationId: 'rabbitMQ', order: '4', description: 'Publishes OrderPlaced' },
+            { id: 'r4', sourceId: 'orderService', destinationId: 'apiGateway', order: '5', description: 'Returns the order id', response: true },
+            { id: 'r2', sourceId: 'apiGateway', destinationId: 'customer', order: '6', description: 'Confirms the order', response: true },
+          ],
+          autoLayout: { direction: 'LR' },
+        },
+      ],
       deploymentViews: [],
       configuration: {
         styles: {

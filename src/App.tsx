@@ -15,6 +15,7 @@ import FloatingInspector from '@/components/layout/FloatingInspector'
 import FloatingBottomStrip from '@/components/layout/FloatingBottomStrip'
 import DiskConflictBar from '@/components/layout/DiskConflictBar'
 import BottomHighlighterBar from '@/components/layout/highlighter/BottomHighlighterBar'
+import FlowPlaybackBar from '@/components/layout/FlowPlaybackBar'
 import FloatingZoomHud from '@/components/layout/FloatingZoomHud'
 import MultiSelectBar from '@/components/layout/MultiSelectBar'
 import ConfirmDeleteDialog from '@/components/shared/ConfirmDeleteDialog'
@@ -98,6 +99,7 @@ export default function App() {
         <FloatingViewsPanel />
         <aside aria-label="Element inspector"><FloatingInspector /></aside>
         <BottomHighlighterBar />
+        <FlowPlaybackBar />
         <FloatingBottomStrip />
         {codePanelOpen && (
           <Suspense fallback={null}>
@@ -126,6 +128,7 @@ export default function App() {
           <ErrorBoundary label="Canvas error" onHome={() => useWorkspaceStore.getState().closeWorkspace()}>
             <Canvas />
           </ErrorBoundary>
+          <FlowPlaybackBar />
           <PresentationExitPill />
         </div>
       </ReactFlowProvider>
