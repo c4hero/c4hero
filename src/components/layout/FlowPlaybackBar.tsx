@@ -16,6 +16,7 @@ import {
   playbackSpeedLabel,
 } from '@/lib/flowPlayback'
 import { announce } from '@/lib/announce'
+import { useBreakpoint } from '@/hooks/useBreakpoint'
 
 const ctrlBtnStyle: React.CSSProperties = {
   width: 30,
@@ -74,6 +75,8 @@ export default function FlowPlaybackBar() {
     announce(`Step ${frame.order}${frame.isParallel ? ` (${frame.steps.length} parallel)` : ''}: ${summary}`)
   }, [active, playing, frame])
 
+  const isMobile = useBreakpoint() === 'mobile'
+
   if (!active || !frame) return null
 
   const atStart = clampedIndex === 0
@@ -88,12 +91,12 @@ export default function FlowPlaybackBar() {
       style={{
         position: 'fixed',
         left: '50%',
-        bottom: 14,
+        bottom: isMobile ? 74 : 14,
         transform: 'translateX(-50%)',
         zIndex: 55,
-        width: 'min(620px, calc(100vw - 140px))',
+        width: isMobile ? 'calc(100vw - 24px)' : 'min(620px, calc(100vw - 140px))',
         maxWidth: 620,
-        minWidth: 300,
+        minWidth: isMobile ? 0 : 300,
         background: 'var(--glass-bg)',
         backdropFilter: 'blur(var(--glass-blur))',
         WebkitBackdropFilter: 'blur(var(--glass-blur))',
@@ -419,15 +422,17 @@ export default function FlowPlaybackBar() {
           aria-label="Exit flow playback"
           style={{
             ...ctrlBtnStyle,
-            width: 'auto',
-            padding: '0 8px',
+            width: isMobile ? 30 : 'auto',
+            padding: isMobile ? 0 : '0 8px',
             gap: 4,
             fontSize: 11,
             fontWeight: 600,
+            whiteSpace: 'nowrap',
+            flexShrink: 0,
           }}
         >
           <X size={13} />
-          <span>Show all</span>
+          {!isMobile && <span>Show all</span>}
         </button>
       </div>
     </div>
