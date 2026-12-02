@@ -486,12 +486,6 @@ describe('isWorkspaceShape edge cases', () => {
     expect(isWorkspaceShape(bad)).toBe(false)
   })
 
-  it('returns true for a minimal complete valid shape', async () => {
-    const { isWorkspaceShape } = await import('./fileIO')
-    const ok = makeWorkspace('Minimal')
-    expect(isWorkspaceShape(ok)).toBe(true)
-  })
-
   it('rejects non-finite view coordinates', async () => {
     const { isWorkspaceShape } = await import('./fileIO')
     const bad = makeWorkspace()

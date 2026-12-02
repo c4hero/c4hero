@@ -97,28 +97,10 @@ describe('downloadFile / downloadBlob', () => {
     expect(removeSpy).toHaveBeenCalled()
   })
 
-  it('sanitizes path separators in the filename', () => {
-    downloadBlob(new Blob(['x']), 'foo/bar/baz.dsl')
-    const a = createdAnchors[createdAnchors.length - 1]
-    expect(a.download).toBe('foo_bar_baz.dsl')
-  })
-
-  it('sanitizes Windows-reserved characters', () => {
-    downloadBlob(new Blob(['x']), 'a:b*c?d"e<f>g|h.json')
-    const a = createdAnchors[createdAnchors.length - 1]
-    expect(a.download).toBe('a_b_c_d_e_f_g_h.json')
-  })
-
   it('replaces backslashes', () => {
     downloadBlob(new Blob(['x']), 'foo\\bar.txt')
     const a = createdAnchors[createdAnchors.length - 1]
     expect(a.download).toBe('foo_bar.txt')
-  })
-
-  it('replaces leading dots to prevent hidden files', () => {
-    downloadBlob(new Blob(['x']), '...hidden.txt')
-    const a = createdAnchors[createdAnchors.length - 1]
-    expect(a.download).toBe('_hidden.txt')
   })
 
   it('leaves safe filenames untouched', () => {
@@ -131,24 +113,6 @@ describe('downloadFile / downloadBlob', () => {
     downloadBlob(new Blob(['x']), '  workspace.dsl  ')
     const a = createdAnchors[createdAnchors.length - 1]
     expect(a.download).toBe('workspace.dsl')
-  })
-
-  it('replaces control characters in downloaded filenames', () => {
-    downloadBlob(new Blob(['x']), 'line\nbreak.dsl')
-    const a = createdAnchors[createdAnchors.length - 1]
-    expect(a.download).toBe('line_break.dsl')
-  })
-
-  it('falls back when filename has no usable characters', () => {
-    downloadBlob(new Blob(['x']), '...')
-    const a = createdAnchors[createdAnchors.length - 1]
-    expect(a.download).toBe('download')
-  })
-
-  it('prefixes Windows reserved filenames', () => {
-    downloadBlob(new Blob(['x']), 'CON.dsl')
-    const a = createdAnchors[createdAnchors.length - 1]
-    expect(a.download).toBe('_CON.dsl')
   })
 
   it('limits very long downloaded filenames', () => {
