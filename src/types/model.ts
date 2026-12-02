@@ -25,6 +25,16 @@ export function isLineStyle(v: string): v is LineStyle {
   return v === 'Curved' || v === 'Straight' || v === 'Orthogonal'
 }
 
+// ─── Perspectives ────────────────────────────────────────────────────
+
+/** A Structurizr perspective (`perspectives { <name> <description> [value] }`)
+ *  attached to an element, deployment element, or relationship. */
+export interface Perspective {
+  name: string
+  description: string
+  value?: string
+}
+
 // ─── Elements ────────────────────────────────────────────────────────
 
 export interface BaseElement {
@@ -38,6 +48,7 @@ export interface BaseElement {
   description?: string
   tags: string[]
   properties: Record<string, string>
+  perspectives?: Perspective[]
   url?: string
   status?: ElementStatus
   owner?: string
@@ -114,6 +125,7 @@ export interface ContainerInstance {
   containerId: string
   tags: string[]
   properties: Record<string, string>
+  perspectives?: Perspective[]
   /** See PropertyLayout. */
   propertyLayout?: PropertyLayout
   url?: string
@@ -126,6 +138,7 @@ export interface SoftwareSystemInstance {
   softwareSystemId: string
   tags: string[]
   properties: Record<string, string>
+  perspectives?: Perspective[]
   /** See PropertyLayout. */
   propertyLayout?: PropertyLayout
   url?: string
@@ -158,6 +171,7 @@ export interface Relationship {
   url?: string
   tags: string[]
   properties: Record<string, string>
+  perspectives?: Perspective[]
   /** See PropertyLayout. */
   propertyLayout?: PropertyLayout
   /** See BaseElement.sourcePath. */

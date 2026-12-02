@@ -341,6 +341,19 @@ describe('exportWorkspaceAsOkf — deployment and views', () => {
     const files = byPath(exportWorkspaceAsOkf(full(), { generator: 'c4hero 9.9.9' }))
     expect(files.get('index.md')).toContain('exported from Structurizr DSL by c4hero 9.9.9.')
   })
+
+  it('includes a Perspectives section on element concepts that define perspectives', () => {
+    const ws = full()
+    ws.model.people[0].perspectives = [
+      { name: 'Security', description: 'MFA required', value: 'High' },
+      { name: 'Data Privacy', description: 'Holds PII' },
+    ]
+    const files = byPath(exportWorkspaceAsOkf(ws))
+    const customer = files.get('people/customer.md')!
+    expect(customer).toContain('# Perspectives')
+    expect(customer).toContain('- **Security** (High): MFA required')
+    expect(customer).toContain('- **Data Privacy**: Holds PII')
+  })
 })
 
 describe('conceptStem', () => {

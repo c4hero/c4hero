@@ -156,6 +156,38 @@ describe('deployment model parsing (Structurizr-authored)', () => {
     expect(webServer.containerInstances).toHaveLength(1)
   })
 
+  it('carries a relationship\'s perspectives onto the instance relationships derived from it (TEA-406)', () => {
+    const { workspace: ws, errors } = parseDSL(`
+workspace "P" {
+    model {
+        s = softwareSystem "S" {
+            api = container "API"
+            db = container "DB"
+            cache = container "Cache"
+            api -> db "Reads and writes" {
+                perspectives {
+                    Security "TLS, IAM database auth" "TLS"
+                }
+            }
+            api -> cache "Caches"
+        }
+        deploymentEnvironment "Live" {
+            deploymentNode "Host" {
+                containerInstance api
+                containerInstance db
+                containerInstance cache
+            }
+        }
+    }
+}`)
+    expect(errors).toEqual([])
+    const derived = deriveInstanceRelationships(ws.model, 'Live')
+    const toDb = derived.find(r => r.description === 'Reads and writes')!
+    expect(toDb.perspectives).toEqual([{ name: 'Security', description: 'TLS, IAM database auth', value: 'TLS' }])
+    const toCache = derived.find(r => r.description === 'Caches')!
+    expect('perspectives' in toCache).toBe(false)
+  })
+
   it('derives distinct ids when two model relationships connect the same element pair', () => {
     // The old implementation keyed derived relationships by instance pair
     // alone, so `web -> db "reads"` and `web -> db "writes"` collided on one

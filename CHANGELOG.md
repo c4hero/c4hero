@@ -38,6 +38,21 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
   same menu for the focused element. The menu replaces the browser's own one
   on the canvas, so a right click works the same on every platform (TEA-390,
   TEA-393).
+- **Perspectives are kept, edited in the inspector and shown on the canvas.**
+  A Structurizr `perspectives` block says how an element or relationship looks
+  from one viewpoint, such as Security, Cost or Reliability: a name, a
+  description and an optional value. c4hero used to skip these blocks, so
+  saving a workspace dropped them. Now it keeps them on people, software
+  systems, containers, components, relationships, deployment nodes,
+  infrastructure nodes and instances. The inspector has a Perspectives section
+  to add, edit and remove them, with quick picks for the names the workspace
+  already uses and for common viewpoints. Turn on a lens to follow one
+  perspective across a view: use the eye beside a perspective, the Lens
+  segment of the highlighter bar, or the command palette. Whatever has that
+  perspective stands out with its value and description, and the rest fades
+  back, so gaps are easy to spot. The interactive HTML export has the same
+  Lens selector and lists perspectives in its details panel, and the OKF
+  export writes them as a Perspectives section (TEA-406).
 
 ### Fixed
 

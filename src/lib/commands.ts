@@ -20,6 +20,7 @@ import { fitContentNodesToViewport } from '@/lib/fitViewport'
 import { announce } from '@/lib/announce'
 import { useSettingsStore } from '@/store/settings'
 import { THEMES, THEME_CANVAS_BACKGROUNDS } from '@/lib/themes'
+import { workspacePerspectiveNames } from '@/lib/perspectives'
 import type { ReactFlowInstance } from '@xyflow/react'
 
 const isMac = typeof navigator !== 'undefined' && /Mac|iPhone|iPad/.test(navigator.platform)
@@ -631,9 +632,41 @@ export function getCommands(reactFlow: ReactFlowInstance | null): Command[] {
     },
   )
 
-  // ─── Dynamic view navigation commands ──────────────────
+  // ─── Dynamic view navigation & perspective lens commands ─
   const s = store()
   if (s.workspace) {
+    commands.push({
+      id: 'open-perspective-lens',
+      label: 'Perspective Lens…',
+      category: 'view',
+      icon: Eye,
+      keywords: ['perspective', 'lens', 'security', 'cost', 'performance', 'highlight', 'filter'],
+      execute: () => {
+        const cur = store().highlighterOpenFacet
+        store().setHighlighterOpenFacet(cur === 'perspectives' ? null : 'perspectives')
+      },
+    })
+    if (s.activePerspective) {
+      commands.push({
+        id: 'clear-perspective-lens',
+        label: `Clear Perspective Lens (${s.activePerspective})`,
+        category: 'view',
+        icon: EyeOff,
+        keywords: ['perspective', 'lens', 'clear', 'off', 'reset'],
+        execute: () => store().setActivePerspective(null),
+      })
+    }
+    for (const name of workspacePerspectiveNames(s.workspace)) {
+      const isActive = s.activePerspective?.toLowerCase() === name.toLowerCase()
+      commands.push({
+        id: `perspective-${name.toLowerCase()}`,
+        label: isActive ? `Turn off lens: ${name}` : `Perspective lens: ${name}`,
+        category: 'view',
+        icon: isActive ? EyeOff : Eye,
+        keywords: ['perspective', 'lens', 'highlight', name.toLowerCase()],
+        execute: () => store().toggleActivePerspective(name),
+      })
+    }
     for (const view of getAllViews(s.workspace)) {
       commands.push({
         id: `view-${view.key}`,

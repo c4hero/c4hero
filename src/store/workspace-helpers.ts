@@ -1,5 +1,6 @@
 import { isReadOnlySource } from '@/lib/includeWriteback'
 import { TECH_ICON_PROPERTY } from '@/lib/techIcons/registry'
+import { normalizePerspectives, perspectivesEqual } from '@/lib/perspectives'
 import { current, isDraft } from 'immer'
 import type {
   Workspace, View, ModelElement, Person, SoftwareSystem, Container, Component,
@@ -286,7 +287,7 @@ export function invalidateElementIndex(ws: Workspace): void {
 }
 
 /** Patch shape that updateElement / updateElementLive both consume. */
-export type ElementPatch = Partial<Pick<ModelElement, 'name' | 'description' | 'tags' | 'status' | 'owner' | 'url'>>
+export type ElementPatch = Partial<Pick<ModelElement, 'name' | 'description' | 'tags' | 'status' | 'owner' | 'url' | 'perspectives'>>
   & {
     location?: 'Internal' | 'External' | 'Unspecified'; technology?: string
     /** Pinned technology icon slug, `none` to hide it, or undefined for
@@ -331,6 +332,13 @@ export function applyElementPatch(ws: Workspace, id: string, patch: ElementPatch
         if (cur !== patch.icon) { el.properties[TECH_ICON_PROPERTY] = patch.icon; changed = true }
       } else if (cur !== undefined) {
         delete el.properties[TECH_ICON_PROPERTY]
+        changed = true
+      }
+    }
+    if ('perspectives' in patch) {
+      const normalized = normalizePerspectives(patch.perspectives)
+      if (!perspectivesEqual(el.perspectives, normalized)) {
+        el.perspectives = normalized
         changed = true
       }
     }

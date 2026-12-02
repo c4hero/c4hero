@@ -2,6 +2,7 @@ import type { Node, Edge } from '@xyflow/react'
 import type {
   ElementStyle,
   ModelElement,
+  Perspective,
   Relationship,
   View,
   Workspace,
@@ -159,6 +160,7 @@ interface ViewerElement {
   status?: string
   url?: string
   drillTo?: string
+  perspectives?: Perspective[]
 }
 
 export function exportWorkspaceAsHtml(workspace: Workspace, options: HtmlExportOptions = {}): string {
@@ -171,13 +173,24 @@ export function exportWorkspaceAsHtml(workspace: Workspace, options: HtmlExportO
     layoutView(workspace, view, themeStyles, drillTargets, options.techIcons),
   )
 
+  const elements = buildElementDetails(workspace, drillTargets)
+  const perspectiveNames = collectViewerPerspectives(elements)
   const data = {
     title,
     views: views.map((view) => ({ key: view.key, title: view.title, type: view.type, description: view.description })),
-    elements: buildElementDetails(workspace, drillTargets),
+    elements,
+    ...(perspectiveNames.length > 0 ? { perspectives: perspectiveNames } : {}),
   }
 
-  return renderDocument({ title, background, views, data, generator: options.generator, techIcons: options.techIcons })
+  return renderDocument({
+    title,
+    background,
+    views,
+    data,
+    generator: options.generator,
+    techIcons: options.techIcons,
+    perspectives: perspectiveNames,
+  })
 }
 
 /** Suggested filename for a workspace export. */
@@ -243,9 +256,23 @@ function buildElementDetails(
       ...(element.status ? { status: element.status } : {}),
       ...(safeUrl(element.url) ? { url: safeUrl(element.url)! } : {}),
       ...(drillTargets.has(id) ? { drillTo: drillTargets.get(id) } : {}),
+      ...(element.perspectives && element.perspectives.length > 0 ? { perspectives: element.perspectives } : {}),
     }
   }
   return details
+}
+
+function collectViewerPerspectives(elements: Record<string, ViewerElement>): string[] {
+  const byLower = new Map<string, string>()
+  for (const el of Object.values(elements)) {
+    for (const p of el.perspectives ?? []) {
+      const name = p.name.trim()
+      if (!name) continue
+      const key = name.toLowerCase()
+      if (!byLower.has(key)) byLower.set(key, name)
+    }
+  }
+  return Array.from(byLower.values()).sort((a, b) => a.localeCompare(b))
 }
 
 function safeUrl(raw: string | undefined): string | null {
@@ -707,6 +734,7 @@ interface DocumentInput {
   data: unknown
   generator?: string
   techIcons?: TechIconCatalog
+  perspectives?: string[]
 }
 
 function iconSymbolId(slug: TechIconSlug): string {
@@ -736,7 +764,7 @@ function iconBody(icon: TechIconData): string {
   return `<g fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round">${shapes}</g>`
 }
 
-function renderDocument({ title, background, views, data, generator, techIcons }: DocumentInput): string {
+function renderDocument({ title, background, views, data, generator, techIcons, perspectives = [] }: DocumentInput): string {
   const tabs = views
     .map(
       (view, index) =>
@@ -750,6 +778,9 @@ function renderDocument({ title, background, views, data, generator, techIcons }
   const stages = views.map((view, index) => renderViewSvg(view, index === 0)).join('')
   const empty = views.length === 0
     ? '<p class="empty">This workspace has no views to render.</p>'
+    : ''
+  const lensPicker = perspectives.length > 0
+    ? `<select id="lens" aria-label="Perspective lens"><option value="">Lens: All</option>${perspectives.map((p) => `<option value="${escapeHtml(p)}">${escapeHtml(p)}</option>`).join('')}</select>`
     : ''
 
   return `<!DOCTYPE html>
@@ -766,7 +797,7 @@ function renderDocument({ title, background, views, data, generator, techIcons }
 <h1>${escapeHtml(title)}</h1>
 <div class="tabs" role="tablist">${tabs}</div>
 <div class="tools">
-<input id="q" type="search" placeholder="Search" aria-label="Search elements" autocomplete="off">
+${lensPicker}<input id="q" type="search" placeholder="Search" aria-label="Search elements" autocomplete="off">
 <button type="button" id="back" hidden>Back</button>
 <button type="button" id="fit">Fit</button>
 </div>
@@ -826,11 +857,11 @@ body {
 .tab[aria-current] { color: var(--text); border-color: var(--accent); }
 .tab-type { font-size: 10px; opacity: 0.6; }
 .tools { margin-left: auto; display: flex; gap: 6px; }
-.tools input, .tools button {
+.tools input, .tools select, .tools button {
   font: inherit; font-size: 12px; padding: 4px 9px; border-radius: 6px;
-  border: 1px solid var(--border); background: transparent; color: var(--text);
+  border: 1px solid var(--border); background: var(--panel); color: var(--text);
 }
-.tools button { cursor: pointer; }
+.tools button, .tools select { cursor: pointer; }
 .canvas { position: relative; flex: 1; min-height: 0; overflow: hidden; }
 .stage { position: absolute; inset: 0; }
 .stage[hidden] { display: none; }
@@ -867,6 +898,13 @@ body {
 .details dt { color: var(--muted); font-size: 11px; text-transform: uppercase; letter-spacing: 0.05em; }
 .details dd { margin: 0; overflow-wrap: anywhere; }
 .details .kind { color: var(--muted); font-size: 11px; text-transform: uppercase; letter-spacing: 0.06em; }
+.details .persp-head { margin: 12px 0 6px; color: var(--muted); font-size: 11px; text-transform: uppercase; letter-spacing: 0.05em; }
+.details .persp-list { list-style: none; margin: 0; padding: 0; display: flex; flex-direction: column; gap: 6px; }
+.details .persp-item { padding: 6px 8px; border-radius: 6px; border: 1px solid var(--border); font-size: 12px; }
+.details .persp-item.active { border-color: var(--accent); }
+.details .persp-name { font-weight: 650; }
+.details .persp-val { margin-left: 6px; font-size: 11px; color: var(--accent); font-weight: 600; }
+.details .persp-desc { margin-top: 2px; color: var(--muted); }
 .details button, .details a {
   display: inline-block; margin-top: 10px; margin-right: 8px; padding: 4px 9px;
   border-radius: 6px; border: 1px solid var(--border); background: transparent;
@@ -894,6 +932,7 @@ const VIEWER_SCRIPT = `
   var viewDesc = document.getElementById('view-desc');
   var backBtn = document.getElementById('back');
   var search = document.getElementById('q');
+  var lens = document.getElementById('lens');
   var history = [];
   var current = null;
   var pan = {};
@@ -980,6 +1019,38 @@ const VIEWER_SCRIPT = `
     row(list, 'Status', element.status);
     row(list, 'Tags', element.tags ? element.tags.join(', ') : '');
     if (list.childNodes.length) details.appendChild(list);
+    if (element.perspectives && element.perspectives.length) {
+      var activeLens = lens ? (lens.value || '').toLowerCase() : '';
+      var pHead = document.createElement('div');
+      pHead.className = 'persp-head';
+      pHead.textContent = 'Perspectives';
+      details.appendChild(pHead);
+      var pList = document.createElement('ul');
+      pList.className = 'persp-list';
+      for (var p = 0; p < element.perspectives.length; p++) {
+        var item = element.perspectives[p];
+        var li = document.createElement('li');
+        li.className = 'persp-item' + (activeLens && item.name.toLowerCase() === activeLens ? ' active' : '');
+        var nm = document.createElement('span');
+        nm.className = 'persp-name';
+        nm.textContent = item.name;
+        li.appendChild(nm);
+        if (item.value) {
+          var val = document.createElement('span');
+          val.className = 'persp-val';
+          val.textContent = item.value;
+          li.appendChild(val);
+        }
+        if (item.description) {
+          var pd = document.createElement('div');
+          pd.className = 'persp-desc';
+          pd.textContent = item.description;
+          li.appendChild(pd);
+        }
+        pList.appendChild(li);
+      }
+      details.appendChild(pList);
+    }
     if (element.url) {
       var link = document.createElement('a');
       link.href = element.url;
@@ -998,16 +1069,29 @@ const VIEWER_SCRIPT = `
     details.hidden = false;
   }
 
+  function hasPerspective(element, nameLower) {
+    var list = element.perspectives || [];
+    for (var i = 0; i < list.length; i++) {
+      if ((list[i].name || '').toLowerCase() === nameLower) return true;
+    }
+    return false;
+  }
+
   function applyFilter() {
     var query = (search.value || '').trim().toLowerCase();
+    var activeLens = lens ? (lens.value || '').trim().toLowerCase() : '';
+    var filtering = query !== '' || activeLens !== '';
     var stage = stageFor(current);
     if (!stage) return;
     var nodes = stage.querySelectorAll('.node');
     for (var i = 0; i < nodes.length; i++) {
       var element = (data.elements || {})[nodes[i].getAttribute('data-id')] || {};
-      var haystack = (element.name + ' ' + (element.description || '') + ' ' + (element.technology || '') + ' ' + ((element.tags || []).join(' '))).toLowerCase();
-      var hit = query !== '' && haystack.indexOf(query) !== -1;
-      nodes[i].classList.toggle('dim', query !== '' && !hit);
+      var perspText = (element.perspectives || []).map(function (p) { return (p.name || '') + ' ' + (p.description || '') + ' ' + (p.value || ''); }).join(' ');
+      var haystack = (element.name + ' ' + (element.description || '') + ' ' + (element.technology || '') + ' ' + ((element.tags || []).join(' ')) + ' ' + perspText).toLowerCase();
+      var queryOk = query === '' || haystack.indexOf(query) !== -1;
+      var lensOk = activeLens === '' || hasPerspective(element, activeLens);
+      var hit = filtering && queryOk && lensOk;
+      nodes[i].classList.toggle('dim', filtering && !hit);
       nodes[i].classList.toggle('hit', hit);
     }
   }
@@ -1086,9 +1170,14 @@ const VIEWER_SCRIPT = `
     applyTransform(current);
   });
   search.addEventListener('input', applyFilter);
+  if (lens) lens.addEventListener('change', applyFilter);
   document.addEventListener('keydown', function (event) {
     if (event.key !== 'Escape') return;
-    if (search.value) { search.value = ''; applyFilter(); }
+    if (search.value || (lens && lens.value)) {
+      search.value = '';
+      if (lens) lens.value = '';
+      applyFilter();
+    }
     else clearSelection();
   });
 

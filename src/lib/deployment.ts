@@ -13,9 +13,11 @@ import type {
     Container,
     SoftwareSystem,
     InfrastructureNode,
+    Perspective,
     Relationship,
 } from '@/types/model'
 import { resolveTechIcon, type TechIconSlug } from '@/lib/techIcons/registry'
+import { normalizePerspectives } from '@/lib/perspectives'
 
 /** Depth-first walk over an environment's deployment node tree. */
 export function walkDeploymentNodes(env: DeploymentEnvironment, visit: (node: DeploymentNode) => void): void {
@@ -151,19 +153,21 @@ export function buildDeploymentContentNodes(model: Model, env: DeploymentEnviron
         for (const inst of node.containerInstances) {
             const container = containers.get(inst.containerId)
             if (!container) continue
+            const perspectives = normalizePerspectives([...(container.perspectives ?? []), ...(inst.perspectives ?? [])])
             out.set(inst.id, {
                 id: inst.id,
                 nodeType: 'container',
-                element: { ...container, id: inst.id, tags: [...container.tags, ...inst.tags] },
+                element: { ...container, id: inst.id, tags: [...container.tags, ...inst.tags], perspectives },
             })
         }
         for (const inst of node.softwareSystemInstances) {
             const sys = systems.get(inst.softwareSystemId)
             if (!sys) continue
+            const perspectives = normalizePerspectives([...(sys.perspectives ?? []), ...(inst.perspectives ?? [])])
             out.set(inst.id, {
                 id: inst.id,
                 nodeType: 'softwareSystem',
-                element: { ...sys, id: inst.id, tags: [...sys.tags, ...inst.tags] },
+                element: { ...sys, id: inst.id, tags: [...sys.tags, ...inst.tags], perspectives },
             })
         }
     })
@@ -187,6 +191,8 @@ export interface DeploymentBoundarySpec {
     memberIds: string[]
     /** Technology logo shown beside the boundary title (TEA-383). */
     iconSlug?: TechIconSlug
+    /** Perspectives declared directly on this deployment node. */
+    perspectives?: Perspective[]
 }
 
 /** One boundary spec per deployment node that has at least one visible leaf in
@@ -204,7 +210,15 @@ export function buildDeploymentBoundarySpecs(
                 ? (instanceCount ? `${node.technology} · ×${instanceCount}` : node.technology)
                 : (instanceCount ? `Deployment Node · ×${instanceCount}` : 'Deployment Node')
             const iconSlug = resolveTechIcon(node.properties, node.technology)
-            specs.push({ id: node.id, name: node.name, typeLabel, depth, memberIds, ...(iconSlug ? { iconSlug } : {}) })
+            specs.push({
+                id: node.id,
+                name: node.name,
+                typeLabel,
+                depth,
+                memberIds,
+                ...(iconSlug ? { iconSlug } : {}),
+                ...(node.perspectives?.length ? { perspectives: node.perspectives } : {}),
+            })
         }
         for (const child of node.children) visit(child, depth + 1)
     }
@@ -272,6 +286,9 @@ export function deriveInstanceRelationships(model: Model, environmentName?: stri
                         lineStyle: rel.lineStyle,
                         tags: [...rel.tags],
                         properties: {},
+                        // Instances show their element's perspectives, so the
+                        // relationship between them shows the relationship's.
+                        ...(rel.perspectives?.length ? { perspectives: rel.perspectives } : {}),
                     })
                 }
             }

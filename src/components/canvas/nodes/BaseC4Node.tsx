@@ -14,6 +14,7 @@ import { useWorkspaceStore } from '@/store/workspace'
 import { useDocsStore, selectElementHasDocs } from '@/store/docs'
 import { useZoomLevel } from '@/hooks/useZoomLevel'
 import { pickHighlightReason } from '@/lib/highlight'
+import { findPerspective, perspectiveColor } from '@/lib/perspectives'
 
 import { SHAPE_ICON_MAP } from '@/lib/nodeIcons'
 import { summaryOpacity, headerScale, OPEN_HEADER, LABEL_BELOW } from '@/lib/zoom/motion'
@@ -59,7 +60,9 @@ export default function BaseC4Node({
     statuses: s.activeStatusFilter,
     techs: s.activeTechFilter,
     teams: s.activeTeamFilter,
+    perspective: s.activePerspective,
   })))
+  const matchedPerspective = findPerspective(data.element.perspectives, filters.perspective)
   const reasonLabel = data.highlighted ? pickHighlightReason(data.element, filters) : null
   const selected = rfSelected || storeSelected
   const { element, childCount, onDrillIn, viewCount = 1 } = data
@@ -291,6 +294,54 @@ export default function BaseC4Node({
           </span>
         ))}
       </div>
+
+      {/* Row 4: active Perspective Lens callout */}
+      {matchedPerspective && !labelOnly && (
+        <div
+          className="c4-node-body c4-perspective-callout"
+          data-perspective-badge={matchedPerspective.name}
+          title={`${matchedPerspective.name}${matchedPerspective.value ? ` (${matchedPerspective.value})` : ''}${matchedPerspective.description ? `: ${matchedPerspective.description}` : ''}`}
+          style={{
+            marginTop: 8,
+            padding: '5px 7px',
+            borderRadius: 6,
+            borderLeft: `2.5px solid ${perspectiveColor(matchedPerspective.name)}`,
+            background: `color-mix(in srgb, ${perspectiveColor(matchedPerspective.name)} 14%, transparent)`,
+            display: 'flex',
+            flexDirection: 'column',
+            gap: 2,
+          }}
+        >
+          <div style={{ display: 'flex', alignItems: 'center', gap: 5, fontSize: 10, fontWeight: 700, color: perspectiveColor(matchedPerspective.name) }}>
+            <span style={{ textTransform: 'uppercase', letterSpacing: '0.05em' }}>{matchedPerspective.name}</span>
+            {matchedPerspective.value && (
+              <span
+                style={{
+                  marginLeft: 'auto',
+                  padding: '1px 5px',
+                  borderRadius: 4,
+                  background: `color-mix(in srgb, ${perspectiveColor(matchedPerspective.name)} 22%, transparent)`,
+                  fontWeight: 700,
+                }}
+              >
+                {matchedPerspective.value}
+              </span>
+            )}
+          </div>
+          {matchedPerspective.description && (
+            <span
+              className="line-clamp-2"
+              style={{
+                fontSize: 11,
+                lineHeight: 1.35,
+                color: style?.color ?? 'var(--color-text-primary)',
+              }}
+            >
+              {matchedPerspective.description}
+            </span>
+          )}
+        </div>
+      )}
 
       {labelOnly && <div className="c4-node-label" aria-hidden="true" style={{ color: style?.color ?? resolvedTypeColor }}>{element.name}</div>}
       {data.semantic?.expandable && <div className="semantic-frame" aria-hidden="true" style={{ position: 'absolute', inset: 7, border: `var(--zoom-inset-width, 1px) solid var(--zoom-inset-color, ${borderColor})`, borderRadius: isPerson ? 999 : 7, opacity: 'calc(var(--zoom-inset-opacity, .52) * var(--semantic-content-opacity, 1))', pointerEvents: 'none' }} />}

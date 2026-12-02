@@ -140,6 +140,7 @@ export const createLifecycleSlice: StateCreator<
       activeStatusFilter: [],
       activeTechFilter: [],
       activeTeamFilter: [],
+      activePerspective: null,
       lastClearedHighlightFilters: null,
       scopeViolations: validateScope(workspace),
     })
@@ -202,6 +203,7 @@ export const createLifecycleSlice: StateCreator<
       diskFileMissing: false,
       undoStack: [],
       redoStack: [],
+      activePerspective: null,
       lastClearedHighlightFilters: null,
       scopeViolations: [],
     }),

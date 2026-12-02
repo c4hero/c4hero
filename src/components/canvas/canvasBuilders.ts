@@ -605,11 +605,11 @@ export function buildEdges(
 
   // Build final edges with slot-assigned handles.
   // Highlight rules:
-  //   - Tech filter active: edges that match the tech AND get the bright ring.
+  //   - Tech / Perspective filter active: edges that match get the bright ring.
   //   - Any facet active: edges whose source or target is faded also fade so
   //     focus stays on the highlighted subgraph.
   const active = highlightActive(filters)
-  const techActive = filters.techs.length > 0
+  const relFilterActive = filters.techs.length > 0 || !!filters.perspective
   const highlightedNodeIds = new Set(nodes.filter((n) => (n.data as { highlighted?: boolean })?.highlighted).map((n) => n.id))
   const edges: Edge[] = []
   for (let i = 0; i < edgeInfos.length; i++) {
@@ -617,9 +617,9 @@ export function buildEdges(
     const srcSlot = sourceSlots.get(i) ?? CENTER_SLOT
     const tgtSlot = targetSlots.get(i) ?? CENTER_SLOT
 
-    const techHighlighted = techActive && isHighlightedRel(e.rel, filters)
+    const directRelHighlighted = relFilterActive && isHighlightedRel(e.rel, filters)
     const endpointsHighlighted = highlightedNodeIds.has(e.sourceId) && highlightedNodeIds.has(e.targetId)
-    const highlighted = techHighlighted || (active && endpointsHighlighted)
+    const highlighted = directRelHighlighted || (active && endpointsHighlighted)
     const faded = active && !highlighted
 
     let className: string | undefined

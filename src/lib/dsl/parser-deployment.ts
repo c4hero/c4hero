@@ -15,7 +15,7 @@ import type {
     SoftwareSystemInstance,
 } from '@/types/model'
 import type { ContextAwareParser } from './parser'
-import { nextId, MAX_DEPTH, readPropertyBlock, setUserProperty } from './parser'
+import { nextId, MAX_DEPTH, readPropertyBlock, readPerspectivesBlock, setUserProperty } from './parser'
 import { parseRelationship } from './parser-relationship'
 
 export function parseDeploymentEnvironment(p: ContextAwareParser, model: Model, varName?: string): void {
@@ -214,7 +214,7 @@ function parseDeploymentNodeBody(p: ContextAwareParser, node: DeploymentNode, mo
                 continue
             }
 
-            if (token.type === 'KEYWORD' && (kw === 'tags' || kw === 'description' || kw === 'technology' || kw === 'url' || kw === 'properties')) {
+            if (token.type === 'KEYWORD' && (kw === 'tags' || kw === 'description' || kw === 'technology' || kw === 'url' || kw === 'properties' || kw === 'perspectives')) {
                 parseDeploymentElementProperty(p, node, kw)
                 continue
             }
@@ -314,7 +314,7 @@ function parseInfrastructureNode(p: ContextAwareParser, varName?: string): Infra
             if (p.check('RBRACE') || p.peekType() === 'EOF') break
             const t = p.peek()
             if (t.type === 'COMMENT') { p.advance(); continue }
-            if (t.type === 'KEYWORD' && (t.value.toLowerCase() === 'tags' || t.value.toLowerCase() === 'description' || t.value.toLowerCase() === 'technology' || t.value.toLowerCase() === 'url' || t.value.toLowerCase() === 'properties')) {
+            if (t.type === 'KEYWORD' && (t.value.toLowerCase() === 'tags' || t.value.toLowerCase() === 'description' || t.value.toLowerCase() === 'technology' || t.value.toLowerCase() === 'url' || t.value.toLowerCase() === 'properties' || t.value.toLowerCase() === 'perspectives')) {
                 parseDeploymentElementProperty(p, infra, t.value.toLowerCase())
                 continue
             }
@@ -407,6 +407,16 @@ function parseElementInstance(
                 }
                 continue
             }
+            if (t.type === 'KEYWORD' && kw === 'perspectives') {
+                p.advance()
+                p.skipNewlines()
+                if (p.match('LBRACE')) {
+                    readPerspectivesBlock(p, instance)
+                    p.skipNewlines()
+                    p.expect('RBRACE')
+                }
+                continue
+            }
             // healthCheck and anything else we don't model
             p.advance()
             p.skipUnknownDirective()
@@ -442,6 +452,13 @@ function parseDeploymentElementProperty(p: ContextAwareParser, element: Deployme
         p.skipNewlines()
         if (p.match('LBRACE')) {
             readPropertyBlock(p, element, (key, value) => setUserProperty(element.properties, key, value))
+            p.skipNewlines()
+            p.expect('RBRACE')
+        }
+    } else if (keyword === 'perspectives') {
+        p.skipNewlines()
+        if (p.match('LBRACE')) {
+            readPerspectivesBlock(p, element)
             p.skipNewlines()
             p.expect('RBRACE')
         }

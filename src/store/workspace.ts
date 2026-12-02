@@ -16,6 +16,7 @@ import { createDynamicStepSlice } from './slices/dynamic-step-slice'
 import { createDeploymentSlice } from './slices/deployment-slice'
 import { findViewHelper } from './workspace-helpers'
 import { supportsSemanticZoom } from '@/lib/zoom/editing'
+import { workspacePerspectiveNames } from '@/lib/perspectives'
 
 export type { WorkspaceState, UndoState } from './workspace-types'
 export { BUILTIN_TAGS } from './builtin-tags'
@@ -70,4 +71,17 @@ useWorkspaceStore.subscribe((s) => {
   if (s.rendererMode !== 'zoom') return
   const view = s.workspace && s.activeViewKey ? findViewHelper(s.workspace, s.activeViewKey) : undefined
   if (!supportsSemanticZoom(view)) useWorkspaceStore.setState({ rendererMode: 'diagram' })
+})
+
+// A Perspective Lens names a perspective. Many actions can remove the last
+// perspective with that name (the inspector, undo, a DSL edit, deleting its
+// element), so no single action is the place to remember that. Whatever
+// update leaves the lens naming a perspective the workspace no longer has,
+// turn the lens off: nothing would match, so the whole canvas would fade, and
+// the Lens list would have no row left to switch it off with.
+useWorkspaceStore.subscribe((s, prev) => {
+  if (!s.activePerspective || s.workspace === prev.workspace) return
+  const lens = s.activePerspective.trim().toLowerCase()
+  const stillUsed = workspacePerspectiveNames(s.workspace).some((name) => name.toLowerCase() === lens)
+  if (!stillUsed) useWorkspaceStore.setState({ activePerspective: null })
 })

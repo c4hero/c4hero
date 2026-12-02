@@ -1,6 +1,6 @@
 import type {
   Workspace, ModelElement, Relationship, Group,
-  ViewType, ElementStatus, ZoomLayout,
+  ViewType, ElementStatus, ZoomLayout, Perspective,
 } from '@/types/model'
 import type { ScopeViolation } from '@/lib/scopeValidation'
 import type { AiFeatureId } from '@/lib/ai/types'
@@ -43,7 +43,7 @@ export interface UndoState {
 
 // ─── Highlighter ─────────────────────────────────────────────────────
 
-export type HighlighterFacet = 'tags' | 'status' | 'tech' | 'teams'
+export type HighlighterFacet = 'tags' | 'status' | 'tech' | 'teams' | 'perspectives'
 
 // ─── Disk watch ──────────────────────────────────────────────────────
 
@@ -110,6 +110,8 @@ export interface WorkspaceState extends UndoState {
   /** Multi-select tech filter — element matches if any of its technology tokens is in this set. */
   activeTechFilter: string[]
   activeTeamFilter: string[]
+  /** Active Perspective Lens (case-insensitive perspective name), or null when off. */
+  activePerspective: string | null
   /** Snapshot of filters that were active before a view-switch cleared them.
    *  Lets the UI offer a one-click restore. Null when there's nothing to restore. */
   lastClearedHighlightFilters: {
@@ -192,7 +194,7 @@ export interface WorkspaceState extends UndoState {
   addSoftwareSystem: (name: string, position?: { x: number; y: number }, location?: 'Internal' | 'External') => string
   addContainer: (systemId: string, name: string, position?: { x: number; y: number }, extraTag?: string) => string
   addComponent: (containerId: string, name: string, position?: { x: number; y: number }) => string
-  updateElement: (id: string, patch: Partial<Pick<ModelElement, 'name' | 'description' | 'tags' | 'status' | 'owner' | 'url'>> & { location?: 'Internal' | 'External' | 'Unspecified'; icon?: string }) => void
+  updateElement: (id: string, patch: Partial<Pick<ModelElement, 'name' | 'description' | 'tags' | 'status' | 'owner' | 'url' | 'perspectives'>> & { location?: 'Internal' | 'External' | 'Unspecified'; icon?: string }) => void
   /** Same as updateElement but does NOT push an undo entry — for live typing previews */
   updateElementLive: (id: string, patch: Partial<Pick<ModelElement, 'name' | 'description' | 'tags' | 'status' | 'owner' | 'url'>> & { location?: 'Internal' | 'External' | 'Unspecified', technology?: string }) => void
   updateElementTechnology: (id: string, technology: string) => void
@@ -220,7 +222,7 @@ export interface WorkspaceState extends UndoState {
 
   // Relationship CRUD
   addRelationship: (sourceId: string, destinationId: string, description?: string, technology?: string) => string
-  updateRelationship: (id: string, patch: Partial<Pick<Relationship, 'description' | 'technology' | 'interactionStyle' | 'lineStyle' | 'url' | 'tags'>>) => void
+  updateRelationship: (id: string, patch: Partial<Pick<Relationship, 'description' | 'technology' | 'interactionStyle' | 'lineStyle' | 'url' | 'tags' | 'perspectives'>>) => void
   reconnectRelationship: (id: string, newSourceId: string, newTargetId: string) => void
   deleteRelationship: (id: string) => void
 
@@ -250,7 +252,7 @@ export interface WorkspaceState extends UndoState {
    *  blank technology/description clear the field. */
   /** `icon`: pinned technology logo slug, `none`, or undefined for auto-detect
    *  (the `c4hero.icon` property, TEA-383). */
-  updateDeploymentElement: (environment: string, id: string, patch: { name?: string; technology?: string; description?: string; icon?: string }) => void
+  updateDeploymentElement: (environment: string, id: string, patch: { name?: string; technology?: string; description?: string; icon?: string; perspectives?: Perspective[] }) => void
 
   // View management
   addView: (type: ViewType, scopeId?: string, title?: string, options?: { environment?: string }) => string
@@ -307,6 +309,8 @@ export interface WorkspaceState extends UndoState {
   toggleActiveTechFilter: (tech: string) => void
   setActiveTeamFilter: (teams: string[]) => void
   toggleActiveTeamFilter: (team: string) => void
+  setActivePerspective: (name: string | null) => void
+  toggleActivePerspective: (name: string) => void
   clearAllHighlightFilters: () => void
   /** Re-apply filters from `lastClearedHighlightFilters` and clear the stash. No-op if stash is null. */
   restoreHighlightFilters: () => void

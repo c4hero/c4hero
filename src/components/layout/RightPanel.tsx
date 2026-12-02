@@ -10,6 +10,7 @@ import { normalizeSafeExternalUrl } from '@/lib/safeUrl'
 import DocsPane from '@/components/docs/DocsPane'
 import { FieldLabel, EditableField, TechnologyField, OwnerField } from './right-panel/fields'
 import TechIconField from './right-panel/TechIconField'
+import PerspectivesEditor from './right-panel/PerspectivesEditor'
 import GroupProperties from './right-panel/GroupProperties'
 import DeploymentElementProperties from './right-panel/DeploymentElementProperties'
 import { useAiProvider } from '@/store/ai-settings'
@@ -17,6 +18,7 @@ import { suggestFieldValue, suggestTags } from '@/lib/ai'
 import { useSettingsStore } from '@/store/settings'
 import { elementStatusVocabulary, statusColor } from '@/lib/elementStatus'
 import { wildcardImpliedRelationships } from '@/lib/dsl/wildcard'
+import { isReadOnlySource } from '@/lib/includeWriteback'
 
 interface StatusOption { value: ElementStatus | undefined; label: string; color: string | null }
 
@@ -491,6 +493,18 @@ function ElementProperties({ element, onClose }: { element: ModelElement; onClos
               )}
             </div>
 
+            {/* Perspectives */}
+            <div>
+              <FieldLabel>Perspectives</FieldLabel>
+              <PerspectivesEditor
+                key={element.id}
+                targetKey={element.id}
+                perspectives={element.perspectives}
+                disabled={sourceReadOnly}
+                onUpdate={(perspectives) => updateElement(element.id, { perspectives })}
+              />
+            </div>
+
             {/* Appears in views */}
             {appearsInViews.length > 0 && (
               <AppearsInViews views={appearsInViews} />
@@ -645,6 +659,9 @@ function RelationshipProperties({ relationship, onClose }: { relationship: Relat
   const source = elementMap.get(relationship.sourceId)
   const dest = elementMap.get(relationship.destinationId)
   const safeUrl = relationship.url ? normalizeSafeExternalUrl(relationship.url) : null
+  // The store drops edits to a relationship from a read-only included file,
+  // so the perspectives editor must not offer them.
+  const sourceReadOnly = !!workspace && isReadOnlySource(workspace, relationship.sourcePath)
   // Hiding takes the relationship out of the view's own list, so only a
   // relationship the view lists can be hidden. An `include *` view also
   // draws arrows Structurizr implies from it between other elements; those
@@ -824,6 +841,16 @@ function RelationshipProperties({ relationship, onClose }: { relationship: Relat
         <div>
           <FieldLabel>Tags</FieldLabel>
           <TagsTab tags={relationship.tags} onUpdate={(tags) => updateRelationship(relationship.id, { tags })} />
+        </div>
+        <div>
+          <FieldLabel>Perspectives</FieldLabel>
+          <PerspectivesEditor
+            key={relationship.id}
+            targetKey={relationship.id}
+            perspectives={relationship.perspectives}
+            disabled={sourceReadOnly}
+            onUpdate={(perspectives) => updateRelationship(relationship.id, { perspectives })}
+          />
         </div>
       </div>
     </div>

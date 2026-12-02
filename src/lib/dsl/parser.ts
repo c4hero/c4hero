@@ -7,6 +7,7 @@ import type {
     PropertyDeclaration,
     PropertyDirective,
     PropertyLayout,
+    Perspective,
     Model,
     View,
     ElementInView,
@@ -156,6 +157,77 @@ export function readPropertyBlock(
     holder.propertyLayout = layout
     for (const [item, line] of lines) p.propertyLines.set(item, line)
     lines.length = 0
+}
+
+/**
+ * Read the entries of a Structurizr `perspectives { ... }` block, stopping at
+ * its closing brace. Each line carries `<name> <description> [value]` where
+ * each token may be a quoted string or a bare word, all on the same line.
+ * Duplicate names (case-insensitive) overwrite the earlier entry in place,
+ * matching Structurizr's map-by-name semantics.
+ */
+export function readPerspectivesBlock(
+    p: ContextAwareParser,
+    holder: { perspectives?: Perspective[] },
+): void {
+    const isBarePart = (t: Token) => t.type === 'IDENTIFIER' || t.type === 'NUMBER'
+        || t.type === 'DOT' || t.type === 'EQUALS' || t.type === 'STAR' || t.type === 'ARROW'
+        || (t.type === 'KEYWORD' && !t.value.startsWith('!'))
+    const readWordOnLine = (line?: number): { value: string; line: number } | undefined => {
+        const next = p.peek()
+        if (line !== undefined && next.line !== line) return undefined
+        if (next.type === 'STRING') {
+            const tok = p.advance()
+            return { value: tok.value, line: tok.line }
+        }
+        if (!isBarePart(next)) return undefined
+        let previous = p.advance()
+        let value = previous.value
+        while (isBarePart(p.peek()) && p.peek().line === previous.line
+            && p.peek().column === previous.column + previous.value.length) {
+            previous = p.advance()
+            value += previous.value
+        }
+        return { value, line: previous.line }
+    }
+
+    while (!p.check('RBRACE') && p.peekType() !== 'EOF') {
+        p.skipNewlines()
+        if (p.check('RBRACE') || p.peekType() === 'EOF') break
+        const token = p.peek()
+        if (token.type === 'COMMENT') { p.advance(); continue }
+        if (token.type === 'KEYWORD' && token.value.startsWith('!')) {
+            p.advance()
+            p.skipToNextLine()
+            continue
+        }
+        const nameWord = readWordOnLine()
+        if (!nameWord) { p.advance(); continue }
+        const descWord = readWordOnLine(nameWord.line)
+        if (!descWord) {
+            p.skipToNextLine()
+            continue
+        }
+        const valueWord = readWordOnLine(nameWord.line)
+        // Skip any trailing comment or unexpected tokens on the same line.
+        while (!p.check('NEWLINE') && !p.check('RBRACE') && p.peekType() !== 'EOF' && p.peek().line === nameWord.line) {
+            p.advance()
+        }
+
+        const name = nameWord.value.trim()
+        const description = descWord.value
+        const value = valueWord?.value ? valueWord.value : undefined
+        if (!name || !description.trim()) continue
+
+        const entry: Perspective = value !== undefined
+            ? { name, description, value }
+            : { name, description }
+        const list = (holder.perspectives ??= [])
+        const key = name.toLowerCase()
+        const idx = list.findIndex((existing) => existing.name.toLowerCase() === key)
+        if (idx >= 0) list[idx] = entry
+        else list.push(entry)
+    }
 }
 
 export class ContextAwareParser {

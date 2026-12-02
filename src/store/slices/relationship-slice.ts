@@ -1,5 +1,6 @@
 import type { StateCreator } from 'zustand'
 import { isReadOnlySource } from '@/lib/includeWriteback'
+import { normalizePerspectives, perspectivesEqual } from '@/lib/perspectives'
 import type { WorkspaceState } from '../workspace-types'
 import type { Relationship, View, Workspace } from '@/types/model'
 import { nanoid, pushUndoSnapshot } from '../internals'
@@ -119,6 +120,13 @@ export const createRelationshipSlice: StateCreator<
     if (patch.tags !== undefined) {
       const tagsChanged = patch.tags.length !== rel.tags.length || patch.tags.some((t, i) => t !== rel.tags[i])
       if (tagsChanged) { rel.tags = patch.tags; changed = true }
+    }
+    if ('perspectives' in patch) {
+      const normalized = normalizePerspectives(patch.perspectives)
+      if (!perspectivesEqual(rel.perspectives, normalized)) {
+        rel.perspectives = normalized
+        changed = true
+      }
     }
     if (!changed) return
     pushUndoSnapshot(s)
