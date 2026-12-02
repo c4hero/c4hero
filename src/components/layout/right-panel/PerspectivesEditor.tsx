@@ -4,6 +4,7 @@ import type { Perspective } from '@/types/model'
 import { useWorkspaceStore } from '@/store/workspace'
 import {
   COMMON_PERSPECTIVE_NAMES,
+  normalizePerspectives,
   perspectiveColor,
   upsertPerspective,
   workspacePerspectiveNames,
@@ -16,6 +17,12 @@ interface PerspectivesEditorProps {
   perspectives?: Perspective[]
   onUpdate: (perspectives: Perspective[] | undefined) => void
   disabled?: boolean
+}
+
+const errorStyle: React.CSSProperties = {
+  fontSize: 'var(--text-xs)',
+  color: 'var(--color-error-text)',
+  margin: 0,
 }
 
 const inputStyle: React.CSSProperties = {
@@ -80,7 +87,17 @@ export default function PerspectivesEditor({ targetKey, perspectives, onUpdate, 
     return out
   }, [workspace, existingLower])
 
-  const canSaveNew = name.trim().length > 0 && description.trim().length > 0
+  /** The perspective that already uses this name here, ignoring the row being
+   *  edited. Names are unique per element (case-insensitive), so saving over
+   *  one would silently replace its text. */
+  const takenBy = (candidate: string, exceptIndex: number | null): Perspective | undefined => {
+    const key = candidate.trim().toLowerCase()
+    if (!key) return undefined
+    return items.find((p, i) => i !== exceptIndex && p.name.trim().toLowerCase() === key)
+  }
+
+  const newNameTakenBy = takenBy(name, null)
+  const canSaveNew = name.trim().length > 0 && description.trim().length > 0 && !newNameTakenBy
 
   const handleAdd = () => {
     if (!canSaveNew || disabled) return
@@ -111,14 +128,12 @@ export default function PerspectivesEditor({ targetKey, perspectives, onUpdate, 
     const trimmedName = editName.trim()
     const trimmedDesc = editDescription.trim()
     const trimmedVal = editValue.trim() || undefined
-    if (!trimmedName || !trimmedDesc) return
-    const withoutOld = items.filter((_, i) => i !== editingIndex)
-    const next = upsertPerspective(withoutOld, {
-      name: trimmedName,
-      description: trimmedDesc,
-      value: trimmedVal,
-    })
-    onUpdate(next)
+    if (!trimmedName || !trimmedDesc || takenBy(trimmedName, editingIndex)) return
+    // Replace in place so the edited perspective keeps its position in the DSL.
+    const edited: Perspective = trimmedVal
+      ? { name: trimmedName, description: trimmedDesc, value: trimmedVal }
+      : { name: trimmedName, description: trimmedDesc }
+    onUpdate(normalizePerspectives(items.map((p, i) => (i === editingIndex ? edited : p))))
     setEditingIndex(null)
   }
 
@@ -138,7 +153,8 @@ export default function PerspectivesEditor({ targetKey, perspectives, onUpdate, 
             const isLensActive = activePerspective?.toLowerCase() === p.name.toLowerCase()
 
             if (editingIndex === idx) {
-              const canCommit = editName.trim().length > 0 && editDescription.trim().length > 0
+              const editNameTakenBy = takenBy(editName, idx)
+              const canCommit = editName.trim().length > 0 && editDescription.trim().length > 0 && !editNameTakenBy
               return (
                 <div
                   key={`${p.name}-${idx}`}
@@ -185,6 +201,11 @@ export default function PerspectivesEditor({ targetKey, perspectives, onUpdate, 
                     aria-label="Edit perspective description"
                     style={inputStyle}
                   />
+                  {editNameTakenBy && (
+                    <p role="alert" style={errorStyle}>
+                      There is already a {editNameTakenBy.name} perspective here.
+                    </p>
+                  )}
                   <div className="flex justify-end gap-1.5">
                     <button
                       type="button"
@@ -359,6 +380,11 @@ export default function PerspectivesEditor({ targetKey, perspectives, onUpdate, 
             aria-label="Perspective description"
             style={inputStyle}
           />
+          {newNameTakenBy && (
+            <p role="alert" style={errorStyle}>
+              There is already a {newNameTakenBy.name} perspective here. Edit that one instead.
+            </p>
+          )}
           <div className="flex justify-end gap-1.5">
             <button
               type="button"
