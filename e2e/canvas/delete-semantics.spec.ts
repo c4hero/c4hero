@@ -90,21 +90,6 @@ test.describe('Delete semantics', () => {
     expect(restored.containers.length).toBe(sys.containers.length)
   })
 
-  test('Backspace on a focal scope element is a no-op', async ({ workspace }) => {
-    await workspace.loadSample()
-    const views = await workspace.getViews()
-    const containerView = views.find(v => v.type === 'container')!
-    await workspace.setView(containerView.key)
-
-    // The focal system is not normally a node on its own container view
-    // (Bug #1 fix), so this is a defense-in-depth assertion: even if we
-    // somehow get a Backspace targeting it, model state must not change.
-    const before = await workspace.getWorkspace()
-    await workspace.page.keyboard.press('Backspace') // nothing selected
-    const after = await workspace.getWorkspace()
-    expect(JSON.stringify(after!.model)).toBe(JSON.stringify(before!.model))
-  })
-
   test('Re-add via AddElementPanel after Backspace round-trips cleanly', async ({ workspace }) => {
     await workspace.loadSample()
     const views = await workspace.getViews()

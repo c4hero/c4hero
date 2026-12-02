@@ -269,8 +269,11 @@ function randomPlanOps(n: number): unknown[] {
 describe('applyEditPlan — seeded property/fuzz suite (real store)', () => {
   const ROUNDS = 320
 
-  for (let i = 0; i < ROUNDS; i++) {
-    it(`fuzz round ${i}: toEditPlan → applyEditPlan preserves model integrity`, () => {
+  // One test, all rounds, in order: the PRNG stream is shared and fixed, so
+  // this is the same sequence as one test per round. Every assertion carries
+  // its round number so a failure still says which round broke.
+  it(`toEditPlan → applyEditPlan preserves model integrity across ${ROUNDS} seeded rounds`, () => {
+    for (let i = 0; i < ROUNDS; i++) {
       useWorkspaceStore.getState().loadWorkspace(freshWorkspace())
       const rawOps = randomPlanOps(40)
       const plan = toEditPlan({ operations: rawOps })
@@ -278,11 +281,11 @@ describe('applyEditPlan — seeded property/fuzz suite (real store)', () => {
       const actions = storeEditActions()
 
       let result
-      expect(() => { result = applyEditPlan(plan, actions, ws) }).not.toThrow()
+      expect(() => { result = applyEditPlan(plan, actions, ws) }, `fuzz round ${i}: applyEditPlan threw`).not.toThrow()
 
       const after = useWorkspaceStore.getState().workspace!
-      expect(checkModelIntegrity(after)).toEqual([])
-      expect(result!.appliedCount + result!.skippedCount).toBe(plan.operations.length)
-    })
-  }
+      expect(checkModelIntegrity(after), `fuzz round ${i}: integrity violations`).toEqual([])
+      expect(result!.appliedCount + result!.skippedCount, `fuzz round ${i}: applied + skipped != plan size`).toBe(plan.operations.length)
+    }
+  })
 })

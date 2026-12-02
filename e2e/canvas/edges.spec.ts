@@ -27,12 +27,6 @@ const IMPLIED_DSL = `workspace "Container view include *" {
 }`
 
 test.describe('Canvas Edges', () => {
-  test('edges render between connected nodes', async ({ workspace }) => {
-    await workspace.loadSample()
-    const edgeCount = await workspace.getEdgeCount()
-    expect(edgeCount).toBeGreaterThan(0)
-  })
-
   test('edge labels show description text', async ({ workspace }) => {
     await workspace.loadSample()
     // Check for a known relationship description

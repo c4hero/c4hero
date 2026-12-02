@@ -200,14 +200,6 @@ describe('sanitizeEditOp and cap enforcement', () => {
   })
 
   describe('tags capping', () => {
-    it('caps tags array to MAX_TAGS_COUNT', () => {
-      const tags = Array.from({ length: MAX_TAGS_COUNT + 5 }, (_, i) => `tag${i}`)
-      const op: EditOp = { op: 'updateElement', id: 'x', tags }
-      const sanitized = sanitizeEditOp(op)
-      expect(sanitized).not.toBeNull()
-      expect(sanitized!.tags).toHaveLength(MAX_TAGS_COUNT)
-    })
-
     it('keeps only first MAX_TAGS_COUNT tags', () => {
       const tags = Array.from({ length: MAX_TAGS_COUNT + 3 }, (_, i) => `tag${i}`)
       const op: EditOp = { op: 'updateElement', id: 'x', tags }
@@ -249,36 +241,11 @@ describe('sanitizeEditOp and cap enforcement', () => {
       expect(sanitized!.tags).toBeUndefined()
     })
   })
-
-  describe('non-string location/viewType rejection', () => {
-    it('rejects op with non-string location via isEditOp', () => {
-      const op: Record<string, unknown> = { op: 'updateElement', id: 'x', location: 123 }
-      // isEditOp should reject this since location is not a string
-      const isValid = (typeof op === 'object' && op !== null && 'op' in op && typeof op.location === 'string')
-      expect(isValid).toBe(false)
-    })
-
-    it('rejects op with non-string viewType via isEditOp', () => {
-      const op: Record<string, unknown> = { op: 'addView', viewType: { type: 'system' } }
-      // isEditOp should reject this since viewType is not a string
-      const isValid = (typeof op === 'object' && op !== null && 'op' in op && typeof op.viewType === 'string')
-      expect(isValid).toBe(false)
-    })
-  })
 })
 
 describe('plan size cap', () => {
   it('keeps only first MAX_PLAN_OPS valid operations', () => {
     const ops = Array.from({ length: MAX_PLAN_OPS + 10 }, (_, i) => ({
-      op: 'updateElement' as const,
-      id: `id${i}`,
-    }))
-    const plan = toEditPlan({ operations: ops })
-    expect(plan.operations).toHaveLength(MAX_PLAN_OPS)
-  })
-
-  it('301 valid operations reduced to 300 kept', () => {
-    const ops = Array.from({ length: 301 }, (_, i) => ({
       op: 'updateElement' as const,
       id: `id${i}`,
     }))

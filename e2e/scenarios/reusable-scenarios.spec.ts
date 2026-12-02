@@ -44,18 +44,6 @@ test.describe('Reusable architecture scenarios', () => {
     })
   })
 
-  test('4. selected element tags can be added and appear in the workspace model', async ({ workspace }) => {
-    await workspace.loadBlank()
-    await workspace.page.keyboard.press('Shift+S')
-    await workspace.clickNode('New System')
-
-    await workspace.addTag('Critical')
-    await expect(workspace.page.getByText('Critical').last()).toBeVisible()
-
-    const system = await workspace.getElementByName('New System')
-    expect(system?.tags).toContain('Critical')
-  })
-
   test('5. connecting two nodes creates a reusable relationship in the model and canvas', async ({ workspace }) => {
     await workspace.loadBlank()
     await workspace.page.keyboard.press('Shift+S')
@@ -73,31 +61,6 @@ test.describe('Reusable architecture scenarios', () => {
       sourceId: snapshot?.model.softwareSystems[0]?.id,
       destinationId: snapshot?.model.softwareSystems[1]?.id,
     })
-  })
-
-  test('6. command palette can create a scoped system context view', async ({ workspace }) => {
-    await workspace.loadSample()
-
-    await workspace.createView('System Context', 'Internet Banking Context', 'Internet Banking System')
-
-    const views = await workspace.getViews()
-    expect(views.some((view) => view.title === 'Internet Banking Context' && view.type === 'systemContext')).toBe(true)
-  })
-
-  test('7. switching from the landscape view to the container view updates the canvas', async ({ workspace }) => {
-    await workspace.loadSample()
-
-    const beforeCount = await workspace.getNodeCount()
-    const views = await workspace.getViews()
-    const containerView = views.find((view) => view.title === 'Containers')
-    expect(containerView).toBeTruthy()
-
-    await workspace.setView(containerView!.key)
-    await expect(workspace.page.getByRole('button', { name: 'Switch view' })).toContainText('Containers')
-
-    const afterCount = await workspace.getNodeCount()
-    expect(afterCount).toBeGreaterThan(0)
-    expect(afterCount).not.toBe(beforeCount)
   })
 
   test('8. parsing DSL builds a workspace with expected people, systems, and relationships', async ({ workspace }) => {

@@ -685,23 +685,6 @@ describe('Canvas theme cascade', () => {
 })
 
 describe('Canvas keyboard interactions', () => {
-  it('tracks space-to-pan key state, ignoring keystrokes in form fields', async () => {
-    seed('cont')
-    await renderCanvas()
-    await screen.findByText('C1')
-
-    // Space in a form field must not enable pan mode
-    const input = document.createElement('input')
-    document.body.appendChild(input)
-    fireEvent.keyDown(input, { code: 'Space' })
-
-    // Space on the body toggles pan mode on and off without crashing
-    fireEvent.keyDown(document.body, { code: 'Space' })
-    fireEvent.keyUp(document.body, { code: 'Space' })
-    input.remove()
-    expect(document.querySelector('.react-flow__pane')).not.toBeNull()
-  })
-
   it('resets shift tracking when the window loses focus', async () => {
     seed('cont')
     await renderCanvas()

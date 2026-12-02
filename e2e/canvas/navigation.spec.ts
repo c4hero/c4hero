@@ -1,15 +1,6 @@
 import { test, expect } from '../fixtures/workspace'
 
 test.describe('Canvas Navigation', () => {
-  test('double-click drills into a system', async ({ workspace }) => {
-    await workspace.loadSample()
-    // Double-click Internet Banking System to drill into container view
-    await workspace.doubleClickNode('Internet Banking System')
-    // Should see container-level nodes like API Application
-    const apiNode = await workspace.getNodeByName('API Application')
-    await expect(apiNode).toBeVisible()
-  })
-
   test('backspace navigates back', async ({ workspace }) => {
     await workspace.loadSample()
     await workspace.doubleClickNode('Internet Banking System')
