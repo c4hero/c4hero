@@ -125,4 +125,81 @@ describe('PerspectivesEditor', () => {
     fireEvent.click(saveBtn)
     expect(saved).toBe(false)
   })
+
+  it('keeps an edited perspective in its place', () => {
+    let current = [
+      { name: 'Security', description: 'OAuth2', value: 'High' },
+      { name: 'Performance', description: 'p99 under 120 ms' },
+      { name: 'Reliability', description: 'Multi-AZ' },
+    ]
+    render(<PerspectivesEditor targetKey="el-1" perspectives={current} onUpdate={(next) => { current = next ?? [] }} />)
+
+    fireEvent.click(screen.getByLabelText('Edit Security perspective'))
+    fireEvent.change(screen.getByLabelText('Edit perspective description'), { target: { value: 'OIDC' } })
+    fireEvent.click(screen.getByLabelText('Save perspective'))
+
+    expect(current.map((p) => p.name)).toEqual(['Security', 'Performance', 'Reliability'])
+    expect(current[0]).toEqual({ name: 'Security', description: 'OIDC', value: 'High' })
+  })
+
+  it('renames a perspective in place and drops a cleared value', () => {
+    let current = [
+      { name: 'Security', description: 'OAuth2', value: 'High' },
+      { name: 'Cost', description: 'Cluster spend' },
+    ]
+    render(<PerspectivesEditor targetKey="el-1" perspectives={current} onUpdate={(next) => { current = next ?? [] }} />)
+
+    fireEvent.click(screen.getByLabelText('Edit Security perspective'))
+    fireEvent.change(screen.getByLabelText('Edit perspective name'), { target: { value: 'Compliance' } })
+    fireEvent.change(screen.getByLabelText('Edit perspective value'), { target: { value: '  ' } })
+    fireEvent.click(screen.getByLabelText('Save perspective'))
+
+    expect(current).toEqual([
+      { name: 'Compliance', description: 'OAuth2' },
+      { name: 'Cost', description: 'Cluster spend' },
+    ])
+  })
+
+  it('refuses to rename a perspective to a name another one already has', () => {
+    const items = [
+      { name: 'Security', description: 'OAuth2' },
+      { name: 'Cost', description: 'Cluster spend' },
+    ]
+    const updates: unknown[] = []
+    render(<PerspectivesEditor targetKey="el-1" perspectives={items} onUpdate={(next) => updates.push(next)} />)
+
+    fireEvent.click(screen.getByLabelText('Edit Cost perspective'))
+    const nameInput = screen.getByLabelText('Edit perspective name')
+    fireEvent.change(nameInput, { target: { value: ' security ' } })
+
+    expect(screen.getByRole('alert').textContent).toContain('already a Security perspective')
+    expect((screen.getByLabelText('Save perspective') as HTMLButtonElement).disabled).toBe(true)
+    fireEvent.keyDown(nameInput, { key: 'Enter' })
+    expect(updates).toEqual([])
+
+    // Its own name in another case is not a clash.
+    fireEvent.change(nameInput, { target: { value: 'COST' } })
+    expect(screen.queryByRole('alert')).toBeNull()
+    fireEvent.click(screen.getByLabelText('Save perspective'))
+    expect(updates).toEqual([[
+      { name: 'Security', description: 'OAuth2' },
+      { name: 'COST', description: 'Cluster spend' },
+    ]])
+  })
+
+  it('refuses to add a perspective whose name is already used', () => {
+    const items = [{ name: 'Security', description: 'OAuth2', value: 'High' }]
+    const updates: unknown[] = []
+    render(<PerspectivesEditor targetKey="el-1" perspectives={items} onUpdate={(next) => updates.push(next)} />)
+
+    fireEvent.click(screen.getByRole('button', { name: /add perspective/i }))
+    const nameInput = screen.getByLabelText('Perspective name')
+    fireEvent.change(nameInput, { target: { value: 'security' } })
+    fireEvent.change(screen.getByLabelText('Perspective description'), { target: { value: 'Replaces the old text' } })
+
+    expect(screen.getByRole('alert').textContent).toContain('already a Security perspective')
+    expect((screen.getByLabelText('Add perspective') as HTMLButtonElement).disabled).toBe(true)
+    fireEvent.keyDown(nameInput, { key: 'Enter' })
+    expect(updates).toEqual([])
+  })
 })

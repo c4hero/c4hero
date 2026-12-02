@@ -4,6 +4,7 @@ import { useWorkspaceStore } from '@/store/workspace'
 import { parseDSL } from '@/lib/dsl'
 import type { Workspace } from '@/types/model'
 import RightPanel from './RightPanel'
+import { loadWorkspaceDocument } from '@/lib/workspaceDocument'
 
 vi.mock('lucide-react', () => ({
   X: () => null,
@@ -27,6 +28,9 @@ vi.mock('lucide-react', () => ({
   ChevronRight: () => null,
   ArrowUpRight: () => null,
   ArrowDownLeft: () => null,
+  // PerspectivesEditor icons
+  Pencil: () => null,
+  Check: () => null,
   // DocsPane icons
   BookOpen: () => null,
   FilePlus2: () => null,
@@ -477,3 +481,75 @@ describe('RightPanel — relationships in an include * view (#230)', () => {
     expect(screen.getByTestId('implied-relationship-note').textContent).toContain('Shown in this view as User → Web')
   })
 })
+
+describe('RightPanel — perspectives from a read-only included file (TEA-406)', () => {
+  const ROOT = `workspace "Org" {
+    model {
+        !include ro.dsl
+        u = person "User"
+        u -> a "Uses" {
+            perspectives {
+                Security "TLS 1.3"
+            }
+        }
+    }
+    views {
+        systemLandscape "Land" { include * }
+    }
+}`
+  // Has its own directive, so c4hero cannot write it back: read-only.
+  const RO = `!const X "1"
+a = softwareSystem "A"
+b = softwareSystem "B"
+a -> b "Calls" {
+    perspectives {
+        Security "mTLS"
+    }
+}
+deploymentEnvironment "Prod" {
+    n = deploymentNode "Node" {
+        perspectives {
+            Cost "Reserved instances"
+        }
+    }
+}
+`
+  const read = async (path: string) => (path === 'ro.dsl' ? RO : null)
+
+  async function load() {
+    const { workspace } = await loadWorkspaceDocument({ content: ROOT, readInclude: read })
+    useWorkspaceStore.getState().loadWorkspace(workspace)
+    return workspace
+  }
+
+  it('offers no add or edit on a relationship the file owns', async () => {
+    const ws = await load()
+    const rel = ws.model.relationships.find((r) => r.description === 'Calls')!
+    expect(rel.sourcePath).toBe('ro.dsl')
+    useWorkspaceStore.getState().selectRelationship(rel.id)
+    render(<RightPanel />)
+    expect(screen.getByText('mTLS')).toBeTruthy()
+    expect(screen.queryByRole('button', { name: /add perspective/i })).toBeNull()
+    expect(screen.queryByLabelText('Edit Security perspective')).toBeNull()
+  })
+
+  it('still offers them on a relationship in the root file', async () => {
+    const ws = await load()
+    const rel = ws.model.relationships.find((r) => r.description === 'Uses')!
+    useWorkspaceStore.getState().selectRelationship(rel.id)
+    render(<RightPanel />)
+    expect(screen.getByText('TLS 1.3')).toBeTruthy()
+    expect(screen.getByRole('button', { name: /add perspective/i })).toBeTruthy()
+  })
+
+  it('offers no add or edit on a deployment node the file owns', async () => {
+    const ws = await load()
+    expect(ws.model.deploymentEnvironments?.[0].sourcePath).toBe('ro.dsl')
+    useWorkspaceStore.getState().selectElements(['n'])
+    render(<RightPanel />)
+    expect(screen.getByText('Reserved instances')).toBeTruthy()
+    expect(screen.queryByRole('button', { name: /add perspective/i })).toBeNull()
+    expect(screen.queryByLabelText('Edit Cost perspective')).toBeNull()
+  })
+})
+

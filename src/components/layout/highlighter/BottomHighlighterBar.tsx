@@ -10,7 +10,7 @@ import TagManagerDialog from './TagManagerDialog'
 import { useSettingsStore } from '@/store/settings'
 import { elementStatusVocabulary, statusColor } from '@/lib/elementStatus'
 import { perspectiveColor, workspacePerspectiveNames } from '@/lib/perspectives'
-import { deploymentEnvironmentOf, buildDeploymentContentNodes, walkDeploymentNodes } from '@/lib/deployment'
+import { deploymentEnvironmentOf, buildDeploymentContentNodes, deploymentViewRelationships, walkDeploymentNodes } from '@/lib/deployment'
 
 const DEFAULT_BUILTIN_TAGS = ['Person', 'Software System', 'Container', 'Component', 'Element', 'Relationship',
   'Web Application', 'Service', 'Database', 'Queue', 'Mobile App', 'File System']
@@ -148,6 +148,7 @@ export default function BottomHighlighterBar() {
         walkDeploymentNodes(env, (dn) => {
           if (viewIds.has(dn.id)) bump(dn.perspectives)
         })
+        for (const rel of deploymentViewRelationships(workspace.model, view)) bump(rel.perspectives)
       }
     } else {
       for (const ve of view.elements) {

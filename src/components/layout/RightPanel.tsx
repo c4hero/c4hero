@@ -18,6 +18,7 @@ import { suggestFieldValue, suggestTags } from '@/lib/ai'
 import { useSettingsStore } from '@/store/settings'
 import { elementStatusVocabulary, statusColor } from '@/lib/elementStatus'
 import { wildcardImpliedRelationships } from '@/lib/dsl/wildcard'
+import { isReadOnlySource } from '@/lib/includeWriteback'
 
 interface StatusOption { value: ElementStatus | undefined; label: string; color: string | null }
 
@@ -658,6 +659,9 @@ function RelationshipProperties({ relationship, onClose }: { relationship: Relat
   const source = elementMap.get(relationship.sourceId)
   const dest = elementMap.get(relationship.destinationId)
   const safeUrl = relationship.url ? normalizeSafeExternalUrl(relationship.url) : null
+  // The store drops edits to a relationship from a read-only included file,
+  // so the perspectives editor must not offer them.
+  const sourceReadOnly = !!workspace && isReadOnlySource(workspace, relationship.sourcePath)
   // Hiding takes the relationship out of the view's own list, so only a
   // relationship the view lists can be hidden. An `include *` view also
   // draws arrows Structurizr implies from it between other elements; those
@@ -844,6 +848,7 @@ function RelationshipProperties({ relationship, onClose }: { relationship: Relat
             key={relationship.id}
             targetKey={relationship.id}
             perspectives={relationship.perspectives}
+            disabled={sourceReadOnly}
             onUpdate={(perspectives) => updateRelationship(relationship.id, { perspectives })}
           />
         </div>
