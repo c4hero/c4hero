@@ -28,24 +28,20 @@ export interface WhatsNewRelease {
 }
 
 export const WHATS_NEW: WhatsNewRelease | null = {
-  id: '2026-11-zoom',
-  date: 'November 2026',
+  id: '2026-12-logos-perspectives',
+  date: 'December 2026',
   items: [
     {
-      title: 'Zoom into a system, then a container',
-      body: 'Turn on Zoom in the tool rail and scroll in. A system opens to show its containers, and a container its components, with the relationships between them. Scroll back out and each level folds back into its summary.',
+      title: 'Technology logos on your diagram',
+      body: 'A container or component whose technology names a well-known tool, such as React, PostgreSQL or Kafka, now shows that tool\'s logo. Nothing to set up. The Icon field in the inspector picks a different logo or turns it off, and exports include the logos.',
     },
     {
-      title: 'Still the real diagram',
-      body: 'The cards you zoom into are the same ones as in every other view: select them, edit them, connect them and drag them into place. Search flies straight to any card and opens each level on the way.',
+      title: 'Perspectives and the lens',
+      body: 'Structurizr perspectives, such as Security or Cost, are now kept when you save, and the inspector has a Perspectives section to edit them. Turn on a lens to follow one perspective across a view: what has it stands out, and the rest fades back.',
     },
     {
-      title: 'Hide a relationship in one view',
-      body: 'Remove a relationship from a single view without deleting it from the model. Bring it back from the Add existing panel. The choice is saved in your Structurizr DSL.',
-    },
-    {
-      title: 'Statuses of your own',
-      body: 'Lifecycle status is no longer limited to Live, Planned, Deprecated and Removed. Declare your own under Custom statuses in canvas settings, or use one in the DSL and it becomes a status with its own dot and filter.',
+      title: 'Right-click to pan, and a canvas menu',
+      body: 'Hold the right mouse button and drag to move around the diagram. A right click that doesn\'t move opens a menu for what is under the pointer, with the same actions as the keyboard shortcuts.',
     },
   ],
   link: { label: 'Full release notes', url: 'https://c4hero.com/changelog' },
