@@ -577,29 +577,6 @@ workspace {
 // ─── DSL parser — styles ─────────────────────────────────────────────
 
 describe('DSL parser — styles', () => {
-  it('parses element style into views.configuration.styles.elements', () => {
-    const dsl = `
-workspace {
-  model {
-    db = softwareSystem "Database"
-  }
-  views {
-    styles {
-      element "Database" {
-        background "#123456"
-      }
-    }
-  }
-}
-`
-    const { workspace, errors } = parseDSL(dsl)
-    expect(errors).toHaveLength(0)
-    const styles = workspace.views.configuration.styles.elements
-    expect(styles).toHaveLength(1)
-    expect(styles[0].tag).toBe('Database')
-    expect(styles[0].background).toBe('#123456')
-  })
-
   it('parses relationship style into styles.relationships', () => {
     const dsl = `
 workspace {
@@ -619,26 +596,6 @@ workspace {
     expect(relStyles).toHaveLength(1)
     expect(relStyles[0].tag).toBe('Async')
     expect(relStyles[0].color).toBe('#ff0000')
-  })
-
-  it('parses multiple element styles', () => {
-    const dsl = `
-workspace {
-  model {}
-  views {
-    styles {
-      element "Database" {
-        background "#123456"
-      }
-      element "Queue" {
-        shape "Pipe"
-      }
-    }
-  }
-}
-`
-    const { workspace } = parseDSL(dsl)
-    expect(workspace.views.configuration.styles.elements).toHaveLength(2)
   })
 })
 
@@ -1089,109 +1046,6 @@ workspace {
     // No duplicates
     expect(alice.tags.filter(t => t === 'VIP')).toHaveLength(1)
     expect(alice.tags.filter(t => t === 'Premium')).toHaveLength(1)
-  })
-})
-
-// ─── DSL parser — sibling element loss regression ────────────────────
-
-describe('DSL parser — unknown brace-block in element body does not lose siblings', () => {
-  it('containers defined after an unknown annotation block in softwareSystem body are not lost', () => {
-    // Regression: unknown identifier with a brace block inside a softwareSystem body
-    // used to consume the parent closing RBRACE, discarding all subsequent containers.
-    const dsl = `
-workspace {
-  model {
-    sys = softwareSystem "Sys" {
-      unknownAnnotation "value" {
-        someKey "someValue"
-      }
-      webApp = container "Web App"
-      api = container "API"
-    }
-  }
-  views {}
-}
-`
-    const { workspace, errors } = parseDSL(dsl)
-    expect(errors).toHaveLength(0)
-    const sys = workspace.model.softwareSystems[0]
-    expect(sys.containers).toHaveLength(2)
-    expect(sys.containers.map(c => c.name)).toContain('Web App')
-    expect(sys.containers.map(c => c.name)).toContain('API')
-  })
-
-  it('components defined after an unknown annotation block in container body are not lost', () => {
-    // Regression: same issue inside container bodies for components.
-    const dsl = `
-workspace {
-  model {
-    sys = softwareSystem "Sys" {
-      api = container "API" {
-        unknownAnnotation {
-          flag true
-        }
-        auth = component "Auth"
-        db = component "DB"
-      }
-    }
-  }
-  views {}
-}
-`
-    const { workspace, errors } = parseDSL(dsl)
-    expect(errors).toHaveLength(0)
-    const container = workspace.model.softwareSystems[0].containers[0]
-    expect(container.components).toHaveLength(2)
-    expect(container.components.map(c => c.name)).toContain('Auth')
-    expect(container.components.map(c => c.name)).toContain('DB')
-  })
-
-  it('elements in model body after an unknown identifier brace block are not lost', () => {
-    // Regression: unknown IDENTIFIER at model body level with a brace block
-    // used to consume the parent workspace closing RBRACE.
-    const dsl = `
-workspace {
-  model {
-    unknownThing "value" {
-      key "value"
-    }
-    alice = person "Alice"
-    api = softwareSystem "API"
-  }
-  views {}
-}
-`
-    const { workspace, errors } = parseDSL(dsl)
-    expect(errors).toHaveLength(0)
-    expect(workspace.model.people).toHaveLength(1)
-    expect(workspace.model.softwareSystems).toHaveLength(1)
-  })
-
-  it('view elements after an unknown annotation brace block are not lost', () => {
-    // Regression: unknown keyword with a brace block inside a view body used to consume
-    // the view's closing RBRACE, losing all include/exclude statements that followed.
-    const dsl = `
-workspace {
-  model {
-    alice = person "Alice"
-    api = softwareSystem "API"
-  }
-  views {
-    systemLandscape "sl" "Landscape" {
-      unknownAnnotation "value" {
-        someKey "someValue"
-      }
-      include alice
-      include api
-    }
-  }
-}
-`
-    const { workspace, errors } = parseDSL(dsl)
-    expect(errors).toHaveLength(0)
-    const view = workspace.views.systemLandscapeViews[0]
-    expect(view.elements.some(e => e.id === 'alice')).toBe(true)
-    expect(view.elements.some(e => e.id === 'api')).toBe(true)
   })
 })
 

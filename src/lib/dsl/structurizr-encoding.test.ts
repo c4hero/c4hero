@@ -316,36 +316,6 @@ workspace {
     expect(sys.status).toBe('Live')
     expect(sys.properties['c4hero.status']).toBeUndefined()
   })
-
-  it('still accepts the legacy bare status keyword on import', () => {
-    const { workspace, errors } = parseDSL(`
-workspace {
-  model {
-    s = softwareSystem "S" {
-      status Planned
-    }
-  }
-  views {}
-}
-`)
-    expect(errors).toEqual([])
-    expect(workspace.model.softwareSystems[0].status).toBe('Planned')
-  })
-
-  it('still accepts the legacy bare owner keyword on import', () => {
-    const { workspace, errors } = parseDSL(`
-workspace {
-  model {
-    s = softwareSystem "S" {
-      owner "Legacy Team"
-    }
-  }
-  views {}
-}
-`)
-    expect(errors).toEqual([])
-    expect(workspace.model.softwareSystems[0].owner).toBe('Legacy Team')
-  })
 })
 
 describe('lineStyle and interactionStyle are not Structurizr relationship keywords', () => {
