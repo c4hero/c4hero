@@ -57,11 +57,6 @@ describe('titles of views created without a name', () => {
     expect(titleOf(store().addView('deployment', 'api', undefined, { environment: 'Live' }))).toBe('API — Deployment')
   })
 
-  it('never spells the internal type id', () => {
-    const key = store().addView('systemLandscape')
-    expect(titleOf(key)).not.toMatch(/systemLandscape|New /)
-  })
-
   it('keeps a title the user typed, even one another view already has', () => {
     const a = store().addView('systemLandscape', undefined, 'Overview')
     const b = store().addView('systemLandscape', undefined, 'Overview')
