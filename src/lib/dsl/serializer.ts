@@ -651,15 +651,19 @@ class SerializerContext {
     }
 
     /**
-     * Properties to emit for a relationship. `lineStyle` and `interactionStyle`
-     * are not Structurizr keywords in a relationship body (the real parser
-     * rejects them), so they travel as `c4hero.lineStyle` /
-     * `c4hero.interactionStyle` properties, with the same derived-first,
-     * derived-wins rules as elementProperties().
+     * Properties to emit for a relationship. `status`, `lineStyle`, and
+     * `interactionStyle` are not Structurizr keywords in a relationship body
+     * (the real parser rejects them), so they travel as `c4hero.status` /
+     * `c4hero.lineStyle` / `c4hero.interactionStyle` properties, with the same
+     * derived-first, derived-wins rules as elementProperties().
      */
     private relationshipProperties(rel: Relationship): Record<string, string> {
         return this.mergeDerivedProperties(
-            [['c4hero.lineStyle', rel.lineStyle], ['c4hero.interactionStyle', rel.interactionStyle]],
+            [
+                ['c4hero.status', rel.status],
+                ['c4hero.lineStyle', rel.lineStyle],
+                ['c4hero.interactionStyle', rel.interactionStyle],
+            ],
             rel.properties,
         )
     }
@@ -715,7 +719,7 @@ class SerializerContext {
      *  PropertyLayout. */
     private propertyBlock(
         props: Record<string, string>, layout: PropertyLayout | undefined, owner: string | null,
-        element = false, location?: string,
+        hoistsStatus = false, location?: string,
     ): PropertyBlock | null {
         if (!layout) {
             const lines = Object.entries(props).map(([key, value]) => ({ key, value, slot: 0 }))
@@ -725,7 +729,7 @@ class SerializerContext {
         // Included property text must not be emitted again with file-local slots.
         const source = this.source === undefined ? owner : this.source
         const equivalent = (key: string, original: string, value: string) =>
-            original === value || (element && key === 'c4hero.status' && normalizeElementStatus(original) === value)
+            original === value || (hoistsStatus && key === 'c4hero.status' && normalizeElementStatus(original) === value)
         // Full serialization writes the owner's own lines inline, so every
         // file it reaches through `!include` is left unwritten, whether or not
         // `includedFiles` lists it (TEA-351).
@@ -1407,7 +1411,7 @@ class SerializerContext {
 
         const extraTags = this.getExtraTags(rel.tags, ['Relationship'])
         const props = this.relationshipProperties(rel)
-        const propertyBlock = this.propertyBlock(props, rel.propertyLayout, rel.sourcePath ?? null)
+        const propertyBlock = this.propertyBlock(props, rel.propertyLayout, rel.sourcePath ?? null, true)
         const hasProperties = propertyBlock !== null
         const perspectives = this.emittablePerspectives(rel.perspectives)
         const needsBlock = !!rel.url || hasProperties || perspectives.length > 0

@@ -15,7 +15,7 @@ export interface EditActions {
   addComponent: (containerId: string, name: string) => string
   addRelationship: (sourceId: string, destinationId: string, description?: string, technology?: string) => string
   updateElement: (id: string, patch: { name?: string; description?: string; technology?: string; location?: 'Internal' | 'External'; tags?: string[]; status?: ElementStatus; owner?: string }) => void
-  updateRelationship: (id: string, patch: { description?: string; technology?: string }) => void
+  updateRelationship: (id: string, patch: { description?: string; technology?: string; status?: ElementStatus }) => void
   deleteElement: (id: string) => void
   /** Create a view of `type` scoped to `scopeId` (a system for systemContext /
    *  container views, a container for component views, undefined for a landscape
@@ -310,11 +310,13 @@ export function applyEditPlan(
         if (!relIds.has(op.id)) { skip(op, 'relationship not found'); break }
         const description = optStr(op.description)
         const technology = optStr(op.technology)
+        const status = optStatus(op.status)
         // Same "key presence clears the field" convention as updateElement above —
         // omit unset keys so a description-only update doesn't clear technology (or vice versa).
         actions.updateRelationship(op.id, {
           ...(description && { description }),
           ...(technology && { technology }),
+          ...(status && { status }),
         })
         ok(op)
         break
@@ -413,7 +415,7 @@ export function describeOps(plan: EditPlan, ws: Workspace | null): string[] {
       case 'updateElement':
         return `Update ${label(op.id)}${op.name ? ` → rename “${op.name}”` : ''}${op.description ? ' (description)' : ''}${op.technology ? ` (tech: ${op.technology})` : ''}${op.tags?.length ? ` (tags: ${op.tags.join(', ')})` : ''}${op.status ? ` (status: ${op.status})` : ''}${op.owner ? ` (owner: ${op.owner})` : ''}${op.location ? ` (${op.location.toLowerCase()})` : ''}`
       case 'updateRelationship':
-        return `Update relationship ${op.id}${op.description ? ` (“${op.description}”)` : ''}`
+        return `Update relationship ${op.id}${op.description ? ` (“${op.description}”)` : ''}${op.status ? ` (status: ${op.status})` : ''}`
       case 'deleteElement':
         return `Delete ${label(op.id)}`
       case 'addView':

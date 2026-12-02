@@ -2,6 +2,7 @@
 
 import type { Relationship } from '@/types/model'
 import { isInteractionStyle, isLineStyle } from '@/types/model'
+import { normalizeElementStatus } from '@/lib/elementStatus'
 import type { ContextAwareParser } from './parser'
 import { readPropertyBlock, readPerspectivesBlock, setUserProperty } from './parser'
 
@@ -174,15 +175,23 @@ export function parseRelationship(p: ContextAwareParser): Relationship | null {
 }
 
 /**
- * Hoist the property-encoded `lineStyle` / `interactionStyle` back onto the
- * relationship fields. Structurizr rejects both as bare keywords in a
- * relationship body, so the serializer emits them as `c4hero.lineStyle` /
- * `c4hero.interactionStyle` properties. The legacy bare keywords are still
- * accepted by the block parser above and win when both forms appear; only
- * valid enum members are hoisted — anything else stays a plain property so no
- * value is silently lost.
+ * Hoist the property-encoded `status` / `lineStyle` / `interactionStyle` back
+ * onto the relationship fields. Structurizr rejects all three as bare keywords
+ * in a relationship body, so the serializer emits them as `c4hero.status` /
+ * `c4hero.lineStyle` / `c4hero.interactionStyle` properties. The legacy bare
+ * `lineStyle` and `interactionStyle` keywords are still accepted by the block
+ * parser above and win when both forms appear; only valid values are hoisted —
+ * anything else stays a plain property so no value is silently lost.
  */
 function applyRelationshipConventions(rel: Relationship): void {
+    const status = rel.properties['c4hero.status']
+    if (status !== undefined && rel.status === undefined) {
+        const normalized = normalizeElementStatus(status)
+        if (normalized !== undefined) {
+            rel.status = normalized
+            delete rel.properties['c4hero.status']
+        }
+    }
     const lineStyle = rel.properties['c4hero.lineStyle']
     if (lineStyle !== undefined && rel.lineStyle === undefined && isLineStyle(lineStyle)) {
         rel.lineStyle = lineStyle

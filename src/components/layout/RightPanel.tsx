@@ -35,6 +35,61 @@ function statusOptions(customStatuses: readonly ElementStatus[], workspace: Work
   ]
 }
 
+function StatusSelector({
+  value,
+  options,
+  testId,
+  disabled = false,
+  onChange,
+}: {
+  value: ElementStatus | undefined
+  options: readonly StatusOption[]
+  testId: string
+  disabled?: boolean
+  onChange: (status: ElementStatus | undefined) => void
+}) {
+  return (
+    <div>
+      <FieldLabel>Status</FieldLabel>
+      <div className="flex flex-wrap gap-1" data-testid={testId}>
+        {options.map((opt) => {
+          const active = (value ?? undefined) === opt.value
+          return (
+            <button
+              key={opt.label}
+              type="button"
+              disabled={disabled}
+              onClick={() => onChange(opt.value)}
+              aria-pressed={active}
+              aria-label={`Status: ${opt.label}`}
+              className="flex items-center gap-1.5 rounded-md border px-2 py-1 text-[11px] font-medium transition-colors"
+              style={{
+                background: active ? 'var(--color-accent-active)' : 'var(--color-surface-2)',
+                borderColor: active ? 'var(--color-accent)' : 'var(--color-border)',
+                color: active ? 'var(--color-accent)' : 'var(--color-text-muted)',
+                cursor: disabled ? 'not-allowed' : 'pointer',
+                opacity: disabled ? 0.55 : 1,
+              }}
+            >
+              <span
+                style={{
+                  width: 8,
+                  height: 8,
+                  borderRadius: '50%',
+                  background: opt.color ?? 'transparent',
+                  border: opt.color ? '1px solid rgba(255,255,255,0.2)' : '1px dashed var(--color-border)',
+                  flexShrink: 0,
+                }}
+              />
+              {opt.label}
+            </button>
+          )
+        })}
+      </div>
+    </div>
+  )
+}
+
 const INTERACTION_STYLE_OPTIONS = [
   { value: undefined, label: 'Default', shortLabel: 'Auto' },
   { value: 'Synchronous' as const, label: 'Synchronous', shortLabel: 'Sync' },
@@ -412,41 +467,13 @@ function ElementProperties({ element, onClose }: { element: ModelElement; onClos
             )}
 
             {/* Status */}
-            <div>
-              <FieldLabel>Status</FieldLabel>
-              <div className="flex flex-wrap gap-1" data-testid="element-status">
-                {statusChoices.map((opt) => {
-                  const active = (element.status ?? undefined) === opt.value
-                  return (
-                    <button
-                      key={opt.label}
-                      onClick={() => updateElement(element.id, { status: opt.value })}
-                      aria-pressed={active}
-                      aria-label={`Status: ${opt.label}`}
-                      className="flex items-center gap-1.5 rounded-md border px-2 py-1 text-[11px] font-medium transition-colors"
-                      style={{
-                        background: active ? 'var(--color-accent-active)' : 'var(--color-surface-2)',
-                        borderColor: active ? 'var(--color-accent)' : 'var(--color-border)',
-                        color: active ? 'var(--color-accent)' : 'var(--color-text-muted)',
-                        cursor: 'pointer',
-                      }}
-                    >
-                      <span
-                        style={{
-                          width: 8,
-                          height: 8,
-                          borderRadius: '50%',
-                          background: opt.color ?? 'transparent',
-                          border: opt.color ? '1px solid rgba(255,255,255,0.2)' : '1px dashed var(--color-border)',
-                          flexShrink: 0,
-                        }}
-                      />
-                      {opt.label}
-                    </button>
-                  )
-                })}
-              </div>
-            </div>
+            <StatusSelector
+              value={element.status}
+              options={statusChoices}
+              testId="element-status"
+              disabled={sourceReadOnly}
+              onChange={(status) => updateElement(element.id, { status })}
+            />
 
             {/* Owner */}
             <div>
@@ -659,8 +686,11 @@ function RelationshipProperties({ relationship, onClose }: { relationship: Relat
   const source = elementMap.get(relationship.sourceId)
   const dest = elementMap.get(relationship.destinationId)
   const safeUrl = relationship.url ? normalizeSafeExternalUrl(relationship.url) : null
+  const customStatuses = useSettingsStore((s) => s.customStatuses)
+  const statusChoices = useMemo(() => statusOptions(customStatuses, workspace), [customStatuses, workspace])
   // The store drops edits to a relationship from a read-only included file,
-  // so the perspectives editor must not offer them.
+  // so status and perspectives editors must not offer them.
+  const includedFile = relationship.sourcePath ? workspace?.includedFiles?.find((f) => f.path === relationship.sourcePath) : undefined
   const sourceReadOnly = !!workspace && isReadOnlySource(workspace, relationship.sourcePath)
   // Hiding takes the relationship out of the view's own list, so only a
   // relationship the view lists can be hidden. An `include *` view also
@@ -727,6 +757,26 @@ function RelationshipProperties({ relationship, onClose }: { relationship: Relat
           <FieldLabel>Technology</FieldLabel>
           <TechnologyField value={relationship.technology ?? ''} scope="relationship" placeholder="e.g. REST/HTTP, gRPC..." aria-label="Technology" onCommit={(v) => updateRelationship(relationship.id, { technology: v || undefined })} />
         </div>
+        {relationship.sourcePath && (
+          <div
+            data-relationship-source
+            data-read-only={sourceReadOnly ? 'true' : undefined}
+            title={sourceReadOnly
+              ? `Declared in ${relationship.sourcePath}. ${includedFile?.reason ? `This file is ${includedFile.reason}, so ` : ''}edits here can't be written back to it yet — change it in that file.`
+              : `Declared in ${relationship.sourcePath}. Edits are saved back to that file.`}
+            style={{ fontSize: 'var(--text-xxs)', color: sourceReadOnly ? 'var(--color-warning)' : 'var(--color-text-muted)', display: 'flex', alignItems: 'center', gap: 6 }}
+          >
+            <span style={{ overflow: 'hidden', textOverflow: 'ellipsis', whiteSpace: 'nowrap' }}>Defined in {relationship.sourcePath}</span>
+            {sourceReadOnly && <span style={{ flex: 'none', fontWeight: 600 }}>· read-only</span>}
+          </div>
+        )}
+        <StatusSelector
+          value={relationship.status}
+          options={statusChoices}
+          testId="relationship-status"
+          disabled={sourceReadOnly}
+          onChange={(status) => updateRelationship(relationship.id, { status })}
+        />
         <div>
           <FieldLabel>Interaction Style</FieldLabel>
           <div className="flex gap-1" data-testid="interaction-style">

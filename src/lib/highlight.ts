@@ -78,7 +78,16 @@ export function hasMatchingPerspective(
 }
 
 export function isHighlightedRel(rel: Relationship, f: HighlightFilters): boolean {
+  const statusesMode = f.statusesMode ?? 'any'
   const techsMode = f.techsMode ?? 'all'
+  if (f.statuses.length > 0) {
+    if (!rel.status) return false
+    if (statusesMode === 'all') {
+      if (!f.statuses.every((s) => rel.status === s)) return false
+    } else {
+      if (!f.statuses.includes(rel.status)) return false
+    }
+  }
   if (f.techs.length > 0 && !matchesTokenSet(techTokens(rel.technology), f.techs, techsMode)) return false
   if (f.perspective && !findPerspective(rel.perspectives, f.perspective)) return false
   return true

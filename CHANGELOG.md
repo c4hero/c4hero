@@ -53,6 +53,18 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
   back, so gaps are easy to spot. The interactive HTML export has the same
   Lens selector and lists perspectives in its details panel, and the OKF
   export writes them as a Perspectives section (TEA-406).
+- **Lifecycle status on relationships.** Relationships now support the same
+  open-vocabulary lifecycle status (`Live`, `Planned`, `Deprecated`, `Removed`,
+  plus custom statuses from settings or discovered anywhere in the workspace)
+  as elements, stored as a `"c4hero.status"` property in the relationship's
+  `properties { … }` block so Structurizr CLI round-trips it cleanly. The
+  inspector lets you set or clear a relationship's status (locked for read-only
+  included files), edges render a themed status dot with subtle lifecycle
+  styling (`Planned` dashed, `Deprecated`/`Removed` muted) across static, Zoom,
+  dynamic, and deployment views, and the Highlighter bar's Status filter counts
+  and highlights matching relationships too. Interactive HTML exports show
+  relationship status indicators, inspectable edge details, and status
+  filtering; OKF bundles include a `Status` column in relationship tables (TEA-410).
 
 ### Fixed
 

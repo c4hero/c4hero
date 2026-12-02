@@ -180,6 +180,9 @@ export interface UpdateRelationshipOp {
   id: string
   description?: string
   technology?: string
+  /** Lifecycle status. Must be one of the ElementStatus values; an invalid value
+   *  is dropped by the applier. */
+  status?: ElementStatus
 }
 
 export interface DeleteElementOp {

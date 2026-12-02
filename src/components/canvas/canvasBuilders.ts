@@ -605,11 +605,11 @@ export function buildEdges(
 
   // Build final edges with slot-assigned handles.
   // Highlight rules:
-  //   - Tech / Perspective filter active: edges that match get the bright ring.
+  //   - Tech / Status / Perspective filter active: edges that match get the bright ring.
   //   - Any facet active: edges whose source or target is faded also fade so
   //     focus stays on the highlighted subgraph.
   const active = highlightActive(filters)
-  const relFilterActive = filters.techs.length > 0 || !!filters.perspective
+  const relFilterActive = filters.techs.length > 0 || filters.statuses.length > 0 || !!filters.perspective
   const highlightedNodeIds = new Set(nodes.filter((n) => (n.data as { highlighted?: boolean })?.highlighted).map((n) => n.id))
   const edges: Edge[] = []
   for (let i = 0; i < edgeInfos.length; i++) {

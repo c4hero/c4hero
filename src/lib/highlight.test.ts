@@ -80,24 +80,42 @@ describe('isHighlighted (AND across facets, within-semantic per facet)', () => {
   })
 })
 
-describe('isHighlightedRel (Tech only)', () => {
+describe('isHighlightedRel (Status, Tech, Perspective)', () => {
   const rel: Relationship = {
     id: 'r1',
     sourceId: 'a',
     destinationId: 'b',
     technology: 'gRPC, HTTP/2',
+    status: 'Deprecated',
     tags: [],
     properties: {},
   }
-  it('relationships ignore tag/status/team filters', () => {
+  const relNoStatus: Relationship = {
+    id: 'r2',
+    sourceId: 'a',
+    destinationId: 'b',
+    technology: 'gRPC',
+    tags: [],
+    properties: {},
+  }
+  it('relationships ignore tag and team filters', () => {
     expect(isHighlightedRel(rel, { ...emptyFilters, tags: ['auth'] })).toBe(true)
-    expect(isHighlightedRel(rel, { ...emptyFilters, statuses: ['Live'] })).toBe(true)
     expect(isHighlightedRel(rel, { ...emptyFilters, teams: ['Platform'] })).toBe(true)
   })
-  it('relationships AND on tech', () => {
+  it('relationships match status filters in any/all modes', () => {
+    expect(isHighlightedRel(rel, { ...emptyFilters, statuses: ['Deprecated'] })).toBe(true)
+    expect(isHighlightedRel(rel, { ...emptyFilters, statuses: ['Live', 'Deprecated'] })).toBe(true)
+    expect(isHighlightedRel(rel, { ...emptyFilters, statuses: ['Live'] })).toBe(false)
+    expect(isHighlightedRel(relNoStatus, { ...emptyFilters, statuses: ['Live'] })).toBe(false)
+    expect(isHighlightedRel(rel, { ...emptyFilters, statuses: ['Deprecated'], statusesMode: 'all' })).toBe(true)
+    expect(isHighlightedRel(rel, { ...emptyFilters, statuses: ['Deprecated', 'Live'], statusesMode: 'all' })).toBe(false)
+  })
+  it('relationships AND on tech and across status + tech', () => {
     expect(isHighlightedRel(rel, { ...emptyFilters, techs: ['gRPC'] })).toBe(true)
     expect(isHighlightedRel(rel, { ...emptyFilters, techs: ['gRPC', 'HTTP/2'] })).toBe(true)
     expect(isHighlightedRel(rel, { ...emptyFilters, techs: ['gRPC', 'Kafka'] })).toBe(false)
+    expect(isHighlightedRel(rel, { ...emptyFilters, statuses: ['Deprecated'], techs: ['gRPC'] })).toBe(true)
+    expect(isHighlightedRel(rel, { ...emptyFilters, statuses: ['Live'], techs: ['gRPC'] })).toBe(false)
   })
 })
 

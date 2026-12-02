@@ -117,6 +117,7 @@ export const createRelationshipSlice: StateCreator<
     if ('interactionStyle' in patch && rel.interactionStyle !== patch.interactionStyle) { rel.interactionStyle = patch.interactionStyle; changed = true }
     if ('lineStyle' in patch && rel.lineStyle !== patch.lineStyle) { rel.lineStyle = patch.lineStyle; changed = true }
     if ('url' in patch && rel.url !== patch.url) { rel.url = patch.url; changed = true }
+    if ('status' in patch && rel.status !== patch.status) { rel.status = patch.status; changed = true }
     if (patch.tags !== undefined) {
       const tagsChanged = patch.tags.length !== rel.tags.length || patch.tags.some((t, i) => t !== rel.tags[i])
       if (tagsChanged) { rel.tags = patch.tags; changed = true }

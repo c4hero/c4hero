@@ -242,6 +242,26 @@ describe('highlight filters on deployment views', () => {
     expect(edges.length).toBeGreaterThan(0)
     expect(edges.every(e => e.className === 'c4-edge-highlighted' || e.className === 'c4-edge-faded')).toBe(true)
   })
+
+  it('propagates relationship status to derived instance edges and highlights them by status', () => {
+    const dsl = DEPLOYMENT_DSL.replace(
+      'web -> db "Reads from and writes to" "JDBC"',
+      'web -> db "Reads from and writes to" "JDBC" {\n                properties {\n                    "c4hero.status" "Deprecated"\n                }\n            }',
+    )
+    const { workspace: ws, errors } = parseDSL(dsl)
+    expect(errors).toHaveLength(0)
+    const view = deploymentView(ws)
+    const filters = { tags: [], statuses: ['Deprecated'], techs: [], teams: [] }
+    const nodes = buildDeploymentNodes(ws, view, filters, [])
+    const edges = buildEdges(ws, view, layout(nodes), filters)
+
+    const derived = edges.find(e => (e.data as { relationship?: { description?: string } })?.relationship?.description === 'Reads from and writes to')!
+    expect((derived.data as { relationship?: { status?: string } }).relationship?.status).toBe('Deprecated')
+    expect(derived.className).toBe('c4-edge-highlighted')
+
+    const explicit = edges.find(e => (e.data as { relationship?: { description?: string } })?.relationship?.description === 'Forwards requests to')!
+    expect(explicit.className).toBe('c4-edge-faded')
+  })
 })
 
 describe('technology logos on deployment boundaries (TEA-383)', () => {

@@ -446,3 +446,44 @@ describe('exportWorkspaceAsHtml — technology logos (TEA-384)', () => {
     expect(exportWorkspaceAsHtml(shop(), { techIcons })).toBe(html)
   })
 })
+
+describe('exportWorkspaceAsHtml — relationship lifecycle status', () => {
+  it('draws a status dot on edges, shows status in edge details, and filters edges by status', () => {
+    const ws = shop()
+    ws.model.relationships.find((r) => r.description === 'Reads from')!.status = 'Deprecated'
+    ws.model.relationships.find((r) => r.description === 'Browses')!.status = 'Planned'
+
+    const html = exportWorkspaceAsHtml(ws)
+    const { document, window } = dom(html)
+
+    // Context view has the implied Customer -> Shop edge with Planned status.
+    const contextEdge = document.querySelector('.stage[data-view="Context"] .edge')!
+    expect(contextEdge.getAttribute('data-status')).toBe('Planned')
+    const dot = contextEdge.querySelector('circle.e-status')!
+    expect(dot).not.toBeNull()
+    expect(dot.getAttribute('fill')).toBe('var(--color-status-planned)')
+    expect(dot.querySelector('title')!.textContent).toBe('Status: Planned')
+
+    // Clicking the edge opens the details panel with its Status row.
+    click(document, contextEdge)
+    const details = document.getElementById('details')!
+    expect(details.hidden).toBe(false)
+    expect(details.textContent).toContain('Relationship')
+    expect(details.textContent).toContain('Customer → Shop')
+    expect(details.textContent).toContain('Planned')
+
+    // Switch to Containers view and test the Status filter dropdown on edges.
+    click(document, document.querySelector('.tab[data-view="Containers"]')!)
+    const statusSelect = document.getElementById('status-filter') as HTMLSelectElement
+    expect(statusSelect).not.toBeNull()
+    statusSelect.value = 'Deprecated'
+    statusSelect.dispatchEvent(new window.Event('change'))
+
+    const containerEdges = [...document.querySelectorAll('.stage[data-view="Containers"] .edge')]
+    const deprecatedEdge = containerEdges.find((e) => e.getAttribute('data-status') === 'Deprecated')!
+    const plannedEdge = containerEdges.find((e) => e.getAttribute('data-status') === 'Planned')!
+    expect(deprecatedEdge.classList.contains('hit')).toBe(true)
+    expect(deprecatedEdge.classList.contains('dim')).toBe(false)
+    expect(plannedEdge.classList.contains('dim')).toBe(true)
+  })
+})

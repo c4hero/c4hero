@@ -47,14 +47,32 @@ describe('read-only included content (TEA-325)', () => {
     expect(ids).toEqual(['a', 'b'])
   })
 
-  it('blocks relationship edits and deletes owned by a read-only file', () => {
+  it('blocks relationship edits (including status) and deletes owned by a read-only file, while supporting status undo on root relationships', () => {
     const rel = store().workspace!.model.relationships.find((r) => r.description === 'Calls')!
-    store().updateRelationship(rel.id, { description: 'changed' })
-    expect(store().workspace!.model.relationships.find((r) => r.id === rel.id)!.description).toBe('Calls')
+    const undoBefore = store().undoStack.length
+    store().updateRelationship(rel.id, { description: 'changed', status: 'Deprecated' })
+    const roAfter = store().workspace!.model.relationships.find((r) => r.id === rel.id)!
+    expect(roAfter.description).toBe('Calls')
+    expect(roAfter.status).toBeUndefined()
+    expect(store().undoStack.length).toBe(undoBefore)
     store().deleteRelationship(rel.id)
     expect(store().workspace!.model.relationships.some((r) => r.id === rel.id)).toBe(true)
 
     const rootRel = store().workspace!.model.relationships.find((r) => r.description === 'Uses')!
+    store().updateRelationship(rootRel.id, { status: 'Planned' })
+    expect(store().workspace!.model.relationships.find((r) => r.id === rootRel.id)!.status).toBe('Planned')
+    const afterSetUndo = store().undoStack.length
+    // Setting the same status again is a no-op (no phantom undo snapshot).
+    store().updateRelationship(rootRel.id, { status: 'Planned' })
+    expect(store().undoStack.length).toBe(afterSetUndo)
+    // Clearing status works and is undoable.
+    store().updateRelationship(rootRel.id, { status: undefined })
+    expect(store().workspace!.model.relationships.find((r) => r.id === rootRel.id)!.status).toBeUndefined()
+    store().undo()
+    expect(store().workspace!.model.relationships.find((r) => r.id === rootRel.id)!.status).toBe('Planned')
+    store().undo()
+    expect(store().workspace!.model.relationships.find((r) => r.id === rootRel.id)!.status).toBeUndefined()
+
     store().deleteRelationship(rootRel.id)
     expect(store().workspace!.model.relationships.some((r) => r.id === rootRel.id)).toBe(false)
   })

@@ -89,17 +89,22 @@ export function parseCustomStatuses(raw: string): ElementStatus[] {
   return out
 }
 
-/** Statuses carried by elements in this workspace, in first-seen order. */
+/** Statuses carried by elements and relationships in this workspace, in first-seen order. */
 export function statusesInWorkspace(workspace: Workspace | null | undefined): ElementStatus[] {
   if (!workspace) return []
   const seen = new Set<string>()
   const out: ElementStatus[] = []
-  forEachElementHelper(workspace, (el) => {
-    const status = el.status
+  const record = (status: ElementStatus | undefined) => {
     if (status === undefined || seen.has(status)) return
     seen.add(status)
     out.push(status)
+  }
+  forEachElementHelper(workspace, (el) => {
+    record(el.status)
   })
+  for (const rel of workspace.model.relationships) {
+    record(rel.status)
+  }
   return out
 }
 

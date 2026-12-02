@@ -144,6 +144,7 @@ export function serializeContext(ws: Workspace): string {
         `${src} -> ${dst}`,
         r.description?.trim() || '(no description)',
         r.technology?.trim() || '-',
+        ...(r.status ? [`status: ${r.status}`] : []),
       ]
       lines.push(`  ${parts.join(' | ')}`)
     }
@@ -155,7 +156,8 @@ export function serializeContext(ws: Workspace): string {
 function formatElementLine(el: Person | SoftwareSystem | Container | Component): string {
   const technology = 'technology' in el && el.technology ? el.technology : '-'
   const description = el.description?.trim() || '(no description)'
-  return `${el.id} | ${el.type} | ${el.name} | ${technology} | ${description}`
+  const status = el.status ? ` | status: ${el.status}` : ''
+  return `${el.id} | ${el.type} | ${el.name} | ${technology} | ${description}${status}`
 }
 
 const VIEW_TYPE_LABELS: Record<View['type'], string> = {
@@ -243,11 +245,13 @@ export function serializeViewContext(ws: Workspace, view: View): string {
     lines.push('  (none)')
   } else {
     for (const r of onScreenRels) {
-      lines.push(`  ${r.id} | ${names.get(r.sourceId) ?? r.sourceId} -> ${names.get(r.destinationId) ?? r.destinationId} | ${r.description?.trim() || '(no description)'}`)
+      const status = r.status ? ` | status: ${r.status}` : ''
+      lines.push(`  ${r.id} | ${names.get(r.sourceId) ?? r.sourceId} -> ${names.get(r.destinationId) ?? r.destinationId} | ${r.description?.trim() || '(no description)'}${status}`)
     }
     for (const { sourceId, destinationId, relationship: r } of implied) {
       const from = `${names.get(r.sourceId) ?? r.sourceId} -> ${names.get(r.destinationId) ?? r.destinationId}`
-      lines.push(`  ${r.id} | ${names.get(sourceId) ?? sourceId} -> ${names.get(destinationId) ?? destinationId} | ${r.description?.trim() || '(no description)'} (implied by ${from})`)
+      const status = r.status ? ` | status: ${r.status}` : ''
+      lines.push(`  ${r.id} | ${names.get(sourceId) ?? sourceId} -> ${names.get(destinationId) ?? destinationId} | ${r.description?.trim() || '(no description)'}${status} (implied by ${from})`)
     }
   }
 

@@ -352,3 +352,41 @@ describe('buildEdges implied relationships in include * views (#230)', () => {
     expect(edgeLabels(ws, 'ContainersA')).toEqual(["Web -> Database 'Reads from'"])
   })
 })
+
+describe('buildEdges status highlighting', () => {
+  it('highlights relationships matching active status filters and fades non-matching ones', () => {
+    const ws = parsed(`workspace {
+      model {
+        a = softwareSystem "A"
+        b = softwareSystem "B"
+        c = softwareSystem "C"
+        a -> b "Legacy call" {
+          properties {
+            "c4hero.status" "Deprecated"
+          }
+        }
+        b -> c "Active call" {
+          properties {
+            "c4hero.status" "Live"
+          }
+        }
+      }
+      views {
+        systemLandscape "Land" { include * }
+      }
+    }`)
+    const view = ws.views.systemLandscapeViews[0]
+    const filters = { tags: [], statuses: ['Deprecated'], techs: [], teams: [] }
+    const nodes = buildNodes(ws, view, () => {}, filters, new Map(), new Set(), [])
+    const edges = buildEdges(ws, view, nodes, filters)
+
+    const legacy = edges.find((e) => (e.data as { relationship: Relationship }).relationship.description === 'Legacy call')!
+    const active = edges.find((e) => (e.data as { relationship: Relationship }).relationship.description === 'Active call')!
+
+    expect(legacy.className).toBe('c4-edge-highlighted')
+    expect((legacy.data as { highlighted?: boolean }).highlighted).toBe(true)
+    expect((legacy.data as { relationship: Relationship }).relationship.status).toBe('Deprecated')
+    expect(active.className).toBe('c4-edge-faded')
+    expect((active.data as { highlighted?: boolean }).highlighted).toBe(false)
+  })
+})

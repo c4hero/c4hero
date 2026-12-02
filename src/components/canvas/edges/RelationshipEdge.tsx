@@ -14,6 +14,7 @@ import { getEdgeLabelDensity, truncateEdgeLabel } from './relationshipEdgeLabels
 import { markerIdSuffix } from './edgeMarkers'
 import { useWorkspaceStore } from '@/store/workspace'
 import { findPerspective, perspectiveBadgeText, perspectiveColor } from '@/lib/perspectives'
+import { statusColor } from '@/lib/elementStatus'
 
 interface RelationshipEdgeData {
   sourceScale?: number
@@ -73,6 +74,8 @@ function RelationshipEdge({
   const emphasized = !!selected
   const isAsync = relationship?.interactionStyle === 'Asynchronous'
   const lineStyle = relationship?.lineStyle
+  const status = relationship?.status
+  const statusTint = status ? statusColor(status) : undefined
 
   const [sourceX, sourceY] = snapToNode(rawSrcX, rawSrcY, sourcePosition, sourceHandleId && handleSlot(sourceHandleId) !== CENTER_SLOT ? 3 : SRC_OFFSET, data?.sourceScale ?? 1)
   const [targetX, targetY] = snapToNode(rawTgtX, rawTgtY, targetPosition, TGT_OFFSET, data?.targetScale ?? 1)
@@ -109,7 +112,12 @@ function RelationshipEdge({
   const arrowId = `c4-arrow-${markerSuffix}`
   const dotId = `c4-dot-${markerSuffix}`
   const strokeWidth = (emphasized ? 2 : (relStyle?.thickness ?? 1.5)) * semanticScale
-  const isDashed = isAsync || (relStyle?.dashed ?? false)
+  const isDashed = isAsync || (relStyle?.dashed ?? (status === 'Planned'))
+  const statusOpacity = relStyle?.opacity !== undefined
+    ? 1
+    : status === 'Removed' ? 0.55
+    : status === 'Deprecated' ? 0.78
+    : 1
 
   const [hovered, setHovered] = useState(false)
   const technologyTokens = useMemo(
@@ -180,7 +188,7 @@ function RelationshipEdge({
           strokeWidth,
           strokeDasharray: isDashed ? `${6 * semanticScale} ${4 * semanticScale}` : undefined,
           ...edgeStyle,
-          opacity: Number(edgeStyle?.opacity ?? relStyle?.opacity ?? 1) * (data?.semanticAlpha ?? 1),
+          opacity: Number(edgeStyle?.opacity ?? relStyle?.opacity ?? 1) * statusOpacity * (data?.semanticAlpha ?? 1),
         }}
         markerStart={`url(#${dotId})`}
         markerEnd={`url(#${arrowId})`}
@@ -214,8 +222,8 @@ function RelationshipEdge({
           </div>
         </EdgeLabelRenderer>
       )}
-      {/* Label — shown when description, technology, or an active perspective match is present */}
-      {(effectiveDescription || relationship?.technology || matchedPerspective) && (
+      {/* Label — shown when description, technology, status, or an active perspective match is present */}
+      {(effectiveDescription || relationship?.technology || status || matchedPerspective) && (
         <EdgeLabelRenderer>
           <div
             className="nodrag nopan pointer-events-auto"
@@ -223,6 +231,7 @@ function RelationshipEdge({
             data-relationship-label={id}
             data-relationship-description={effectiveDescription ?? ''}
             data-relationship-technology={relationship?.technology ?? ''}
+            data-relationship-status={status ?? undefined}
             style={{
               position: 'absolute',
               transform: `translate(-50%, -50%) translate(${labelX}px, ${labelY}px) scale(${semanticScale})`,
@@ -244,7 +253,7 @@ function RelationshipEdge({
               wordBreak: 'break-word',
             }}
           >
-            {descriptionText && (
+            {descriptionText ? (
               <span
                 className="text-[11px]"
                 title={labelDensity === 'compact' ? relationship?.description : undefined}
@@ -253,9 +262,57 @@ function RelationshipEdge({
                   overflowWrap: 'anywhere',
                   wordBreak: 'break-word',
                   maxWidth: '100%',
+                  ...(status === 'Removed' ? { textDecoration: 'line-through', opacity: 0.75 } : {}),
+                  ...(status ? { display: 'inline-flex', alignItems: 'center', gap: 5 } : {}),
                 }}
               >
+                {status && statusTint && (
+                  <span
+                    data-testid="relationship-status-dot"
+                    data-status={status}
+                    title={status}
+                    role="img"
+                    aria-label={`Status: ${status}`}
+                    style={{
+                      width: 7,
+                      height: 7,
+                      borderRadius: '50%',
+                      background: statusTint,
+                      border: '1px solid rgba(255,255,255,0.2)',
+                      flexShrink: 0,
+                    }}
+                  />
+                )}
                 {descriptionText}
+              </span>
+            ) : status && statusTint && (
+              <span
+                style={{
+                  display: 'inline-flex',
+                  alignItems: 'center',
+                  gap: 5,
+                  fontSize: 10,
+                  fontWeight: 600,
+                  color: 'var(--canvas-label-color, var(--color-text-secondary))',
+                  ...(status === 'Removed' ? { textDecoration: 'line-through', opacity: 0.75 } : {}),
+                }}
+              >
+                <span
+                  data-testid="relationship-status-dot"
+                  data-status={status}
+                  title={status}
+                  role="img"
+                  aria-label={`Status: ${status}`}
+                  style={{
+                    width: 7,
+                    height: 7,
+                    borderRadius: '50%',
+                    background: statusTint,
+                    border: '1px solid rgba(255,255,255,0.2)',
+                    flexShrink: 0,
+                  }}
+                />
+                {status}
               </span>
             )}
             {technologyTokens.length > 0 && (
@@ -346,6 +403,21 @@ function RelationshipEdge({
             {effectiveDescription && (
               <div className="text-[11px] font-medium" style={{ color: 'var(--color-text-primary)' }}>
                 {order ? `${order}. ${effectiveDescription}` : effectiveDescription}
+              </div>
+            )}
+            {status && statusTint && (
+              <div className="flex items-center gap-1.5 mt-1 text-[10px] font-medium" style={{ color: 'var(--color-text-secondary)' }}>
+                <span
+                  style={{
+                    width: 7,
+                    height: 7,
+                    borderRadius: '50%',
+                    background: statusTint,
+                    border: '1px solid rgba(255,255,255,0.2)',
+                    flexShrink: 0,
+                  }}
+                />
+                <span>{status}</span>
               </div>
             )}
             {technologyTokens.length > 0 && (
