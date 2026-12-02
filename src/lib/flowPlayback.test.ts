@@ -5,6 +5,7 @@ import {
   compareStepOrder,
   computePlaybackVisuals,
   nextPlaybackSpeedMs,
+  laneLetter,
   playbackSpeedLabel,
 } from './flowPlayback'
 
@@ -162,10 +163,21 @@ describe('playback speed helpers', () => {
     expect(playbackSpeedLabel(2500)).toBe('1×')
     expect(nextPlaybackSpeedMs(2500)).toBe(1500)
     expect(playbackSpeedLabel(1500)).toBe('1.5×')
-    expect(nextPlaybackSpeedMs(1500)).toBe(4000)
+    expect(nextPlaybackSpeedMs(1500)).toBe(1000)
+    expect(playbackSpeedLabel(1000)).toBe('2×')
+    expect(nextPlaybackSpeedMs(1000)).toBe(4000)
     expect(playbackSpeedLabel(4000)).toBe('0.5×')
     expect(nextPlaybackSpeedMs(4000)).toBe(2500)
     expect(nextPlaybackSpeedMs(9999)).toBe(2500)
     expect(playbackSpeedLabel(9999)).toBe('1×')
+  })
+})
+
+describe('laneLetter', () => {
+  it('labels parallel branches a, b, c … and keeps going past z', () => {
+    expect(laneLetter(0)).toBe('a')
+    expect(laneLetter(2)).toBe('c')
+    expect(laneLetter(25)).toBe('z')
+    expect(laneLetter(26)).toBe('aa')
   })
 })

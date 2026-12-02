@@ -139,6 +139,9 @@ export default function FloatingToolRail() {
 
 
   if (!workspace) return null
+  // On phones the rail sits on the bottom edge, where the Flow Playback sheet
+  // goes. Playback has its own controls (and its own exit), so step aside.
+  if (breakpoint === 'mobile' && flowPlaybackActive) return null
 
   const view = editingView(workspace, activeViewKey, rendererMode)
   const currentDirection = view?.autoLayout?.direction ?? 'TB'

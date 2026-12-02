@@ -199,6 +199,34 @@ describe('dynamic step editing', () => {
     useWorkspaceStore.getState().deleteDynamicStep('Flow', 0)
     expect(view().relationships.map(r => r.order)).toEqual(['1', '1', '2'])
   })
+
+  it('adds a branch to a parallel step in the middle of the flow', () => {
+    useWorkspaceStore.getState().addDynamicStep('Flow', idOf('Api'), idOf('Other'), 'Fanout', { parallel: true })
+    useWorkspaceStore.getState().addDynamicStep('Flow', idOf('Api'), idOf('Web'), 'Responds')
+    expect(view().relationships.map(r => r.order)).toEqual(['1', '2', '2', '3'])
+
+    // Branch into step 2 (indexes 1..2): lands after its last branch, keeps 3 last.
+    useWorkspaceStore.getState().addDynamicStep('Flow', idOf('Web'), idOf('User'), 'Shows spinner', { parallelWithIndex: 1 })
+    expect(view().relationships.map(r => r.order)).toEqual(['1', '2', '2', '2', '3'])
+    expect(view().relationships[3].description).toBe('Shows spinner')
+    expect(view().relationships[4].description).toBe('Responds')
+  })
+
+  it('ungroups a whole parallel step in one undoable edit', () => {
+    useWorkspaceStore.getState().addDynamicStep('Flow', idOf('Api'), idOf('Other'), 'Fanout', { parallel: true })
+    useWorkspaceStore.getState().addDynamicStep('Flow', idOf('Web'), idOf('User'), 'Shows spinner', { parallel: true })
+    useWorkspaceStore.getState().addDynamicStep('Flow', idOf('Api'), idOf('Web'), 'Responds')
+    expect(view().relationships.map(r => r.order)).toEqual(['1', '2', '2', '2', '3'])
+
+    useWorkspaceStore.getState().ungroupDynamicStepGroup('Flow', 2)
+    expect(view().relationships.map(r => r.order)).toEqual(['1', '2', '3', '4', '5'])
+    useWorkspaceStore.getState().undo()
+    expect(view().relationships.map(r => r.order)).toEqual(['1', '2', '2', '2', '3'])
+
+    // A step outside any group is left alone.
+    useWorkspaceStore.getState().ungroupDynamicStepGroup('Flow', 0)
+    expect(view().relationships.map(r => r.order)).toEqual(['1', '2', '2', '2', '3'])
+  })
 })
 
 describe('flow playback state', () => {

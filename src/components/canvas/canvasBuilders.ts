@@ -10,7 +10,7 @@ import { CENTER_SLOT, handleId, pickSlots, type Side } from './handleSlots'
 import { buildDeploymentLayoutClusters, buildDeploymentBoundaryNodes } from './deploymentBuilders'
 import { deploymentViewRelationships } from '@/lib/deployment'
 import { wildcardImpliedRelationships } from '@/lib/dsl/wildcard'
-import type { PlaybackVisuals } from '@/lib/flowPlayback'
+import { laneLetter, type PlaybackVisuals } from '@/lib/flowPlayback'
 import type { ModelElement, ElementStyle, RelationshipStyle, View, Workspace } from '@/types/model'
 
 import { buildDiagramStyleIndex, getElementStyle } from '@/lib/elementStyles'
@@ -496,6 +496,11 @@ export function buildEdges(
     rel: NonNullable<ReturnType<typeof relationshipMap.get>>
     order?: string
     stepDescription?: string
+    /** Dynamic views: a response step travelling back over a relationship. */
+    response?: boolean
+    /** Dynamic views: display-only branch letter ("a", "b"…) when several
+     *  steps share this step's order (a parallel step). */
+    lane?: string
     implied?: boolean
   }
 
@@ -513,6 +518,8 @@ export function buildEdges(
     targetId: string
     order?: string
     stepDescription?: string
+    response?: boolean
+    lane?: string
     implied?: boolean
   }
   const drawn: DrawnRel[] = []
@@ -521,6 +528,17 @@ export function buildEdges(
       drawn.push({ rel, edgeId: rel.id, sourceId: rel.sourceId, targetId: rel.destinationId })
     }
   } else {
+    // Parallel steps share an order: letter each branch in step order.
+    const branchesByOrder = new Map<string, number>()
+    const laneByStep = new Map<number, number>()
+    if (view.type === 'dynamic') {
+      view.relationships.forEach((viewRel, stepIndex) => {
+        if (viewRel.order === undefined) return
+        const n = branchesByOrder.get(viewRel.order) ?? 0
+        laneByStep.set(stepIndex, n)
+        branchesByOrder.set(viewRel.order, n + 1)
+      })
+    }
     view.relationships.forEach((viewRel, stepIndex) => {
       const rel = relationshipMap.get(viewRel.id)
       if (!rel) return
@@ -536,6 +554,10 @@ export function buildEdges(
         targetId,
         order: viewRel.order,
         stepDescription: viewRel.description,
+        response: viewRel.response ? true : undefined,
+        lane: viewRel.order !== undefined && (branchesByOrder.get(viewRel.order) ?? 0) > 1
+          ? laneLetter(laneByStep.get(stepIndex) ?? 0)
+          : undefined,
       })
     })
     for (const implied of wildcardImpliedRelationships(workspace.model, view)) {
@@ -573,6 +595,8 @@ export function buildEdges(
       // Dynamic views: the ordered interaction label and per-step description.
       order: d.order,
       stepDescription: d.stepDescription,
+      response: d.response,
+      lane: d.lane,
       implied: d.implied,
     })
   }
@@ -653,6 +677,8 @@ export function buildEdges(
         playbackState,
         order: e.order,
         stepDescription: e.stepDescription,
+        response: e.response,
+        lane: e.lane,
         implied: e.implied,
       },
       className,

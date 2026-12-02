@@ -907,15 +907,21 @@ function renderDocument({ title, background, views, data, generator, techIcons, 
     ? `<select id="lens" aria-label="Perspective lens"><option value="">Lens: All</option>${perspectives.map((p) => `<option value="${escapeHtml(p)}">${escapeHtml(p)}</option>`).join('')}</select>`
     : ''
   const hasFlow = views.some((v) => v.flow && v.flow.length > 0)
+  // Mirrors the in-app Flow Playback bar: step heading, description-first
+  // captions, a step track, icon transport and a Done button.
+  const flowIcon = (path: string) =>
+    `<svg width="18" height="18" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true">${path}</svg>`
   const flowBar = hasFlow
     ? '<div id="flow-bar" class="flow-bar" hidden role="region" aria-label="Flow playback">' +
-      '<div class="flow-head"><span id="flow-badge" class="flow-badge"></span><span id="flow-parallel" class="flow-parallel" hidden></span><span id="flow-counter" class="flow-counter"></span></div>' +
-      '<div id="flow-caption" class="flow-caption"></div>' +
+      '<div class="flow-head"><span><span id="flow-badge" class="flow-badge"></span><span id="flow-counter" class="flow-counter"></span></span><span id="flow-parallel" class="flow-parallel" hidden></span></div>' +
+      '<ol id="flow-caption" class="flow-caption"></ol>' +
+      '<div id="flow-track" class="flow-track" role="group" aria-label="Flow steps"></div>' +
       '<div class="flow-controls">' +
-      '<button type="button" id="flow-prev">Prev</button>' +
-      '<button type="button" id="flow-play" class="flow-primary">Play</button>' +
-      '<button type="button" id="flow-next">Next</button>' +
-      '<button type="button" id="flow-reset">Show all</button>' +
+      `<button type="button" id="flow-prev" class="flow-icon" aria-label="Previous step" title="Previous step">${flowIcon('<path d="m15 18-6-6 6-6"/>')}</button>` +
+      `<button type="button" id="flow-play" class="flow-primary" aria-label="Play flow" title="Play"><span id="flow-play-icon">${flowIcon('<polygon points="6 3 20 12 6 21 6 3" fill="currentColor" stroke="none"/>')}</span><span id="flow-pause-icon" hidden>${flowIcon('<rect x="6" y="4" width="4" height="16" rx="1" fill="currentColor" stroke="none"/><rect x="14" y="4" width="4" height="16" rx="1" fill="currentColor" stroke="none"/>')}</span></button>` +
+      `<button type="button" id="flow-next" class="flow-icon" aria-label="Next step" title="Next step">${flowIcon('<path d="m9 18 6-6-6-6"/>')}</button>` +
+      '<span class="flow-spacer"></span>' +
+      '<button type="button" id="flow-reset" class="flow-done" aria-label="Exit flow playback" title="Exit playback (Esc)">Done</button>' +
       '</div></div>'
     : ''
 
@@ -1036,32 +1042,47 @@ body {
 .edge.flow-dim { opacity: 0.14; }
 .flow-bar {
   position: absolute; left: 50%; bottom: 14px; transform: translateX(-50%);
-  width: min(560px, calc(100% - 28px)); padding: 10px 12px; border-radius: 10px;
+  width: min(620px, calc(100% - 28px)); padding: 12px 0 0; border-radius: 12px;
   background: var(--panel); border: 1px solid var(--border);
   box-shadow: 0 8px 24px rgba(0, 0, 0, 0.35);
-  display: flex; flex-direction: column; gap: 6px;
+  display: flex; flex-direction: column; gap: 8px;
 }
 .flow-bar[hidden] { display: none; }
-.flow-head { display: flex; align-items: center; gap: 6px; font-size: 11px; }
-.flow-badge {
-  display: inline-flex; align-items: center; padding: 1px 8px; border-radius: 999px;
-  background: var(--accent); color: #0a0f14; font-weight: 700;
-}
+.flow-head { display: flex; align-items: center; gap: 8px; padding: 0 16px; font-size: 12px; }
+.flow-badge { font-weight: 700; color: var(--text); }
+.flow-counter { color: var(--muted); font-variant-numeric: tabular-nums; }
 .flow-parallel {
-  display: inline-flex; align-items: center; padding: 1px 7px; border-radius: 999px;
-  border: 1px solid var(--accent); color: var(--accent); font-weight: 650; font-size: 10px;
+  display: inline-flex; align-items: center; height: 20px; padding: 0 8px; border-radius: 999px;
+  background: color-mix(in srgb, var(--accent) 14%, transparent); color: var(--accent); font-weight: 650; font-size: 11px;
 }
 .flow-parallel[hidden] { display: none; }
-.flow-counter { margin-left: auto; color: var(--muted); font-variant-numeric: tabular-nums; }
-.flow-caption { font-size: 12px; color: var(--text); display: flex; flex-direction: column; gap: 2px; max-height: 76px; overflow: auto; }
-.flow-caption-muted { color: var(--muted); }
-.flow-controls { display: flex; align-items: center; gap: 6px; flex-wrap: wrap; }
-.flow-controls button {
-  font: inherit; font-size: 12px; padding: 4px 10px; border-radius: 6px;
-  border: 1px solid var(--border); background: transparent; color: var(--text); cursor: pointer;
+.flow-caption { list-style: none; margin: 0; padding: 0 16px; display: flex; flex-direction: column; gap: 7px; max-height: 132px; overflow: auto; }
+.flow-caption li { display: flex; gap: 10px; align-items: flex-start; }
+.flow-lane {
+  width: 18px; height: 18px; flex-shrink: 0; border-radius: 5px; display: inline-flex; align-items: center; justify-content: center;
+  font-size: 10px; font-weight: 700; background: color-mix(in srgb, var(--accent) 16%, transparent); color: var(--accent);
 }
-.flow-controls button.flow-primary { background: var(--accent); border-color: var(--accent); color: #0a0f14; font-weight: 650; }
-.flow-controls button:disabled { opacity: 0.4; cursor: default; }
+.flow-desc { display: block; font-size: 14px; font-weight: 600; color: var(--text); }
+.flow-route { display: block; font-size: 12px; color: var(--muted); }
+.flow-caption-muted { color: var(--muted); font-size: 12px; }
+.flow-track { display: grid; gap: 4px; padding: 0 16px; }
+.flow-track[hidden] { display: none; }
+.flow-seg { height: 16px; padding: 0; border: 0; background: none; cursor: pointer; display: flex; align-items: center; }
+.flow-seg span { display: block; width: 100%; height: 4px; border-radius: 2px; background: color-mix(in srgb, var(--muted) 30%, transparent); }
+.flow-seg.visited span { background: var(--accent); opacity: 0.6; }
+.flow-seg.current span { background: var(--accent); }
+.flow-controls { display: flex; align-items: center; gap: 6px; padding: 0 12px 12px; }
+.flow-controls button {
+  font: inherit; font-size: 12px; border-radius: 8px; border: 1px solid transparent;
+  background: transparent; color: var(--text); cursor: pointer;
+  display: inline-flex; align-items: center; justify-content: center;
+}
+.flow-controls .flow-icon { width: 40px; height: 40px; }
+.flow-controls .flow-icon:hover { background: color-mix(in srgb, var(--muted) 14%, transparent); }
+.flow-controls button.flow-primary { width: 44px; height: 44px; border-radius: 999px; background: var(--accent); color: #0a0f14; }
+.flow-controls .flow-done { height: 32px; padding: 0 14px; border-color: var(--border); font-weight: 600; }
+.flow-spacer { flex: 1; }
+.flow-controls button:disabled { opacity: 0.35; cursor: default; }
 .details {
   position: absolute; top: 62px; right: 14px; width: min(300px, 42vw); max-height: 70%;
   overflow: auto; padding: 12px 14px; border-radius: 10px;
@@ -1118,6 +1139,9 @@ const VIEWER_SCRIPT = `
   var flowPlay = document.getElementById('flow-play');
   var flowNext = document.getElementById('flow-next');
   var flowReset = document.getElementById('flow-reset');
+  var flowTrack = document.getElementById('flow-track');
+  var flowPlayIcon = document.getElementById('flow-play-icon');
+  var flowPauseIcon = document.getElementById('flow-pause-icon');
   var history = [];
   var current = null;
   var pan = {};
@@ -1211,6 +1235,13 @@ const VIEWER_SCRIPT = `
     }
   }
 
+  function setPlayIcon(playing) {
+    flowPlayIcon.hidden = playing;
+    flowPauseIcon.hidden = !playing;
+    flowPlay.setAttribute('aria-label', playing ? 'Pause flow' : 'Play flow');
+    flowPlay.title = playing ? 'Pause' : 'Play';
+  }
+
   function renderFlow() {
     if (!flowBar) return;
     var frames = currentFlowFrames();
@@ -1222,13 +1253,18 @@ const VIEWER_SCRIPT = `
     }
     flowBar.hidden = false;
     if (!flow.active) {
-      flowBadge.textContent = 'Flow';
+      flowBadge.textContent = '';
       flowParallel.hidden = true;
       flowCounter.textContent = frames.length + (frames.length === 1 ? ' step' : ' steps');
-      flowCaption.textContent = 'Step through interactions or press Play.';
+      flowCaption.textContent = '';
+      var hint = document.createElement('li');
+      hint.className = 'flow-caption-muted';
+      hint.textContent = 'Step through the interactions, or press Play.';
+      flowCaption.appendChild(hint);
+      flowTrack.hidden = true;
       flowPrev.disabled = true;
       flowNext.disabled = false;
-      flowPlay.textContent = 'Play';
+      setPlayIcon(false);
       flowPlay.disabled = frames.length === 0;
       flowReset.disabled = true;
       return;
@@ -1238,23 +1274,53 @@ const VIEWER_SCRIPT = `
     var frame = frames[idx];
     flowBadge.textContent = 'Step ' + frame.order;
     if (frame.steps.length > 1) {
-      flowParallel.textContent = 'Parallel (' + frame.steps.length + ')';
+      flowParallel.textContent = frame.steps.length + ' at once';
       flowParallel.hidden = false;
     } else {
       flowParallel.hidden = true;
     }
-    flowCounter.textContent = (idx + 1) + ' / ' + frames.length;
+    flowCounter.textContent = ' of ' + frames.length;
     flowCaption.textContent = '';
     for (var s = 0; s < frame.steps.length; s++) {
       var st = frame.steps[s];
-      var lineEl = document.createElement('div');
-      var text = st.fromName + ' \\u2192 ' + st.toName + (st.description ? ': ' + st.description : '');
-      lineEl.textContent = text;
-      flowCaption.appendChild(lineEl);
+      var item = document.createElement('li');
+      if (frame.steps.length > 1) {
+        var laneEl = document.createElement('span');
+        laneEl.className = 'flow-lane';
+        laneEl.textContent = String.fromCharCode(97 + (s % 26));
+        item.appendChild(laneEl);
+      }
+      var body = document.createElement('div');
+      var route = (st.response ? '\\u21a9 ' : '') + st.fromName + ' \\u2192 ' + st.toName;
+      var descEl = document.createElement('span');
+      descEl.className = 'flow-desc';
+      descEl.textContent = st.description || route;
+      body.appendChild(descEl);
+      if (st.description) {
+        var routeEl = document.createElement('span');
+        routeEl.className = 'flow-route';
+        routeEl.textContent = route;
+        body.appendChild(routeEl);
+      }
+      item.appendChild(body);
+      flowCaption.appendChild(item);
+    }
+    flowTrack.hidden = false;
+    flowTrack.style.gridTemplateColumns = 'repeat(' + frames.length + ', minmax(0, 1fr))';
+    flowTrack.textContent = '';
+    for (var t = 0; t < frames.length; t++) {
+      var seg = document.createElement('button');
+      seg.type = 'button';
+      seg.className = 'flow-seg' + (t === idx ? ' current' : t < idx ? ' visited' : '');
+      seg.setAttribute('data-frame', String(t));
+      seg.setAttribute('aria-label', 'Go to step ' + frames[t].order);
+      if (t === idx) seg.setAttribute('aria-current', 'step');
+      seg.appendChild(document.createElement('span'));
+      flowTrack.appendChild(seg);
     }
     flowPrev.disabled = idx === 0;
     flowNext.disabled = idx >= frames.length - 1;
-    flowPlay.textContent = flow.playing ? 'Pause' : 'Play';
+    setPlayIcon(flow.playing);
     flowPlay.disabled = frames.length <= 1;
     flowReset.disabled = false;
 
@@ -1526,6 +1592,15 @@ const VIEWER_SCRIPT = `
       }
       renderFlow();
       if (flow.playing) scheduleFlowTick();
+    });
+    flowTrack.addEventListener('click', function (event) {
+      var seg = event.target && event.target.closest ? event.target.closest('[data-frame]') : null;
+      if (!seg) return;
+      stopFlowTimer();
+      flow.playing = false;
+      flow.active = true;
+      flow.index = Number(seg.getAttribute('data-frame')) || 0;
+      renderFlow();
     });
     flowReset.addEventListener('click', function () {
       stopFlowTimer();

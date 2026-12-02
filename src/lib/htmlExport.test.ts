@@ -506,7 +506,9 @@ workspace "FlowShop" {
     // Step 1: cust -> web active, others dimmed
     click(document, document.getElementById('flow-next')!)
     expect(document.getElementById('flow-badge')!.textContent).toBe('Step 1')
-    expect(document.getElementById('flow-caption')!.textContent).toContain('Customer → Web App: Clicks pay')
+    expect(document.getElementById('flow-caption')!.querySelector('.flow-desc')!.textContent).toBe('Clicks pay')
+    expect(document.getElementById('flow-caption')!.querySelector('.flow-route')!.textContent).toBe('Customer → Web App')
+    expect(document.getElementById('flow-counter')!.textContent).toBe(' of 3')
     expect(stage.querySelector('.node[data-id="cust"]')!.classList.contains('flow-active')).toBe(true)
     expect(stage.querySelector('.node[data-id="web"]')!.classList.contains('flow-active')).toBe(true)
     expect(stage.querySelector('.node[data-id="db"]')!.classList.contains('flow-dim')).toBe(true)
@@ -515,7 +517,8 @@ workspace "FlowShop" {
     click(document, document.getElementById('flow-next')!)
     expect(document.getElementById('flow-badge')!.textContent).toBe('Step 2')
     expect((document.getElementById('flow-parallel') as HTMLElement).hidden).toBe(false)
-    expect(document.getElementById('flow-parallel')!.textContent).toBe('Parallel (2)')
+    expect(document.getElementById('flow-parallel')!.textContent).toBe('2 at once')
+    expect(document.querySelectorAll('#flow-caption .flow-lane')).toHaveLength(2)
     expect(stage.querySelectorAll('.edge.flow-active')).toHaveLength(2)
     expect(stage.querySelector('.node[data-id="api"]')!.classList.contains('flow-active')).toBe(true)
     expect(stage.querySelector('.node[data-id="db"]')!.classList.contains('flow-active')).toBe(true)
@@ -524,6 +527,13 @@ workspace "FlowShop" {
 
     // Prev returns to step 1
     click(document, document.getElementById('flow-prev')!)
+    expect(document.getElementById('flow-badge')!.textContent).toBe('Step 1')
+
+    // The step track jumps straight to a step
+    expect(document.querySelectorAll('#flow-track .flow-seg')).toHaveLength(3)
+    click(document, document.querySelector('#flow-track .flow-seg[data-frame="2"]')!)
+    expect(document.getElementById('flow-badge')!.textContent).toBe('Step 3')
+    click(document, document.querySelector('#flow-track .flow-seg[data-frame="0"]')!)
     expect(document.getElementById('flow-badge')!.textContent).toBe('Step 1')
 
     // Escape exits active playback and removes dimming

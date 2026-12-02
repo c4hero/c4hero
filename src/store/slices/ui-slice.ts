@@ -43,6 +43,7 @@ export type UiSlice = Pick<WorkspaceState,
   | 'startFlowPlayback' | 'stopFlowPlayback' | 'setFlowPlaybackFrame'
   | 'setFlowPlaybackPlaying' | 'toggleFlowPlaybackPlaying'
   | 'nextFlowPlaybackFrame' | 'prevFlowPlaybackFrame' | 'setFlowPlaybackSpeedMs'
+  | 'flowPlaybackLoop' | 'setFlowPlaybackLoop'
 >
 
 export const createUiSlice: StateCreator<
@@ -87,6 +88,7 @@ export const createUiSlice: StateCreator<
   flowPlaybackFrameIndex: 0,
   flowPlaybackPlaying: false,
   flowPlaybackSpeedMs: DEFAULT_FLOW_PLAYBACK_SPEED_MS,
+  flowPlaybackLoop: false,
 
   toggleLeftPanel: () => set((s) => { s.leftPanelOpen = !s.leftPanelOpen }),
   toggleRightPanel: () => set((s) => { s.rightPanelOpen = !s.rightPanelOpen }),
@@ -253,7 +255,7 @@ export const createUiSlice: StateCreator<
     if (s.flowPlaybackFrameIndex < frames.length - 1) {
       s.flowPlaybackFrameIndex += 1
       if (!fromTimer) s.flowPlaybackPlaying = false
-      else if (s.flowPlaybackFrameIndex >= frames.length - 1) s.flowPlaybackPlaying = false
+      else if (s.flowPlaybackFrameIndex >= frames.length - 1 && !s.flowPlaybackLoop) s.flowPlaybackPlaying = false
     } else {
       s.flowPlaybackPlaying = false
     }
@@ -266,4 +268,5 @@ export const createUiSlice: StateCreator<
     }
   }),
   setFlowPlaybackSpeedMs: (ms) => set({ flowPlaybackSpeedMs: ms }),
+  setFlowPlaybackLoop: (loop) => set({ flowPlaybackLoop: loop }),
 })

@@ -1,40 +1,67 @@
-import { useEffect, useMemo } from 'react'
+import { useEffect, useMemo, useRef, useState } from 'react'
 import {
+  Check,
   ChevronLeft,
   ChevronRight,
   CornerUpLeft,
   GitFork,
+  MoreHorizontal,
   Pause,
   Play,
   RotateCcw,
-  X,
 } from 'lucide-react'
 import { useWorkspaceStore, getActiveView } from '@/store/workspace'
 import {
   buildFlowFrames,
-  nextPlaybackSpeedMs,
-  playbackSpeedLabel,
+  FLOW_PLAYBACK_SPEEDS,
+  laneLetter,
+  type FlowFrame,
 } from '@/lib/flowPlayback'
 import { announce } from '@/lib/announce'
 import { useBreakpoint } from '@/hooks/useBreakpoint'
 
-const ctrlBtnStyle: React.CSSProperties = {
-  width: 30,
-  height: 30,
+const CURRENT_COLOR = 'var(--canvas-selection, var(--color-accent))'
+
+const iconBtn = (size: number): React.CSSProperties => ({
+  width: size,
+  height: size,
   display: 'inline-flex',
   alignItems: 'center',
   justifyContent: 'center',
+  flexShrink: 0,
   borderRadius: 'var(--radius-sm)',
   border: 'none',
   background: 'transparent',
-  color: 'var(--color-text-secondary)',
+  color: 'var(--color-text-primary)',
   cursor: 'pointer',
-  transition: 'background 0.12s, color 0.12s',
+  transition: 'background 0.12s, color 0.12s, opacity 0.12s',
+})
+
+/** Speeds sorted slow → fast for the speed menu. */
+const SPEED_OPTIONS = [...FLOW_PLAYBACK_SPEEDS].sort((a, b) => b.ms - a.ms)
+
+/** Milliseconds left until the autoplay timer advances, refreshed a few times
+ *  a second while playing. `null` when nothing is scheduled. */
+function useCountdown(running: boolean, durationMs: number, resetKey: string): number | null {
+  const [left, setLeft] = useState<number | null>(null)
+  useEffect(() => {
+    if (!running) return
+    const start = Date.now()
+    const tick = () => setLeft(Math.max(0, durationMs - (Date.now() - start)))
+    const first = window.setTimeout(tick, 0)
+    const timer = window.setInterval(tick, 200)
+    return () => {
+      window.clearTimeout(first)
+      window.clearInterval(timer)
+    }
+  }, [running, durationMs, resetKey])
+  return running ? left : null
 }
 
-/** Floating bottom playback bar for dynamic views. Docked at bottom-center
- *  (replacing BottomHighlighterBar while active so the two never overlap) and
- *  tagged with `data-canvas-fit-chrome="bottom"` so Zoom-to-fit reserves room. */
+/** Floating playback bar for dynamic views (a bottom sheet on phones). Docked
+ *  at bottom-center, replacing BottomHighlighterBar while active so the two
+ *  never overlap, and tagged with `data-canvas-fit-chrome="bottom"` so
+ *  Zoom-to-fit and the playback camera reserve room for it. */
 export default function FlowPlaybackBar() {
   const workspace = useWorkspaceStore((s) => s.workspace)
   const activeViewKey = useWorkspaceStore((s) => s.activeViewKey)
@@ -42,6 +69,7 @@ export default function FlowPlaybackBar() {
   const frameIndex = useWorkspaceStore((s) => s.flowPlaybackFrameIndex)
   const playing = useWorkspaceStore((s) => s.flowPlaybackPlaying)
   const speedMs = useWorkspaceStore((s) => s.flowPlaybackSpeedMs)
+  const loop = useWorkspaceStore((s) => s.flowPlaybackLoop)
 
   const setFrame = useWorkspaceStore((s) => s.setFlowPlaybackFrame)
   const togglePlaying = useWorkspaceStore((s) => s.toggleFlowPlaybackPlaying)
@@ -49,22 +77,29 @@ export default function FlowPlaybackBar() {
   const prevFrame = useWorkspaceStore((s) => s.prevFlowPlaybackFrame)
   const stopPlayback = useWorkspaceStore((s) => s.stopFlowPlayback)
   const setSpeedMs = useWorkspaceStore((s) => s.setFlowPlaybackSpeedMs)
+  const setLoop = useWorkspaceStore((s) => s.setFlowPlaybackLoop)
 
   const view = workspace && activeViewKey ? getActiveView(workspace, activeViewKey) : undefined
   const frames = useMemo(() => buildFlowFrames(workspace, view), [workspace, view])
 
   const clampedIndex = frames.length > 0 ? Math.max(0, Math.min(frameIndex, frames.length - 1)) : 0
   const frame = frames[clampedIndex]
+  const atStart = clampedIndex === 0
+  const atEnd = clampedIndex >= frames.length - 1
+  const willAdvance = active && playing && frames.length > 1 && (!atEnd || loop)
 
-  // Auto-advance timer while playing.
+  // Auto-advance timer while playing; wraps to the first step when looping.
   useEffect(() => {
-    if (!active || !playing || frames.length <= 1) return
-    if (clampedIndex >= frames.length - 1) return
+    if (!willAdvance) return
     const timer = window.setTimeout(() => {
-      useWorkspaceStore.getState().nextFlowPlaybackFrame(true)
+      const state = useWorkspaceStore.getState()
+      if (atEnd) useWorkspaceStore.setState({ flowPlaybackFrameIndex: 0 })
+      else state.nextFlowPlaybackFrame(true)
     }, speedMs)
     return () => window.clearTimeout(timer)
-  }, [active, playing, clampedIndex, frames.length, speedMs])
+  }, [willAdvance, atEnd, clampedIndex, speedMs])
+
+  const countdown = useCountdown(willAdvance, speedMs, `${clampedIndex}`)
 
   // Announce manual step transitions for screen readers.
   useEffect(() => {
@@ -72,15 +107,54 @@ export default function FlowPlaybackBar() {
     const summary = frame.steps
       .map((s) => `${s.sourceName} to ${s.destinationName}${s.description ? `: ${s.description}` : ''}`)
       .join('; ')
-    announce(`Step ${frame.order}${frame.isParallel ? ` (${frame.steps.length} parallel)` : ''}: ${summary}`)
+    announce(`Step ${frame.order}${frame.isParallel ? ` (${frame.steps.length} at once)` : ''}: ${summary}`)
   }, [active, playing, frame])
 
   const isMobile = useBreakpoint() === 'mobile'
+  const [menuOpen, setMenuOpen] = useState(false)
+  const menuRef = useRef<HTMLDivElement>(null)
+  const swipeStart = useRef<{ x: number; y: number } | null>(null)
+
+  useEffect(() => {
+    if (!menuOpen) return
+    const onDown = (e: PointerEvent) => {
+      if (!menuRef.current?.contains(e.target as Node)) setMenuOpen(false)
+    }
+    window.addEventListener('pointerdown', onDown)
+    return () => window.removeEventListener('pointerdown', onDown)
+  }, [menuOpen])
+
+  // Close the options menu whenever playback ends (adjusting state during
+  // render, React's pattern for resetting state when a prop changes).
+  const [wasActive, setWasActive] = useState(active)
+  if (wasActive !== active) {
+    setWasActive(active)
+    if (!active) setMenuOpen(false)
+  }
 
   if (!active || !frame) return null
 
-  const atStart = clampedIndex === 0
-  const atEnd = clampedIndex >= frames.length - 1
+  const statusText = willAdvance && countdown !== null
+    ? `${atEnd ? 'Restarting' : 'Next step'} in ${(countdown / 1000).toFixed(1)}s`
+    : atEnd && !playing ? 'End of flow' : playing ? '' : 'Paused'
+
+  const onSwipeStart = (e: React.PointerEvent) => {
+    if (!isMobile) return
+    swipeStart.current = { x: e.clientX, y: e.clientY }
+  }
+  const onSwipeEnd = (e: React.PointerEvent) => {
+    const start = swipeStart.current
+    swipeStart.current = null
+    if (!start) return
+    const dx = e.clientX - start.x
+    const dy = e.clientY - start.y
+    if (Math.abs(dx) < 48 || Math.abs(dx) < Math.abs(dy) * 1.5) return
+    if (dx < 0 && !atEnd) nextFrame(false)
+    if (dx > 0 && !atStart) prevFrame()
+  }
+
+  const transportSize = isMobile ? 48 : 40
+  const playSize = isMobile ? 56 : 44
 
   return (
     <div
@@ -88,187 +162,248 @@ export default function FlowPlaybackBar() {
       data-canvas-fit-chrome="bottom"
       role="region"
       aria-label="Flow playback"
+      onPointerDown={onSwipeStart}
+      onPointerUp={onSwipeEnd}
+      onPointerCancel={() => { swipeStart.current = null }}
       style={{
         position: 'fixed',
-        left: '50%',
-        bottom: isMobile ? 74 : 14,
-        transform: 'translateX(-50%)',
         zIndex: 55,
-        width: isMobile ? 'calc(100vw - 24px)' : 'min(620px, calc(100vw - 140px))',
-        maxWidth: 620,
-        minWidth: isMobile ? 0 : 300,
+        pointerEvents: 'auto',
         background: 'var(--glass-bg)',
         backdropFilter: 'blur(var(--glass-blur))',
         WebkitBackdropFilter: 'blur(var(--glass-blur))',
         border: '1px solid var(--color-border)',
-        borderRadius: 'var(--radius-lg)',
-        boxShadow: '0 8px 24px rgba(0, 0, 0, 0.4)',
-        overflow: 'hidden',
-        pointerEvents: 'auto',
+        boxShadow: '0 8px 32px rgba(0, 0, 0, 0.45)',
+        ...(isMobile
+          ? {
+              left: 0,
+              right: 0,
+              bottom: 0,
+              borderBottom: 'none',
+              borderRadius: '18px 18px 0 0',
+              padding: '8px 16px calc(16px + env(safe-area-inset-bottom, 0px))',
+              touchAction: 'pan-y',
+            }
+          : {
+              left: '50%',
+              bottom: 14,
+              transform: 'translateX(-50%)',
+              width: 'min(660px, calc(100vw - 140px))',
+              minWidth: 320,
+              borderRadius: 'var(--radius-lg)',
+              padding: '12px 0 0',
+            }),
       }}
     >
-      {/* Active step caption(s) */}
-      <div
-        style={{
-          padding: '8px 12px',
-          borderBottom: '1px solid var(--color-border)',
-          display: 'flex',
-          flexDirection: 'column',
-          gap: 5,
-        }}
-      >
-        <div style={{ display: 'flex', alignItems: 'center', gap: 6 }}>
+      {isMobile && (
+        <div
+          aria-hidden="true"
+          style={{ width: 40, height: 4, borderRadius: 999, background: 'var(--color-text-subtle)', margin: '0 auto 12px' }}
+        />
+      )}
+
+      {/* Heading: which step, how many at once, more options */}
+      <div style={{ display: 'flex', alignItems: 'center', gap: 8, padding: isMobile ? 0 : '0 12px 0 16px' }}>
+        <span style={{ fontSize: isMobile ? 13 : 12, fontWeight: 700, color: 'var(--color-text-primary)', whiteSpace: 'nowrap' }}>
+          <span data-testid="flow-playback-step-badge">Step {frame.order}</span>
+          <span data-testid="flow-playback-counter" style={{ color: 'var(--color-text-secondary)', fontWeight: 500 }}>
+            {' '}of {frames.length}
+          </span>
+        </span>
+        {frame.isParallel && (
           <span
-            data-testid="flow-playback-step-badge"
+            data-testid="flow-playback-parallel-badge"
             style={{
               display: 'inline-flex',
               alignItems: 'center',
-              height: 20,
+              gap: 5,
+              height: 22,
               padding: '0 8px',
               borderRadius: 999,
-              background: 'var(--color-accent)',
-              color: 'var(--color-bg-primary)',
+              background: 'var(--color-accent-active)',
+              color: 'var(--color-accent-hover, var(--color-accent))',
               fontSize: 11,
-              fontWeight: 700,
+              fontWeight: 600,
               flexShrink: 0,
             }}
           >
-            Step {frame.order}
+            <GitFork size={12} aria-hidden="true" />
+            {frame.steps.length} at once
           </span>
-          {frame.isParallel && (
-            <span
-              data-testid="flow-playback-parallel-badge"
-              style={{
-                display: 'inline-flex',
-                alignItems: 'center',
-                gap: 4,
-                height: 20,
-                padding: '0 7px',
-                borderRadius: 999,
-                background: 'var(--color-accent-active)',
-                color: 'var(--color-accent)',
-                fontSize: 10,
-                fontWeight: 700,
-                letterSpacing: '0.02em',
-                flexShrink: 0,
-              }}
-            >
-              <GitFork size={11} aria-hidden="true" />
-              Parallel ({frame.steps.length})
-            </span>
-          )}
-          <span
-            data-testid="flow-playback-counter"
-            style={{
-              marginLeft: 'auto',
-              fontSize: 11,
-              fontWeight: 600,
-              color: 'var(--color-text-muted)',
-              fontVariantNumeric: 'tabular-nums',
-            }}
+        )}
+        <span style={{ flex: 1 }} />
+        <div ref={menuRef} style={{ position: 'relative' }}>
+          <button
+            type="button"
+            className="hover-subtle"
+            onClick={() => setMenuOpen((o) => !o)}
+            aria-label="More playback options"
+            aria-haspopup="menu"
+            aria-expanded={menuOpen}
+            title="More playback options"
+            style={{ ...iconBtn(32), background: menuOpen ? 'var(--glass-overlay-sm)' : 'transparent' }}
           >
-            {clampedIndex + 1} / {frames.length}
-          </span>
-        </div>
-
-        <div
-          style={{
-            display: 'flex',
-            flexDirection: 'column',
-            gap: 3,
-            maxHeight: 88,
-            overflowY: 'auto',
-          }}
-        >
-          {frame.steps.map((step) => (
+            <MoreHorizontal size={16} />
+          </button>
+          {menuOpen && (
             <div
-              key={step.edgeId}
-              data-playback-caption-step={step.stepIndex}
+              role="menu"
+              aria-label="More playback options"
+              onKeyDown={(e) => {
+                if (e.key === 'Escape') {
+                  e.stopPropagation()
+                  setMenuOpen(false)
+                }
+              }}
               style={{
+                position: 'absolute',
+                right: 0,
+                bottom: 'calc(100% + 8px)',
+                width: 248,
+                padding: 6,
                 display: 'flex',
-                alignItems: 'baseline',
-                gap: 6,
-                fontSize: 12,
-                lineHeight: 1.35,
-                minWidth: 0,
+                flexDirection: 'column',
+                gap: 2,
+                background: 'var(--glass-bg-heavy)',
+                border: '1px solid var(--color-border-hover)',
+                borderRadius: 'var(--radius-md)',
+                boxShadow: 'var(--glass-shadow)',
+                zIndex: 2,
               }}
             >
-              <span
-                style={{
-                  display: 'inline-flex',
-                  alignItems: 'center',
-                  gap: 3,
-                  fontWeight: 600,
-                  color: 'var(--color-text-primary)',
-                  flexShrink: 0,
-                }}
+              <button
+                type="button"
+                role="menuitem"
+                className="hover-subtle"
+                onClick={() => { setFrame(0); setMenuOpen(false) }}
+                style={menuItemStyle}
               >
-                {step.response && (
-                  <CornerUpLeft
-                    size={11}
-                    aria-label="Response"
-                    style={{ color: 'var(--color-accent)', flexShrink: 0 }}
-                  />
-                )}
-                {step.sourceName} → {step.destinationName}
-              </span>
-              {step.description && (
+                <RotateCcw size={15} aria-hidden="true" />
+                <span style={{ flex: 1 }}>Restart from step 1</span>
+              </button>
+              <button
+                type="button"
+                role="menuitemcheckbox"
+                aria-checked={loop}
+                className="hover-subtle"
+                onClick={() => setLoop(!loop)}
+                style={menuItemStyle}
+              >
                 <span
+                  aria-hidden="true"
                   style={{
-                    color: 'var(--color-text-secondary)',
-                    overflow: 'hidden',
-                    textOverflow: 'ellipsis',
-                    whiteSpace: 'nowrap',
-                    minWidth: 0,
-                  }}
-                  title={step.description}
-                >
-                  {step.description}
-                </span>
-              )}
-              {step.technology && (
-                <span
-                  style={{
-                    fontSize: 10,
-                    fontWeight: 600,
-                    padding: '1px 5px',
+                    width: 15,
+                    height: 15,
+                    boxSizing: 'border-box',
                     borderRadius: 4,
-                    background: 'var(--color-surface-3)',
-                    color: 'var(--color-text-muted)',
-                    flexShrink: 0,
-                    marginLeft: 'auto',
+                    display: 'inline-flex',
+                    alignItems: 'center',
+                    justifyContent: 'center',
+                    border: loop ? 'none' : '1.5px solid var(--color-text-muted)',
+                    background: loop ? 'var(--color-accent)' : 'transparent',
+                    color: 'var(--color-bg-primary)',
                   }}
                 >
-                  {step.technology}
+                  {loop && <Check size={11} strokeWidth={3} />}
                 </span>
-              )}
+                <span style={{ flex: 1 }}>Loop when finished</span>
+              </button>
+              <div style={{ height: 1, background: 'var(--color-border)', margin: '4px 6px' }} />
+              <div style={{ padding: '6px 10px 4px', fontSize: 11, color: 'var(--color-text-secondary)', lineHeight: 1.6 }}>
+                Space play/pause · ← → step · Esc exit
+              </div>
             </div>
-          ))}
+          )}
         </div>
       </div>
 
-      {/* Transport controls + step scrubber */}
+      {/* Caption: the description is the story; who talks to whom is the detail */}
+      <ol
+        aria-live="off"
+        style={{
+          listStyle: 'none',
+          margin: 0,
+          padding: isMobile ? '10px 0 12px' : '8px 16px 12px',
+          display: 'flex',
+          flexDirection: 'column',
+          gap: 8,
+          maxHeight: isMobile ? 168 : 150,
+          overflowY: 'auto',
+        }}
+      >
+        {frame.steps.map((step, i) => {
+          const route = `${step.sourceName} → ${step.destinationName}`
+          return (
+            <li
+              key={step.edgeId}
+              data-playback-caption-step={step.stepIndex}
+              style={{ display: 'flex', gap: 10, alignItems: 'flex-start', minWidth: 0 }}
+            >
+              {frame.isParallel && (
+                <span
+                  aria-label={`Branch ${laneLetter(i)}`}
+                  style={{
+                    width: 18,
+                    height: 18,
+                    marginTop: 1,
+                    borderRadius: 5,
+                    flexShrink: 0,
+                    display: 'inline-flex',
+                    alignItems: 'center',
+                    justifyContent: 'center',
+                    fontSize: 10,
+                    fontWeight: 700,
+                    background: `color-mix(in srgb, ${CURRENT_COLOR} 16%, transparent)`,
+                    color: CURRENT_COLOR,
+                  }}
+                >
+                  {laneLetter(i)}
+                </span>
+              )}
+              <div style={{ display: 'flex', flexDirection: 'column', gap: 2, minWidth: 0 }}>
+                <span
+                  style={{
+                    display: 'inline-flex',
+                    alignItems: 'center',
+                    gap: 5,
+                    fontSize: isMobile ? 15 : 14,
+                    fontWeight: 600,
+                    color: 'var(--color-text-primary)',
+                    lineHeight: 1.3,
+                    overflowWrap: 'anywhere',
+                  }}
+                >
+                  {step.response && (
+                    <CornerUpLeft size={12} aria-label="Response" style={{ color: 'var(--color-text-secondary)', flexShrink: 0 }} />
+                  )}
+                  {step.description || route}
+                </span>
+                <span style={{ fontSize: 12, color: 'var(--color-text-secondary)', overflowWrap: 'anywhere' }}>
+                  {step.description ? route : step.response ? 'Response' : ''}
+                  {step.technology ? `${step.description || step.response ? ' · ' : ''}${step.technology}` : ''}
+                </span>
+              </div>
+            </li>
+          )
+        })}
+      </ol>
+
+      {/* Timed step track: one segment per step, parallel steps as stacked lanes */}
+      <StepTrack
+        frames={frames}
+        current={clampedIndex}
+        playing={willAdvance}
+        speedMs={speedMs}
+        onPick={setFrame}
+        padding={isMobile ? '0' : '0 16px'}
+      />
+
+      {/* Transport */}
       <div
         role="toolbar"
         aria-label="Flow playback controls"
-        style={{
-          display: 'flex',
-          alignItems: 'center',
-          gap: 4,
-          padding: '6px 8px',
-        }}
+        style={{ display: 'flex', alignItems: 'center', gap: isMobile ? 8 : 6, padding: isMobile ? '10px 0 0' : '8px 12px 12px' }}
       >
-        <button
-          type="button"
-          className="hover-subtle"
-          onClick={() => setFrame(0)}
-          disabled={atStart && !playing}
-          title="Restart from first step"
-          aria-label="Restart flow"
-          style={{ ...ctrlBtnStyle, opacity: atStart && !playing ? 0.35 : 1 }}
-        >
-          <RotateCcw size={14} />
-        </button>
         <button
           type="button"
           className="hover-subtle"
@@ -276,27 +411,32 @@ export default function FlowPlaybackBar() {
           disabled={atStart}
           title="Previous step (←)"
           aria-label="Previous flow step"
-          style={{ ...ctrlBtnStyle, opacity: atStart ? 0.35 : 1 }}
+          style={{
+            ...iconBtn(transportSize),
+            borderRadius: isMobile ? 12 : 8,
+            background: isMobile ? 'var(--glass-overlay-xs)' : 'transparent',
+            opacity: atStart ? 0.35 : 1,
+            cursor: atStart ? 'default' : 'pointer',
+          }}
         >
-          <ChevronLeft size={16} />
+          <ChevronLeft size={isMobile ? 20 : 18} />
         </button>
         <button
           type="button"
           onClick={() => togglePlaying()}
           disabled={frames.length <= 1}
           title={playing ? 'Pause (Space)' : atEnd ? 'Replay from start (Space)' : 'Play (Space)'}
-          aria-label={playing ? 'Pause flow' : 'Play flow'}
+          aria-label={playing ? 'Pause flow' : atEnd ? 'Replay flow' : 'Play flow'}
           aria-pressed={playing}
           style={{
-            ...ctrlBtnStyle,
-            width: 32,
-            height: 30,
+            ...iconBtn(playSize),
+            borderRadius: 999,
             background: 'var(--color-accent)',
             color: 'var(--color-bg-primary)',
             opacity: frames.length <= 1 ? 0.45 : 1,
           }}
         >
-          {playing ? <Pause size={14} /> : <Play size={14} />}
+          {playing ? <Pause size={18} fill="currentColor" strokeWidth={0} /> : atEnd ? <RotateCcw size={18} /> : <Play size={18} fill="currentColor" strokeWidth={0} />}
         </button>
         <button
           type="button"
@@ -305,136 +445,184 @@ export default function FlowPlaybackBar() {
           disabled={atEnd}
           title="Next step (→)"
           aria-label="Next flow step"
-          style={{ ...ctrlBtnStyle, opacity: atEnd ? 0.35 : 1 }}
-        >
-          <ChevronRight size={16} />
-        </button>
-
-        <div style={{ width: 1, height: 18, background: 'var(--color-border)', margin: '0 4px', flexShrink: 0 }} />
-
-        {/* Step scrubber */}
-        {frames.length <= 12 ? (
-          <div
-            style={{
-              flex: 1,
-              display: 'flex',
-              alignItems: 'center',
-              gap: 3,
-              overflowX: 'auto',
-              minWidth: 0,
-            }}
-          >
-            {frames.map((f) => {
-              const isCurrent = f.index === clampedIndex
-              const isVisited = f.index < clampedIndex
-              return (
-                <button
-                  key={`${f.order}-${f.index}`}
-                  type="button"
-                  onClick={() => setFrame(f.index)}
-                  aria-label={`Go to step ${f.order}${f.isParallel ? ` (${f.steps.length} parallel)` : ''}`}
-                  aria-current={isCurrent ? 'step' : undefined}
-                  title={`Step ${f.order}${f.isParallel ? ` (${f.steps.length} parallel)` : ''}`}
-                  style={{
-                    minWidth: 24,
-                    height: 22,
-                    padding: '0 6px',
-                    borderRadius: 999,
-                    border: isCurrent
-                      ? '1px solid var(--color-accent)'
-                      : '1px solid var(--color-border)',
-                    background: isCurrent
-                      ? 'var(--color-accent-active)'
-                      : isVisited
-                        ? 'var(--color-surface-3)'
-                        : 'transparent',
-                    color: isCurrent
-                      ? 'var(--color-accent)'
-                      : isVisited
-                        ? 'var(--color-text-primary)'
-                        : 'var(--color-text-muted)',
-                    fontSize: 10,
-                    fontWeight: 700,
-                    cursor: 'pointer',
-                    display: 'inline-flex',
-                    alignItems: 'center',
-                    justifyContent: 'center',
-                    gap: 2,
-                    flexShrink: 0,
-                    transition: 'background 0.12s, color 0.12s, border-color 0.12s',
-                  }}
-                >
-                  <span>{f.order}</span>
-                  {f.isParallel && (
-                    <span
-                      aria-hidden="true"
-                      style={{
-                        width: 4,
-                        height: 4,
-                        borderRadius: '50%',
-                        background: isCurrent ? 'var(--color-accent)' : 'var(--color-text-muted)',
-                      }}
-                    />
-                  )}
-                </button>
-              )
-            })}
-          </div>
-        ) : (
-          <input
-            type="range"
-            min={0}
-            max={frames.length - 1}
-            step={1}
-            value={clampedIndex}
-            aria-label="Flow step scrubber"
-            onChange={(e) => setFrame(Number(e.target.value))}
-            style={{ flex: 1, minWidth: 60, accentColor: 'var(--color-accent)' }}
-          />
-        )}
-
-        <div style={{ width: 1, height: 18, background: 'var(--color-border)', margin: '0 4px', flexShrink: 0 }} />
-
-        <button
-          type="button"
-          className="hover-subtle"
-          onClick={() => setSpeedMs(nextPlaybackSpeedMs(speedMs))}
-          title="Change playback speed"
-          aria-label={`Playback speed ${playbackSpeedLabel(speedMs)}`}
           style={{
-            ...ctrlBtnStyle,
-            width: 'auto',
-            padding: '0 7px',
-            fontSize: 11,
-            fontWeight: 700,
-            fontVariantNumeric: 'tabular-nums',
-            color: 'var(--color-text-muted)',
+            ...iconBtn(transportSize),
+            borderRadius: isMobile ? 12 : 8,
+            background: isMobile ? 'var(--glass-overlay-xs)' : 'transparent',
+            opacity: atEnd ? 0.35 : 1,
+            cursor: atEnd ? 'default' : 'pointer',
           }}
         >
-          {playbackSpeedLabel(speedMs)}
+          <ChevronRight size={isMobile ? 20 : 18} />
         </button>
+
+        {!isMobile && (
+          <span
+            aria-hidden="true"
+            data-testid="flow-playback-status"
+            style={{ fontSize: 12, color: 'var(--color-text-secondary)', marginLeft: 6, fontVariantNumeric: 'tabular-nums', whiteSpace: 'nowrap' }}
+          >
+            {statusText}
+          </span>
+        )}
+        <span style={{ flex: 1 }} />
+
+        <label
+          style={{ display: 'inline-flex', alignItems: 'center', gap: 6, fontSize: 12, color: 'var(--color-text-secondary)' }}
+        >
+          {!isMobile && 'Speed'}
+          <select
+            aria-label="Playback speed"
+            value={speedMs}
+            onChange={(e) => setSpeedMs(Number(e.target.value))}
+            style={{
+              height: isMobile ? 44 : 32,
+              padding: '0 8px',
+              borderRadius: 'var(--radius-sm)',
+              border: '1px solid var(--color-border)',
+              background: 'var(--color-surface-2)',
+              color: 'var(--color-text-primary)',
+              fontSize: isMobile ? 13 : 12,
+              fontFamily: 'inherit',
+              cursor: 'pointer',
+            }}
+          >
+            {SPEED_OPTIONS.map((s) => (
+              <option key={s.ms} value={s.ms}>{s.label}</option>
+            ))}
+          </select>
+        </label>
 
         <button
           type="button"
           className="hover-subtle"
           onClick={() => stopPlayback()}
-          title="Show all steps (Esc)"
+          title="Exit playback (Esc)"
           aria-label="Exit flow playback"
           style={{
-            ...ctrlBtnStyle,
-            width: isMobile ? 30 : 'auto',
-            padding: isMobile ? 0 : '0 8px',
-            gap: 4,
-            fontSize: 11,
+            height: isMobile ? 44 : 32,
+            padding: '0 14px',
+            borderRadius: isMobile ? 10 : 'var(--radius-sm)',
+            border: '1px solid var(--color-border-hover)',
+            background: 'transparent',
+            color: 'var(--color-text-primary)',
+            fontSize: isMobile ? 13 : 12,
             fontWeight: 600,
-            whiteSpace: 'nowrap',
+            cursor: 'pointer',
             flexShrink: 0,
           }}
         >
-          <X size={13} />
-          {!isMobile && <span>Show all</span>}
+          Done
         </button>
       </div>
+      {isMobile && (
+        <div style={{ marginTop: 10, textAlign: 'center', fontSize: 11, color: 'var(--color-text-muted)' }}>
+          {statusText ? `${statusText} · ` : ''}Swipe left or right to change step
+        </div>
+      )}
+    </div>
+  )
+}
+
+const menuItemStyle: React.CSSProperties = {
+  display: 'flex',
+  alignItems: 'center',
+  gap: 10,
+  padding: '8px 10px',
+  border: 'none',
+  borderRadius: 'var(--radius-sm)',
+  background: 'none',
+  color: 'var(--color-text-primary)',
+  fontSize: 13,
+  fontFamily: 'inherit',
+  textAlign: 'left',
+  cursor: 'pointer',
+}
+
+function StepTrack({
+  frames,
+  current,
+  playing,
+  speedMs,
+  onPick,
+  padding,
+}: {
+  frames: FlowFrame[]
+  current: number
+  playing: boolean
+  speedMs: number
+  onPick: (index: number) => void
+  padding: string
+}) {
+  return (
+    <div
+      role="group"
+      aria-label="Flow steps"
+      style={{
+        padding,
+        display: 'grid',
+        gridTemplateColumns: `repeat(${frames.length}, minmax(0, 1fr))`,
+        gap: frames.length > 24 ? 2 : 4,
+      }}
+    >
+      {frames.map((f) => {
+        const isCurrent = f.index === current
+        const isVisited = f.index < current
+        const lanes = Math.min(f.steps.length, 3)
+        const label = `Go to step ${f.order}${f.isParallel ? ` (${f.steps.length} at once)` : ''}`
+        return (
+          <button
+            key={`${f.order}-${f.index}`}
+            type="button"
+            onClick={() => onPick(f.index)}
+            aria-label={label}
+            aria-current={isCurrent ? 'step' : undefined}
+            title={`Step ${f.order}${f.steps[0]?.description ? `: ${f.steps.map((s) => s.description).filter(Boolean).join(' / ')}` : ''}`}
+            style={{
+              height: 18,
+              padding: 0,
+              border: 'none',
+              background: 'none',
+              cursor: 'pointer',
+              display: 'flex',
+              flexDirection: 'column',
+              justifyContent: 'center',
+              gap: 2,
+              minWidth: 0,
+            }}
+          >
+            {Array.from({ length: lanes }, (_, lane) => (
+              <span
+                key={lane}
+                aria-hidden="true"
+                style={{
+                  position: 'relative',
+                  display: 'block',
+                  width: '100%',
+                  height: lanes > 1 ? 2 : 4,
+                  borderRadius: 2,
+                  overflow: 'hidden',
+                  background: isVisited ? 'var(--color-accent)' : 'var(--glass-overlay-md)',
+                }}
+              >
+                {isCurrent && (
+                  <span
+                    key={`${current}-${playing}`}
+                    className={playing ? 'c4-flow-progress' : undefined}
+                    style={{
+                      position: 'absolute',
+                      inset: 0,
+                      background: CURRENT_COLOR,
+                      transformOrigin: 'left center',
+                      animationDuration: `${speedMs}ms`,
+                    }}
+                  />
+                )}
+              </span>
+            ))}
+          </button>
+        )
+      })}
     </div>
   )
 }

@@ -54,7 +54,7 @@ function parallelLinksOf(view: View): boolean[] {
 
 export type DynamicStepSlice = Pick<WorkspaceState,
   | 'addDynamicStep' | 'updateDynamicStepDescription'
-  | 'moveDynamicStep' | 'toggleDynamicStepParallel' | 'deleteDynamicStep'
+  | 'moveDynamicStep' | 'toggleDynamicStepParallel' | 'ungroupDynamicStepGroup' | 'deleteDynamicStep'
 >
 
 export const createDynamicStepSlice: StateCreator<
@@ -134,7 +134,23 @@ export const createDynamicStepSlice: StateCreator<
       nextOrder = String(view.relationships.length + 1)
     }
 
-    view.relationships.push({
+    // A new branch of an existing parallel step goes right after that step's
+    // last branch and shares its order; anything else appends.
+    let insertAt = view.relationships.length
+    const branchOf = options?.parallelWithIndex
+    if (branchOf !== undefined && branchOf >= 0 && branchOf < view.relationships.length) {
+      const groupOrder = view.relationships[branchOf].order
+      let last = branchOf
+      while (
+        groupOrder !== undefined &&
+        last + 1 < view.relationships.length &&
+        view.relationships[last + 1].order === groupOrder
+      ) last += 1
+      insertAt = last + 1
+      nextOrder = groupOrder ?? String(branchOf + 1)
+    }
+
+    view.relationships.splice(insertAt, 0, {
       id: rel.id,
       sourceId,
       destinationId,
@@ -191,6 +207,22 @@ export const createDynamicStepSlice: StateCreator<
     pushUndoSnapshot(s)
     const links = parallelLinksOf(view)
     links[stepIndex] = !links[stepIndex]
+    renumberFromParallelLinks(view, links)
+  }),
+
+  ungroupDynamicStepGroup: (viewKey, stepIndex) => set((s) => {
+    if (!s.workspace) return
+    const view = findViewHelper(s.workspace, viewKey)
+    if (!view || view.type !== 'dynamic') return
+    if (stepIndex < 0 || stepIndex >= view.relationships.length) return
+    const links = parallelLinksOf(view)
+    let first = stepIndex
+    while (first > 0 && links[first]) first -= 1
+    let last = stepIndex
+    while (last + 1 < links.length && links[last + 1]) last += 1
+    if (first === last) return
+    pushUndoSnapshot(s)
+    for (let i = first + 1; i <= last; i++) links[i] = false
     renumberFromParallelLinks(view, links)
   }),
 

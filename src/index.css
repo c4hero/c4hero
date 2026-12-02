@@ -2053,20 +2053,25 @@ body {
 }
 
 /* Dynamic-view Flow Playback states.
-   Active endpoints & edges stand out with an accent glow (and animated flowing
-   dash when motion is permitted); previously visited steps stay softly visible
-   so the path read so far remains legible; unvisited elements recede cleanly. */
+   Active endpoints get the highlight ring and their edges a flowing dash.
+   Visited steps keep their full colour (edges turn solid grey) so the path read
+   so far stays legible. Upcoming elements become dashed outlines: receded, but
+   still readable, so the reader can see where the flow is heading. */
 .c4-playback-node-active > .c4-node {
   box-shadow: var(--c4-highlight-shadow);
 }
 .react-flow__node.c4-playback-node-visited {
-  opacity: 0.72;
+  opacity: 0.92;
   transition: opacity 0.2s ease, filter 0.2s ease;
 }
 .react-flow__node.c4-playback-node-inactive {
-  opacity: 0.22;
-  filter: saturate(0.5);
+  opacity: 0.5;
+  filter: saturate(0.35);
   transition: opacity 0.2s ease, filter 0.2s ease;
+}
+.react-flow__node.c4-playback-node-inactive > .c4-node {
+  border-style: dashed !important;
+  background: transparent !important;
 }
 
 .c4-playback-edge-active path.react-flow__edge-path {
@@ -2074,12 +2079,44 @@ body {
   filter: drop-shadow(0 0 5px color-mix(in srgb, var(--canvas-selection, var(--color-accent)) 60%, transparent));
 }
 .c4-playback-edge-visited path.react-flow__edge-path {
-  opacity: 0.58 !important;
+  stroke: var(--color-text-secondary) !important;
+  stroke-dasharray: none !important;
+  opacity: 0.75 !important;
   transition: opacity 0.2s ease;
 }
 .c4-playback-edge-inactive path.react-flow__edge-path {
-  opacity: 0.14 !important;
+  stroke-dasharray: 3 4 !important;
+  opacity: 0.4 !important;
   transition: opacity 0.2s ease;
+}
+
+/* Dynamic Steps editor: row actions appear on hover or keyboard focus so the
+   list reads as content, not a wall of controls. Touch screens always show them. */
+.c4-step-row .c4-step-actions {
+  opacity: 0;
+  transition: opacity 0.12s ease;
+}
+.c4-step-row:hover .c4-step-actions,
+.c4-step-row:focus-within .c4-step-actions {
+  opacity: 1;
+}
+@media (hover: none) {
+  .c4-step-row .c4-step-actions { opacity: 1; }
+}
+.c4-step-row:hover { background: var(--glass-overlay-xs); }
+.c4-step-delete:hover { color: var(--color-error) !important; }
+
+/* Flow Playback step track: the current segment fills while autoplay waits. */
+@keyframes c4-flow-progress {
+  from { transform: scaleX(0); }
+  to { transform: scaleX(1); }
+}
+@media (prefers-reduced-motion: no-preference) {
+  .c4-flow-progress {
+    animation-name: c4-flow-progress;
+    animation-timing-function: linear;
+    animation-fill-mode: both;
+  }
 }
 
 @keyframes c4-flow-dash {

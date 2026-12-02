@@ -50,7 +50,7 @@ test.describe('Flow Playback & Parallel Steps', () => {
 
     // Frame 1: Customer -> Storefront active, others inactive.
     await expect(bar.getByTestId('flow-playback-step-badge')).toHaveText('Step 1')
-    await expect(bar.getByTestId('flow-playback-counter')).toHaveText('1 / 4')
+    await expect(bar.getByTestId('flow-playback-counter')).toContainText('of 4')
     await expect(bar).toContainText('Customer → Storefront')
     await expect(page.locator('.react-flow__node[data-id="customer"] .c4-node')).toHaveAttribute('data-playback-state', 'active')
     await expect(page.locator('.react-flow__node[data-id="web"] .c4-node')).toHaveAttribute('data-playback-state', 'active')
@@ -65,7 +65,9 @@ test.describe('Flow Playback & Parallel Steps', () => {
     // Advance via ArrowRight keyboard shortcut to Step 3 (Parallel).
     await page.keyboard.press('ArrowRight')
     await expect(bar.getByTestId('flow-playback-step-badge')).toHaveText('Step 3')
-    await expect(bar.getByTestId('flow-playback-parallel-badge')).toHaveText('Parallel (2)')
+    await expect(bar.getByTestId('flow-playback-parallel-badge')).toHaveText('2 at once')
+    // Parallel branches carry matching lane letters on the canvas.
+    await expect(page.locator('.react-flow [data-step-chip="3"]')).toHaveText(['3a', '3b'])
     await expect(bar).toContainText('Saves order')
     await expect(bar).toContainText('Sends confirmation email')
     await expect(page.locator('.react-flow__edge.c4-playback-edge-active')).toHaveCount(2)
@@ -76,11 +78,23 @@ test.describe('Flow Playback & Parallel Steps', () => {
     await page.keyboard.press('ArrowLeft')
     await expect(bar.getByTestId('flow-playback-step-badge')).toHaveText('Step 2')
 
+    // The step track jumps straight to any step.
+    await bar.getByRole('button', { name: 'Go to step 4' }).click()
+    await expect(bar.getByTestId('flow-playback-step-badge')).toHaveText('Step 4')
+    await bar.getByRole('button', { name: 'Go to step 2' }).click()
+    await expect(bar.getByTestId('flow-playback-step-badge')).toHaveText('Step 2')
+
     // Exit playback via Escape -> bar disappears, highlighter returns, dimming clears.
     await page.keyboard.press('Escape')
     await expect(bar).toHaveCount(0)
     await expect(page.locator('[data-canvas-chrome="highlighter-bar"]')).toBeVisible()
     await expect(page.locator('.c4-node[data-playback-state]')).toHaveCount(0)
+
+    // Done exits too.
+    await playRailBtn.click()
+    await expect(bar).toBeVisible()
+    await bar.getByRole('button', { name: 'Exit flow playback' }).click()
+    await expect(bar).toHaveCount(0)
   })
 
   test('authors and toggles parallel steps in DynamicStepsEditor', async ({ workspace }) => {
@@ -113,7 +127,7 @@ test.describe('Flow Playback & Parallel Steps', () => {
     await panel.getByLabel('Step source').selectOption({ label: 'Order API' })
     await panel.getByLabel('Step destination').selectOption({ label: 'Orders DB' })
     await panel.getByLabel('Step description').fill('Audits checkout')
-    await panel.getByLabel('Run in parallel with previous step').check()
+    await panel.getByRole('radio', { name: 'With step 4' }).click()
     await panel.getByRole('button', { name: 'Add step' }).click()
     await expect(rows).toHaveCount(6)
     await expect(rows.nth(5).getByLabel('Step 4', { exact: true })).toBeVisible()

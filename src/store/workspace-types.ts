@@ -233,11 +233,18 @@ export interface WorkspaceState extends UndoState {
     sourceId: string,
     destinationId: string,
     description?: string,
-    options?: { parallel?: boolean },
+    options?: {
+      /** Run in parallel with the last step. */
+      parallel?: boolean
+      /** Insert as a new branch of the parallel step that contains this step index. */
+      parallelWithIndex?: number
+    },
   ) => void
   updateDynamicStepDescription: (viewKey: string, stepIndex: number, description: string) => void
   moveDynamicStep: (viewKey: string, stepIndex: number, direction: 'up' | 'down') => void
   toggleDynamicStepParallel: (viewKey: string, stepIndex: number) => void
+  /** Make every branch of the parallel step containing `stepIndex` sequential (one undo entry). */
+  ungroupDynamicStepGroup: (viewKey: string, stepIndex: number) => void
   deleteDynamicStep: (viewKey: string, stepIndex: number) => void
 
   // Deployment topology authoring. Views of the environment recompute their
@@ -395,6 +402,8 @@ export interface WorkspaceState extends UndoState {
   flowPlaybackFrameIndex: number
   flowPlaybackPlaying: boolean
   flowPlaybackSpeedMs: number
+  /** Restart from the first step when autoplay reaches the end. */
+  flowPlaybackLoop: boolean
   startFlowPlayback: (frameIndex?: number, autoPlay?: boolean) => void
   stopFlowPlayback: () => void
   setFlowPlaybackFrame: (frameIndex: number) => void
@@ -403,4 +412,5 @@ export interface WorkspaceState extends UndoState {
   nextFlowPlaybackFrame: (fromTimer?: boolean) => void
   prevFlowPlaybackFrame: () => void
   setFlowPlaybackSpeedMs: (ms: number) => void
+  setFlowPlaybackLoop: (loop: boolean) => void
 }

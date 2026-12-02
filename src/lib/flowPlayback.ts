@@ -7,7 +7,19 @@ export const FLOW_PLAYBACK_SPEEDS = [
   { ms: 4000, label: '0.5×' },
   { ms: 2500, label: '1×' },
   { ms: 1500, label: '1.5×' },
+  { ms: 1000, label: '2×' },
 ] as const
+
+/** Display-only lane letter for the i-th branch of a parallel step ("a", "b", …). */
+export function laneLetter(index: number): string {
+  let n = index
+  let out = ''
+  do {
+    out = String.fromCharCode(97 + (n % 26)) + out
+    n = Math.floor(n / 26) - 1
+  } while (n >= 0)
+  return out
+}
 
 export type PlaybackElementState = 'active' | 'visited' | 'inactive'
 

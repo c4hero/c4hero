@@ -675,8 +675,11 @@ export default function Canvas() {
     }
   }, [initialNodes, initialEdges, setNodes, setEdges, fitContentNodes, rebuildOverlays, activeViewKey, view, layoutVersion, tryRestoreViewport, estimated])
 
-  // Gently bring active Flow Playback nodes into view ONLY if one is clipped
-  // outside the visible canvas bounds — keeps the user's zoom level intact.
+  // Keep the active Flow Playback step in view: when any active node is
+  // clipped (by the window edge or the playback bar), pan to centre the active
+  // set and, if it still doesn't fit, zoom out just enough to fit it. It only
+  // zooms in when the cards are too small to read (typically a phone showing
+  // the whole diagram), so a zoom level the user chose is otherwise kept.
   useEffect(() => {
     if (!playbackVisuals || !active) return
     const rf = rfInitInstance.current ?? reactFlowInstance
@@ -688,9 +691,13 @@ export default function Canvas() {
     if (activeNodes.length === 0) return
 
     const vp = rf.getViewport()
-    const padX = 80
-    const padTop = 80
-    const padBottom = 140
+    const bar = document.querySelector('[data-canvas-chrome="flow-playback"]') as HTMLElement | null
+    const barRect = bar?.getBoundingClientRect()
+    const padX = rect.width < 600 ? 16 : 80
+    const padTop = rect.width < 600 ? 72 : 80
+    const padBottom = barRect && barRect.height > 0
+      ? Math.max(40, rect.bottom - barRect.top + 16)
+      : 140
     let minX = Infinity
     let minY = Infinity
     let maxX = -Infinity
@@ -713,13 +720,21 @@ export default function Canvas() {
       maxY = Math.max(maxY, n.position.y + h)
     }
 
-    if (!anyClipped) return
+    const availW = Math.max(40, rect.width - padX * 2)
+    const availH = Math.max(40, rect.height - padTop - padBottom)
+    const fitZoom = Math.min(availW / Math.max(1, maxX - minX), availH / Math.max(1, maxY - minY))
+    // A whole-diagram fit on a phone leaves cards too small to read, so zoom
+    // in towards a readable level when the step has room for it.
+    const readableZoom = rect.width < 600 ? 0.9 : 0.6
+    const tooSmall = vp.zoom < readableZoom && fitZoom > vp.zoom * 1.15
+    if (!anyClipped && !tooSmall) return
+    const zoom = Math.max(0.1, Math.min(fitZoom, Math.max(vp.zoom, readableZoom)))
     const cx = (minX + maxX) / 2
     const cy = (minY + maxY) / 2
-    const targetX = rect.width / 2 - cx * vp.zoom
-    const targetY = (rect.height - 60) / 2 - cy * vp.zoom
+    const targetX = padX + availW / 2 - cx * zoom
+    const targetY = padTop + availH / 2 - cy * zoom
     const reduced = typeof window !== 'undefined' && window.matchMedia?.('(prefers-reduced-motion: reduce)').matches
-    void rf.setViewport({ x: targetX, y: targetY, zoom: vp.zoom }, { duration: reduced ? 0 : 280 })
+    void rf.setViewport({ x: targetX, y: targetY, zoom }, { duration: reduced ? 0 : 280 })
   }, [playbackVisuals, active, reactFlowInstance])
 
   // Wait for the cards of an estimated layout to be measured, then lay the view
