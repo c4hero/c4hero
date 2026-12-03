@@ -1816,3 +1816,57 @@ describe.skipIf(!CLI_AVAILABLE)('Structurizr CLI perspectives conformance', () =
         expect(rels.find(r => r.description === 'Planned direct flow')?.properties?.['c4hero.status']).toBe('Awaiting sign-off')
     })
 })
+
+describe.skipIf(!CLI_AVAILABLE)('Structurizr CLI animation conformance (TEA-411)', () => {
+    it('accepts a saved file whose container and deployment views keep their animation steps', () => {
+        const { workspace } = parseDSL(`
+            workspace "Animation" {
+                model {
+                    customer = person "Customer"
+                    shop = softwareSystem "Shop" {
+                        web = container "Web"
+                        api = container "API"
+                        db = container "DB"
+                        queue = container "Queue"
+                    }
+                    customer -> web "Uses"
+                    web -> api "Calls"
+                    api -> db "Reads"
+                    api -> queue "Publishes"
+                    deploymentEnvironment "Live" {
+                        node = deploymentNode "Server" {
+                            webInst = containerInstance web
+                            apiInst = containerInstance api
+                        }
+                    }
+                }
+                views {
+                    container shop "containers" {
+                        include *
+                        animation {
+                            customer web
+                            api
+                            db queue
+                        }
+                    }
+                    deployment shop "Live" "deploy" {
+                        include *
+                        animation {
+                            webInst
+                            apiInst
+                        }
+                    }
+                }
+            }
+        `)
+        // The CLI accepts instances in a deployment step but rejects a bare
+        // deployment node ("No software system instances, container
+        // instances, or infrastructure nodes were found").
+        const saved = serializeDSL(workspace)
+        expect(saved).toContain('animation {')
+        expect(validate(saved)).toBeNull()
+        const views = exportModel(saved).views as { containerViews: { animations: unknown[] }[]; deploymentViews: { animations: unknown[] }[] }
+        expect(views.containerViews[0].animations).toHaveLength(3)
+        expect(views.deploymentViews[0].animations).toHaveLength(2)
+    })
+})

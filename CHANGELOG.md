@@ -47,6 +47,15 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
   relationship status indicators, inspectable edge details, and status
   filtering; OKF bundles include a `Status` column in relationship tables (TEA-410).
 
+### Fixed
+
+- **Saving no longer deletes a view's `animation` block.** The steps of an
+  `animation { ... }` block on a landscape, context, container, component, or
+  deployment view are now kept and written back in the same order. An element
+  that is deleted or removed from the view drops out of its step, and a step
+  left empty is dropped, so the saved file stays valid in Structurizr
+  (TEA-411).
+
 ## [0.9.0] - 2026-12-02
 
 ### Added
