@@ -137,7 +137,7 @@ export function InterviewBody({ provider }: { provider: AiProvider }) {
     <>
       {applied && (
         <AppliedSummary
-          info={applied} liveWs={ws}
+          info={applied}
           onUndo={() => { useWorkspaceStore.getState().undo(); setPlan(applied.plan); setApplied(null) }}
         />
       )}

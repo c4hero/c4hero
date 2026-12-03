@@ -120,6 +120,26 @@ describe('scanToEditPlan', () => {
     expect(calls).toContain('update api {"codePath":"services/api"}')
   })
 
+  it('offers, but does not pre-select, replacing a code location the user already recorded', async () => {
+    const ws: Workspace = {
+      ...EMPTY,
+      model: {
+        ...EMPTY.model,
+        softwareSystems: [{
+          id: 'shop', type: 'softwareSystem', name: 'Acme Shop', tags: [], properties: {},
+          containers: [{ id: 'api', type: 'container', name: 'API', tags: [], properties: { 'c4hero.path': 'services/api-v1' }, components: [] }],
+        }],
+      },
+    }
+    const m = await polyglot(ws)
+    expect(locatable(m).map((e) => e.existing!.id)).toEqual(['api'])
+    const sel = defaultSelection(m)
+    expect(sel.has('path:unit:services/api:go')).toBe(false)
+    expect(scanToEditPlan(m, sel).operations.some((o) => o.op === 'updateElement' && o.id === 'api')).toBe(false)
+    sel.add('path:unit:services/api:go')
+    expect(scanToEditPlan(m, sel).operations).toContainEqual({ op: 'updateElement', id: 'api', codePath: 'services/api' })
+  })
+
   it('adds no system when only external systems are selected', async () => {
     const m = await polyglot()
     expect(scanToEditPlan(m, new Set(['infra:stripe'])).operations).toEqual([

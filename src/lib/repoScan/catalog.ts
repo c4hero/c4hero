@@ -17,6 +17,10 @@ export interface InfraDef {
   libs: Partial<Record<Ecosystem, string[]>>
   /** Container image names, registry and tag stripped. */
   images?: string[]
+  /** The `id` of the entry whose client libraries also talk to this one (a
+   *  wire-compatible product): a Kafka client in a repo that runs Redpanda
+   *  uses Redpanda, not a second, separate Kafka. */
+  speaks?: string
 }
 
 export const INFRA: readonly InfraDef[] = [
@@ -71,14 +75,26 @@ export const INFRA: readonly InfraDef[] = [
   {
     id: 'elasticsearch', label: 'Elasticsearch', kind: 'datastore',
     libs: {
-      node: ['@elastic/elasticsearch', '@opensearch-project/opensearch'],
-      python: ['elasticsearch', 'opensearch-py'],
+      node: ['@elastic/elasticsearch'],
+      python: ['elasticsearch'],
       go: ['github.com/elastic/go-elasticsearch'],
       rust: ['elasticsearch'],
       java: ['co.elastic.clients:elasticsearch-java', 'org.springframework.boot:spring-boot-starter-data-elasticsearch'],
       dotnet: ['Elastic.Clients.Elasticsearch', 'NEST'],
     },
-    images: ['elasticsearch', 'elasticsearch/elasticsearch', 'opensearchproject/opensearch'],
+    images: ['elasticsearch', 'elasticsearch/elasticsearch'],
+  },
+  {
+    id: 'opensearch', label: 'OpenSearch', kind: 'datastore', speaks: 'elasticsearch',
+    libs: {
+      node: ['@opensearch-project/opensearch'],
+      python: ['opensearch-py'],
+      go: ['github.com/opensearch-project/opensearch-go'],
+      rust: ['opensearch'],
+      java: ['org.opensearch.client:'],
+      dotnet: ['OpenSearch.Client', 'OpenSearch.Net'],
+    },
+    images: ['opensearchproject/opensearch', 'bitnami/opensearch'],
   },
   {
     id: 'memcached', label: 'Memcached', kind: 'datastore',
@@ -95,13 +111,20 @@ export const INFRA: readonly InfraDef[] = [
       java: ['org.apache.kafka:kafka-clients', 'org.springframework.kafka:spring-kafka'],
       dotnet: ['Confluent.Kafka'],
     },
-    images: ['confluentinc/cp-kafka', 'bitnami/kafka', 'apache/kafka', 'redpandadata/redpanda', 'vectorized/redpanda'],
+    images: ['confluentinc/cp-kafka', 'bitnami/kafka', 'apache/kafka'],
+  },
+  {
+    // Kafka-API compatible and used through Kafka clients, so it has no
+    // client libraries of its own.
+    id: 'redpanda', label: 'Redpanda', kind: 'queue', speaks: 'kafka',
+    libs: {},
+    images: ['redpandadata/redpanda', 'vectorized/redpanda'],
   },
   {
     id: 'rabbitmq', label: 'RabbitMQ', kind: 'queue',
     libs: {
       node: ['amqplib', 'amqp-connection-manager'],
-      python: ['pika', 'aio-pika', 'kombu'],
+      python: ['pika', 'aio-pika'],
       go: ['github.com/rabbitmq/amqp091-go', 'github.com/streadway/amqp'],
       rust: ['lapin'],
       java: ['com.rabbitmq:amqp-client', 'org.springframework.boot:spring-boot-starter-amqp'],
@@ -176,6 +199,12 @@ export function normalizeImage(image: string): string {
   s = parts.join('/')
   s = s.replace(/:[^/]*$/, '')
   return s.replace(/^library\//, '')
+}
+
+/** Ids of the entries a client library of `id` can be talking to: itself,
+ *  then the wire-compatible ones (`speaks`). */
+export function infraIdsServing(id: string): string[] {
+  return [id, ...INFRA.filter((d) => d.speaks === id).map((d) => d.id)]
 }
 
 export function infraForImage(image: string): InfraDef | undefined {

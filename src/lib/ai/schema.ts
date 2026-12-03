@@ -266,6 +266,9 @@ export function sanitizeEditOp(op: EditOp): EditOp | null {
   if (typeof result.owner === 'string') {
     result.owner = stripControlChars(result.owner, false).slice(0, MAX_OWNER_LENGTH)
   }
+  if (typeof result.codePath === 'string') {
+    result.codePath = stripControlChars(result.codePath, false).slice(0, 300)
+  }
   if (typeof result.title === 'string') {
     result.title = stripControlChars(result.title, false).slice(0, MAX_TITLE_LENGTH)
   }

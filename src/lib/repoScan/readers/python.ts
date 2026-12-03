@@ -10,7 +10,7 @@ export function requirementName(spec: string): string | undefined {
   return m ? normalizePyName(m[1]) : undefined
 }
 
-function unit(path: string, name: string | undefined, description: string | undefined, deps: string[], deployable: boolean | undefined) {
+function unit(path: string, name: string | undefined, description: string | undefined, deps: string[], deployable: boolean | undefined, weak?: true) {
   const frameworks = detectFrameworks('python', deps)
   return {
     kind: 'unit' as const, source: path, dir: dirOf(path), ecosystem: 'python' as const,
@@ -18,6 +18,7 @@ function unit(path: string, name: string | undefined, description: string | unde
     description, language: 'Python', frameworks,
     dependencies: deps, localRefs: [],
     deployable: deployable || frameworks.length > 0 ? true : deployable,
+    ...(weak && { weak }),
   }
 }
 
@@ -57,7 +58,9 @@ export const requirementsReader: ManifestReader = {
       const n = requirementName(line)
       if (n) deps.push(n)
     }
-    // An app's pinned runtime set: deployable unless it says otherwise.
-    return [unit(path, undefined, undefined, [...new Set(deps)], true)]
+    // A requirements.txt is not a package: docs/, tools/ and ci/ folders keep
+    // one too. On its own it is proposed but not ticked, unless it names a web
+    // framework; beside another Python manifest it decides nothing (`weak`).
+    return [unit(path, undefined, undefined, [...new Set(deps)], false, true)]
   },
 }

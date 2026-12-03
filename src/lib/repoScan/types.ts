@@ -123,6 +123,10 @@ export interface UnitFact {
   /** true: the manifest says it runs (a start script, a web SDK, a binary
    *  target). false: it says it is a library. undefined: it doesn't say. */
   deployable?: boolean
+  /** `deployable` is only a default for a folder with no other manifest of
+   *  this ecosystem (a lone requirements.txt); a stronger manifest beside it
+   *  decides instead. */
+  weak?: boolean
 }
 
 /** A manifest that only groups other units (npm/pnpm workspaces, a Cargo or

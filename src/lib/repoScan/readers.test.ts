@@ -170,6 +170,10 @@ describe('readers', () => {
     expect(pyprojectReader.read('pyproject.toml', '[tool.black]\nline-length = 88\n')).toEqual([])
     const [req] = requirementsReader.read('requirements.txt', '# pinned\n-r base.txt\n-e .\nFlask==3.0 # web\ngit+https://x/y.git\npika\n\n')
     expect(req).toMatchObject({ dependencies: ['flask', 'pika'], frameworks: ['Flask'], deployable: true })
+    // On its own a requirements.txt only says "deployable" when it names a web framework.
+    const [docs] = requirementsReader.read('docs/requirements.txt', 'sphinx\nfuro\n')
+    expect(docs).toMatchObject({ dependencies: ['sphinx', 'furo'], frameworks: [], deployable: false, weak: true })
+    expect(req).toMatchObject({ weak: true })
     expect(requirementName('  ')).toBeUndefined()
   })
 

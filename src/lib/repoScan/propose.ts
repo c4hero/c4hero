@@ -4,7 +4,7 @@ import type {
 } from './types'
 import { baseName, dirOf, displayDir } from './paths'
 import {
-  DEV_TOOL_IMAGES, infraForDependency, infraForImage, normalizeImage, normalizePyName, runtimeForImage,
+  DEV_TOOL_IMAGES, infraForDependency, infraForImage, infraIdsServing, normalizeImage, normalizePyName, runtimeForImage,
   type InfraDef,
 } from './catalog'
 
@@ -27,7 +27,11 @@ interface Unit {
   element: ProposedElement
 }
 
-function mergedDeployable(facts: { deployable?: boolean }[]): boolean | undefined {
+function mergedDeployable(all: { deployable?: boolean; weak?: boolean }[]): boolean | undefined {
+  // A weak manifest (requirements.txt) only speaks when it is alone: beside a
+  // pyproject.toml it lists that package's dependencies and decides nothing.
+  const strong = all.filter((f) => !f.weak)
+  const facts = strong.length ? strong : all
   if (facts.some((f) => f.deployable === true)) return true
   if (facts.some((f) => f.deployable === false)) return false
   return undefined
@@ -90,7 +94,9 @@ export function proposeFromFacts(facts: readonly ManifestFact[], systemName: str
       tags: [],
       evidence: group.map((f) => f.source),
       suggested: deployable !== false,
-      note: deployable === false ? 'Library package — not selected by default' : undefined,
+      note: deployable !== false ? undefined
+        : group.every((f) => f.weak) ? 'Only a requirements.txt, with no web framework — not selected by default'
+        : 'Library package — not selected by default',
       aliases: [],
     })
     for (const f of group) addAlias(element, f.packageName)
@@ -221,7 +227,9 @@ export function proposeFromFacts(facts: readonly ManifestFact[], systemName: str
         const def = infraForDependency(f.ecosystem, dep)
         if (!def) continue
         let targetKey: string | undefined
-        const candidates = infraServices.get(def.id) ?? []
+        // The compose services it can be talking to: its own kind first, else
+        // a wire-compatible one (a Kafka client against a Redpanda service).
+        const candidates = infraIdsServing(def.id).map((id) => infraServices.get(id) ?? []).find((c) => c.length) ?? []
         const dependedOn = candidates.filter((c) => ownServices.some((o) => {
           const svc = services.get(o)
           return !!svc && dirOf(svc.source) === c.slice(0, c.indexOf('|')) && svc.dependsOn.includes(c.slice(c.indexOf('|') + 1))

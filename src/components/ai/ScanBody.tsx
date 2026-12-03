@@ -8,7 +8,7 @@ import {
   type ScanResult, type SystemTarget, type MatchedProposal, type MatchedElement, type MatchedRelationship, type SkipReason,
 } from '@/lib/repoScan'
 import {
-  scanToEditPlan, defaultSelection, newElements, newRelationships, locatable, relationshipReady,
+  scanToEditPlan, defaultSelection, newElements, newRelationships, locatable, relationshipReady, tickedRowCount,
 } from '@/lib/ai/scanPlan'
 import type { Workspace } from '@/types/model'
 import { C, blurb } from './aiTheme'
@@ -93,12 +93,23 @@ export function ScanBody({ workspace }: { workspace: Workspace | null }) {
     // (they now match the model), unticked rows stay unticked.
     setSelection([...selected])
     setApplied(runApply(plan, ws))
+    // "New system" would keep proposing everything as new (and a second Apply
+    // would duplicate it); target the system just created instead. Auto can't
+    // be trusted to find it: an older system may share its name.
+    if (target.mode === 'new') {
+      const before = new Set(ws.model.softwareSystems.map((s) => s.id))
+      const created = useWorkspaceStore.getState().workspace?.model.softwareSystems.find((s) => !before.has(s.id))
+      setTarget(created ? { mode: 'existing', id: created.id } : { mode: 'auto' })
+    }
     // Bring the outcome (and its Undo) into view.
     scrollRef.current?.scrollTo?.({ top: 0, behavior: 'smooth' })
   }
   function undo() {
     useWorkspaceStore.getState().undo()
     setApplied(null)
+    // Undoing an apply that created the targeted system brings back "new".
+    const systems = useWorkspaceStore.getState().workspace?.model.softwareSystems ?? []
+    if (target.mode === 'existing' && !systems.some((s) => s.id === target.id)) setTarget({ mode: 'new' })
   }
 
   const shell = (children: React.ReactNode) => (
@@ -133,13 +144,13 @@ export function ScanBody({ workspace }: { workspace: Workspace | null }) {
       {result && matched && (
         <>
           <ReportCard result={result} onRescan={() => void pick()} scanning={scanning} />
-          {applied && <AppliedSummary info={applied} liveWs={workspace} onUndo={undo} />}
+          {applied && <AppliedSummary info={applied} onUndo={undo} />}
           <Proposal matched={matched} selected={selected} onToggle={toggle}
             workspace={workspace} target={target} onTarget={(t) => { setTarget(t); setSelection(null) }} />
           {plan.operations.length > 0 && (
             <button onClick={apply} className="c4ai-pri" data-testid="scan-apply"
               style={{ marginTop: 16, width: '100%', height: 40, display: 'inline-flex', alignItems: 'center', justifyContent: 'center', gap: 8, borderRadius: 11, border: 'none', background: C.accent, color: C.ink, fontSize: 13, fontWeight: 700, cursor: 'pointer' }}>
-              <Check size={15} /> Apply {plural(plan.operations.length, 'change', 'changes')}
+              <Check size={15} /> Apply {plural(tickedRowCount(plan), 'change', 'changes')}
             </button>
           )}
         </>
@@ -201,7 +212,7 @@ function ReportCard({ result, onRescan, scanning }: { result: ScanResult; onResc
         </div>
         <div style={{ marginTop: 8, fontSize: 11, lineHeight: 1.5, color: C.muted3 }}>
           Limits: {r.limits.maxDepth} folder levels, {r.limits.maxEntries.toLocaleString()} entries, {r.limits.maxManifests} manifests, {kb(r.limits.maxFileBytes)} per file, {kb(r.limits.maxTotalBytes)} in total.
-          Dependency, build-output and hidden folders and paths in the root .gitignore are skipped. Readers: {MANIFEST_READERS.map((x) => x.id).join(', ')}.
+          Dependency, build-output and hidden folders, Python virtualenvs and paths in the root .gitignore are skipped. Readers: {MANIFEST_READERS.map((x) => x.id).join(', ')}.
         </div>
       </details>
     </div>

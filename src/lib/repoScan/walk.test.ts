@@ -91,6 +91,57 @@ describe('collectManifests', () => {
     expect(report.skipped).toEqual([{ path: 'c/package.json', reason: 'manifest-cap' }])
   })
 
+  it('past the manifest cap, keeps walking and counts only the manifests it passed over', async () => {
+    const { manifests, report } = await walk(memoryTree('r', {
+      'a/package.json': pkg('a'), 'a/README.md': 'x', 'a/src/index.ts': 'x',
+      'b/package.json': pkg('b'), 'b/notes.txt': 'x',
+      'c/package.json': pkg('c'), 'c/main.ts': 'x', 'c/deep/go.mod': 'module d\n', 'c/deep/main.go': 'x',
+      'zz.md': 'x',
+    }), { maxManifests: 2 })
+    expect(manifests.map((m) => m.path)).toEqual(['a/package.json', 'b/package.json'])
+    // Not the source files, READMEs or folders that came after the cap.
+    expect(report.skipped).toEqual([
+      { path: 'c/package.json', reason: 'manifest-cap' },
+      { path: 'c/deep/go.mod', reason: 'manifest-cap' },
+    ])
+    expect(report.skippedCounts).toEqual({ 'manifest-cap': 2 })
+    expect(report.capped).toBe(true)
+  })
+
+  it('past the entry cap, counts the folders and manifests left, not other files', async () => {
+    const { report } = await walk(memoryTree('r', {
+      'a/package.json': pkg('a'), 'a/x.ts': 'x', 'a/y.ts': 'x', 'a/node_modules/p/package.json': pkg('p'),
+      'b/package.json': pkg('b'),
+    }), { maxEntries: 3 })
+    // root: a, b (2) + a/node_modules (3rd) — then the cap. Left over: the
+    // manifest a/package.json and the unvisited folder b; x.ts and y.ts are not counted.
+    expect(report.skipped).toEqual([
+      { path: 'a/node_modules', reason: 'ignored' },
+      { path: 'a/package.json', reason: 'entry-cap' },
+      { path: 'b', reason: 'entry-cap' },
+    ])
+  })
+
+  it('reads a Python virtualenv by its pyvenv.cfg, not by a folder called env', async () => {
+    const { manifests, report } = await walk(memoryTree('r', {
+      'packages/env/package.json': pkg('env'),
+      'services/api/env/pyvenv.cfg': 'home = /usr/bin\n',
+      'services/api/env/lib/requirements.txt': 'flask\n',
+      'services/api/myvenv/pyvenv.cfg': 'home = /usr/bin\n',
+      'services/api/myvenv/pyproject.toml': '[project]\nname = "vendored"\n',
+      'services/api/pyproject.toml': '[project]\nname = "api"\n',
+      // Still skipped by name.
+      'tools/bin/package.json': pkg('bin'), 'build/package.json': pkg('build'), 'out/package.json': pkg('out'),
+      'vendor/package.json': pkg('vendor'), 'tmp/package.json': pkg('tmp'), 'temp/package.json': pkg('temp'),
+    }))
+    expect(manifests.map((m) => m.path)).toEqual(['packages/env/package.json', 'services/api/pyproject.toml'])
+    expect(report.skipped.filter((s) => s.path.startsWith('services'))).toEqual([
+      { path: 'services/api/env', reason: 'ignored' },
+      { path: 'services/api/myvenv', reason: 'ignored' },
+    ])
+    expect(report.skipped.map((s) => s.path).filter((p) => !p.startsWith('services')).sort()).toEqual(['build', 'out', 'temp', 'tmp', 'tools/bin', 'vendor'])
+  })
+
   it('skips a manifest over maxFileBytes without reading it', async () => {
     const big = JSON.stringify({ name: 'big', description: 'x'.repeat(200) })
     const { manifests, report } = await walk(memoryTree('r', { 'package.json': big, 'a/go.mod': 'module a\n' }), { maxFileBytes: 100 })
@@ -106,6 +157,16 @@ describe('collectManifests', () => {
     expect(manifests).toHaveLength(2)
     expect(report.skipped).toEqual([{ path: 'c/package.json', reason: 'byte-budget' }])
     expect(report.bytesRead).toBe(pkg('a').length * 2)
+  })
+
+  it('passes over a manifest that does not fit the byte budget and reads a smaller one after it', async () => {
+    const big = JSON.stringify({ name: 'big', description: 'x'.repeat(300) })
+    const { manifests, report } = await walk(memoryTree('r', {
+      'a/package.json': pkg('a'), 'b/package.json': big, 'c/package.json': pkg('c'), 'c/readme.md': 'x',
+    }), { maxTotalBytes: pkg('a').length * 2 + 10 })
+    expect(manifests.map((m) => m.path)).toEqual(['a/package.json', 'c/package.json'])
+    expect(report.skipped).toEqual([{ path: 'b/package.json', reason: 'byte-budget' }])
+    expect(report.capped).toBe(true)
   })
 
   it('reports folders and files the tree cannot read, and continues', async () => {

@@ -3,17 +3,26 @@ import { CAP_REASONS } from './types'
 
 // The bounded walk: breadth-first from the root, skipping folders that never
 // hold architecture (dependencies, build output, VCS metadata), honouring the
-// root .gitignore, and stopping at the depth / entry / manifest / byte caps.
+// root .gitignore, and bounded by the depth / entry / manifest / byte caps.
 // Only manifests a reader claims are opened; nothing else is read.
+//
+// The report counts as skipped only what the walk actually passed over: a
+// folder it did not enter or a manifest it did not read. Files no reader
+// claims are never counted, whatever stopped the walk.
 
 /** Folder names skipped wherever they appear. Hidden folders (`.git`,
- *  `.github`, `.venv`, …) are skipped too, by the leading dot. */
+ *  `.github`, `.venv`, …) are skipped too, by the leading dot. `env` is not
+ *  here: it is also an ordinary package name (`packages/env`), so a Python
+ *  virtualenv is recognised by its marker file instead (VENV_MARKER). */
 export const IGNORED_DIRS: ReadonlySet<string> = new Set([
   'node_modules', 'bower_components', 'jspm_packages', 'vendor',
   'dist', 'build', 'out', 'target', 'bin', 'obj', 'coverage', 'tmp', 'temp',
-  'venv', 'env', '__pycache__', 'site-packages',
+  'venv', '__pycache__', 'site-packages',
   '__fixtures__', 'fixtures', 'testdata', '__mocks__', '__snapshots__',
 ])
+
+/** The file every Python virtualenv has at its top, whatever the folder is called. */
+export const VENV_MARKER = 'pyvenv.cfg'
 
 /** Most skipped paths kept for the report (totals are always exact). */
 export const MAX_SKIPPED_LISTED = 200
@@ -74,7 +83,10 @@ export async function collectManifests(
   } catch { /* no .gitignore */ }
 
   const queue: { dir: string; depth: number }[] = [{ dir: '', depth: 0 }]
-  let stopped: SkipReason | null = null
+  // Only the entry cap ends the walk. Past the manifest cap or the byte budget
+  // it carries on listing (cheap, and bounded by the entry cap) so it can still
+  // read a manifest that fits and report exactly the ones it could not.
+  let stopped: 'entry-cap' | null = null
   while (queue.length) {
     const { dir, depth } = queue.shift()!
     if (stopped) { skip(dir || '.', stopped); continue }
@@ -85,24 +97,29 @@ export async function collectManifests(
       skip(dir || '.', 'unreadable')
       continue
     }
+    if (dir && entries.some((e) => e.kind === 'file' && e.name === VENV_MARKER)) { skip(dir, 'ignored'); continue }
     report.dirsVisited++
     entries.sort((a, b) => (a.name < b.name ? -1 : a.name > b.name ? 1 : 0))
     for (const entry of entries) {
       const path = dir ? `${dir}/${entry.name}` : entry.name
-      if (stopped) { skip(path, stopped); continue }
-      if (report.entriesSeen >= limits.maxEntries) { stopped = 'entry-cap'; skip(path, stopped); continue }
-      report.entriesSeen++
+      if (!stopped && report.entriesSeen >= limits.maxEntries) stopped = 'entry-cap'
+      if (!stopped) report.entriesSeen++
       if (entry.kind === 'dir') {
-        if (entry.name.startsWith('.') || IGNORED_DIRS.has(entry.name)) { skip(path, 'ignored'); continue }
-        if (ignoredByGit(path, true)) { skip(path, 'gitignored'); continue }
-        if (depth + 1 > limits.maxDepth) { skip(path, 'depth'); continue }
+        const why: SkipReason | null = entry.name.startsWith('.') || IGNORED_DIRS.has(entry.name) ? 'ignored'
+          : ignoredByGit(path, true) ? 'gitignored'
+          : depth + 1 > limits.maxDepth ? 'depth'
+          : null
+        // Past the entry cap, a folder counts only if it would have been walked.
+        if (stopped) { if (!why) skip(path, stopped); continue }
+        if (why) { skip(path, why); continue }
         queue.push({ dir: path, depth: depth + 1 })
         continue
       }
       const reader = readers.find((r) => r.matches(entry.name))
       if (!reader) continue
-      if (ignoredByGit(path, false)) { skip(path, 'gitignored'); continue }
-      if (manifests.length >= limits.maxManifests) { stopped = 'manifest-cap'; skip(path, stopped); continue }
+      if (ignoredByGit(path, false)) { if (!stopped) skip(path, 'gitignored'); continue }
+      if (stopped) { skip(path, stopped); continue }
+      if (manifests.length >= limits.maxManifests) { skip(path, 'manifest-cap'); continue }
       let file
       try {
         file = await tree.read(path, limits.maxFileBytes)
@@ -111,7 +128,8 @@ export async function collectManifests(
         continue
       }
       if (file.text === undefined) { skip(path, 'too-large'); continue }
-      if (report.bytesRead + file.size > limits.maxTotalBytes) { stopped = 'byte-budget'; skip(path, stopped); continue }
+      // Over the budget: pass this one over; a smaller manifest may still fit.
+      if (report.bytesRead + file.size > limits.maxTotalBytes) { skip(path, 'byte-budget'); continue }
       report.bytesRead += file.size
       report.manifests.push({ path, reader: reader.id, bytes: file.size })
       manifests.push({ path, reader, text: file.text })

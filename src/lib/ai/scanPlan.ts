@@ -39,9 +39,17 @@ export function relationshipReady(m: MatchedProposal, r: MatchedRelationship, se
 export function defaultSelection(m: MatchedProposal): Set<string> {
   const s = new Set<string>()
   for (const e of newElements(m)) if (e.suggested) s.add(e.key)
-  for (const e of locatable(m)) s.add(`path:${e.key}`)
+  // Recording a first code location is safe; replacing one the user already
+  // recorded is offered but never pre-selected.
+  for (const e of locatable(m)) if (!e.existing!.path) s.add(`path:${e.key}`)
   for (const r of newRelationships(m)) s.add(r.key)
   return s
+}
+
+/** How many ticked rows a plan applies: its operations, minus the software
+ *  system the plan adds on its own to hold new containers (not a row). */
+export function tickedRowCount(plan: EditPlan): number {
+  return plan.operations.filter((o) => !(o.op === 'addSoftwareSystem' && o.ref === SYSTEM_REF)).length
 }
 
 export function scanToEditPlan(m: MatchedProposal, selected: ReadonlySet<string>): EditPlan {

@@ -48,7 +48,8 @@ function pickSystem(p: ScanProposal, ws: Workspace, target: SystemTarget): Match
   }
   // A system whose containers already record paths from this scan was
   // probably made by an earlier scan of the same repository.
-  const paths = new Set(p.elements.map((e) => e.path).filter(Boolean))
+  // The repository root (`.`) is every repo's path, so it can't tell them apart.
+  const paths = new Set(p.elements.map((e) => e.path).filter((x) => x && x !== '.'))
   let best: SoftwareSystem | undefined, bestCount = 0
   for (const s of internal) {
     const n = s.containers.filter((c) => paths.has(c.properties[CODE_PATH_PROPERTY])).length

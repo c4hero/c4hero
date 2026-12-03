@@ -145,6 +145,47 @@ describe('scanRepository — smaller shapes', () => {
     expect(edges(proposal)).toEqual(['svc-api -> PostgreSQL'])
   })
 
+  it('proposes a folder with only a requirements.txt unticked, unless something else says it runs', async () => {
+    const { proposal } = await scanRepository(memoryTree('r', {
+      'docs/requirements.txt': 'sphinx\nfuro\n',
+      // A web framework is evidence of a service, as in every other reader.
+      'api/requirements.txt': 'fastapi\nuvicorn\n',
+      // Beside a pyproject.toml the requirements.txt decides nothing.
+      'lib/pyproject.toml': '[project]\nname = "lib"\n',
+      'lib/requirements.txt': 'requests\n',
+      // An image is built from it: it runs.
+      'job/requirements.txt': 'requests\n',
+      'job/Dockerfile': 'FROM python:3.12\n',
+    }))
+    expect(proposal.elements.map((e) => [e.name, e.suggested])).toEqual([['api', true], ['docs', false], ['job', true], ['lib', true]])
+    expect(byName(proposal, 'docs').note).toMatch(/Only a requirements\.txt/)
+    expect(byName(proposal, 'docs').evidence).toEqual(['docs/requirements.txt'])
+    expect(byName(proposal, 'lib').note).toBeUndefined()
+  })
+
+  it('labels OpenSearch and Redpanda as themselves, and reads no broker into kombu', async () => {
+    const { proposal } = await scanRepository(memoryTree('r', {
+      'search/package.json': JSON.stringify({ name: 'search', scripts: { start: 'x' }, dependencies: { '@opensearch-project/opensearch': '2' } }),
+      'worker/pyproject.toml': '[project]\nname = "worker"\ndependencies = ["kombu", "opensearch-py"]\n',
+    }))
+    expect(proposal.elements.filter((e) => e.kind !== 'container').map((e) => [e.kind, e.name, e.technology])).toEqual([
+      ['datastore', 'OpenSearch', 'OpenSearch'],
+    ])
+    expect(edges(proposal)).toEqual(['search -> OpenSearch', 'worker -> OpenSearch'])
+
+    const compose = await scanRepository(memoryTree('r', {
+      'docker-compose.yml': 'services:\n  search:\n    image: opensearchproject/opensearch:2\n  bus:\n    image: redpandadata/redpanda:v24\n',
+      // Kafka and Elasticsearch clients talk to the wire-compatible services
+      // the repo actually runs, instead of adding a second broker and index.
+      'svc/package.json': JSON.stringify({ name: 'svc', scripts: { start: 'x' }, dependencies: { kafkajs: '2', '@elastic/elasticsearch': '7' } }),
+    }))
+    expect(compose.proposal.elements.filter((e) => e.kind !== 'container').map((e) => [e.kind, e.name, e.tags])).toEqual([
+      ['datastore', 'OpenSearch', ['Database']],
+      ['queue', 'Redpanda', ['Queue']],
+    ])
+    expect(edges(compose.proposal)).toEqual(['svc -> OpenSearch', 'svc -> Redpanda'])
+  })
+
   it('makes a container from a folder that only has a Dockerfile', async () => {
     const { proposal } = await scanRepository(memoryTree('r', { 'proxy/Dockerfile': 'FROM nginx:1.27-alpine\n' }))
     expect(proposal.elements.map((e) => [e.name, e.technology, e.path])).toEqual([['proxy', 'Nginx', 'proxy']])

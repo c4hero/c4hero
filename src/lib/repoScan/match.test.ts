@@ -85,6 +85,13 @@ describe('matchProposal', () => {
     expect(matchProposal(P, ws([])).system).toBeUndefined()
   })
 
+  it('does not auto-pick a system on the repository root path alone', () => {
+    // Every single-package repo records `.`, so it can't identify the repo.
+    const root: ScanProposal = { ...P, elements: [{ ...P.elements[0], key: 'root', name: 'other', path: '.', aliases: [] }], relationships: [] }
+    const model = ws([container('x', 'First repo', { properties: { 'c4hero.path': '.' } })])
+    expect(matchProposal(root, model).system).toBeUndefined()
+  })
+
   it('honours an explicit new-system or unknown target', () => {
     const model = ws([container('x', 'web', { properties: { 'c4hero.path': 'apps/web' } })])
     const fresh = matchProposal(P, model, { mode: 'new' })

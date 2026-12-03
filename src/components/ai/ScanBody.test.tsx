@@ -78,6 +78,14 @@ describe('ScanBody', () => {
     fireEvent.click(screen.getByRole('checkbox', { name: /^Stripe/ }))
     expect((screen.getByRole('checkbox', { name: /^web → Stripe/ }) as HTMLInputElement).disabled).toBe(true)
 
+    // The button counts the ticked rows — not the software system the plan
+    // adds on its own to hold them.
+    const ticked = screen.getAllByRole('checkbox').filter((c) => (c as HTMLInputElement).checked).length
+    expect(screen.getByTestId('scan-apply').textContent?.trim()).toBe(`Apply ${ticked} changes`)
+    fireEvent.click(screen.getByRole('checkbox', { name: /^Redis/ }))
+    expect(screen.getByTestId('scan-apply').textContent?.trim()).toBe(`Apply ${screen.getAllByRole('checkbox').filter((c) => (c as HTMLInputElement).checked).length} changes`)
+    fireEvent.click(screen.getByRole('checkbox', { name: /^Redis/ }))
+
     const undoBefore = useWorkspaceStore.getState().undoStack.length
     fireEvent.click(screen.getByTestId('scan-apply'))
     expect(useWorkspaceStore.getState().undoStack.length).toBe(undoBefore + 1)
@@ -144,6 +152,36 @@ describe('ScanBody', () => {
     expect(screen.getByText(/No manifests here describe a deployable unit/)).toBeTruthy()
   })
 
+  it('keeps Undo on the applied card after the opened view saves its auto-arranged positions', async () => {
+    stubPicker()
+    const { rerender } = render(<ScanBody workspace={ws()} />)
+    fireEvent.click(screen.getByTestId('scan-pick'))
+    await screen.findByTestId('scan-report')
+    fireEvent.click(screen.getByTestId('scan-apply'))
+    const applied = ws()
+
+    // What the canvas does once it has laid out the view the apply opened:
+    // it saves the computed positions, replacing the workspace object without
+    // adding an undo entry.
+    const s = useWorkspaceStore.getState()
+    const view = s.workspace!.views.containerViews.find((v) => v.key === s.activeViewKey)!
+    const unplaced = view.elements.filter((e) => e.x === undefined)
+    expect(unplaced.length).toBeGreaterThan(0)
+    s.syncAutoLayoutPositions(view.key, new Map(unplaced.map((e, i) => [e.id, { x: i * 300, y: 0 }])))
+    expect(ws()).not.toBe(applied)
+
+    rerender(<ScanBody workspace={ws()} />)
+    fireEvent.click(screen.getByRole('button', { name: /Undo/ }))
+    expect(findSystem('acme-shop')).toBeUndefined()
+
+    // A later edit of the user's own still withdraws the offer.
+    rerender(<ScanBody workspace={ws()} />)
+    fireEvent.click(screen.getByTestId('scan-apply'))
+    useWorkspaceStore.getState().addPerson('Someone')
+    rerender(<ScanBody workspace={ws()} />)
+    expect(screen.queryByRole('button', { name: /Undo/ })).toBeNull()
+  })
+
   it('lets the user pick the target system', async () => {
     stubPicker()
     render(<ScanBody workspace={ws()} />)
@@ -153,6 +191,28 @@ describe('ScanBody', () => {
     fireEvent.click(screen.getByTestId('scan-apply'))
     expect(findSystem('acme-shop')).toBeUndefined()
     expect(findSystem('Shop')!.containers.map((c) => c.name)).toContain('Gateway')
+  })
+
+  it('"New software system" applies once: it then targets the system it made, and undo brings "new" back', async () => {
+    stubPicker()
+    const { rerender } = render(<ScanBody workspace={ws()} />)
+    fireEvent.click(screen.getByTestId('scan-pick'))
+    await screen.findByTestId('scan-report')
+    const select = () => screen.getByRole('combobox', { name: /Software system/ }) as HTMLSelectElement
+    fireEvent.change(select(), { target: { value: '__new' } })
+    fireEvent.click(screen.getByTestId('scan-apply'))
+    rerender(<ScanBody workspace={ws()} />)
+
+    const made = ws().model.softwareSystems.filter((s) => s.name === 'acme-shop')
+    expect(made).toHaveLength(1)
+    expect(select().value).toBe(made[0].id)
+    // The applied containers are no longer offered, so nothing can duplicate.
+    expect(screen.queryByRole('checkbox', { name: /^Gateway\sContainer/ })).toBeNull()
+
+    fireEvent.click(screen.getByRole('button', { name: /Undo/ }))
+    rerender(<ScanBody workspace={ws()} />)
+    expect(findSystem('acme-shop')).toBeUndefined()
+    expect(select().value).toBe('__new')
   })
 })
 
