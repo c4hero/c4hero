@@ -5,9 +5,10 @@ import type { WorkspaceState } from '../workspace-types'
 import type { Relationship, View, Workspace } from '@/types/model'
 import { nanoid, pushUndoSnapshot } from '../internals'
 import {
-  allViewsOf, elementExists, forEachView, closeAiSurfaces, restoreViewElement, showWildcardArrivals,
+  allViewsOf, elementExists, forEachView, closeAiSurfaces, restoreViewElement, syncRuleViews,
   excludePair, viewExcludesPair,
 } from '../workspace-helpers'
+import { hasViewRules } from '@/lib/dsl/viewRules'
 
 /** Drop every step of `relId` from a dynamic view and recompute the view's
  *  derived element membership from the surviving steps. Dynamic membership
@@ -59,12 +60,12 @@ export const createRelationshipSlice: StateCreator<
       created = true
       // An `include *` view shows what the new relationship makes eligible,
       // as Structurizr will, unless it was hidden on purpose (#230).
-      showWildcardArrivals(ws)
+      syncRuleViews(ws)
       // For other systemContext views: if one endpoint is the scoped system, auto-add
       // the other endpoint (external actor) to the view so the context diagram stays
       // consistent — a person/system related to the scope should appear in its context view.
       for (const v of ws.views.systemContextViews) {
-        if (!v.softwareSystemId || v.includeAll) continue
+        if (!v.softwareSystemId || hasViewRules(v)) continue
         const scopeId = v.softwareSystemId
         const sourceIsScope = sourceId === scopeId
         const destIsScope = destinationId === scopeId
@@ -149,9 +150,9 @@ export const createRelationshipSlice: StateCreator<
     // eligible (#230); in other system context views, when one endpoint
     // is the scoped system, ensure the other endpoint is visible so the context
     // diagram still expresses the relationship after reconnecting.
-    showWildcardArrivals(ws)
+    syncRuleViews(ws)
     for (const v of ws.views.systemContextViews) {
-      if (!v.softwareSystemId || v.includeAll) continue
+      if (!v.softwareSystemId || hasViewRules(v)) continue
       const scopeId = v.softwareSystemId
       const sourceIsScope = newSourceId === scopeId
       const destIsScope = newTargetId === scopeId
@@ -207,6 +208,8 @@ export const createRelationshipSlice: StateCreator<
         if (v.excludedRelationshipIds.length === 0) delete v.excludedRelationshipIds
       }
     })
+    // An element only the relationship connected leaves a view with rules (TEA-326).
+    syncRuleViews(ws)
     if (s.selectedRelationshipId === id) s.selectedRelationshipId = null
   }),
 })

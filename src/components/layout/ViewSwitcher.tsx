@@ -1,7 +1,9 @@
-import { useState } from 'react'
+import { Fragment, useState } from 'react'
 import { useWorkspaceStore, getAllViews } from '@/store/workspace'
 import type { View } from '@/types/model'
 import { VIEW_TYPE_LABELS, LEVEL_BADGE } from './viewLabels'
+import ViewRules from '@/components/views/ViewRules'
+import { canHaveRules, hasViewRules } from '@/lib/dsl/viewRules'
 import {
   ChevronDown,
   Plus,
@@ -9,7 +11,21 @@ import {
   Trash2,
   Check,
   Copy,
+  Sparkles,
 } from 'lucide-react'
+
+/** Marks a view whose rules keep it up to date as the model changes (TEA-326). */
+export function SmartViewBadge() {
+  return (
+    <span
+      title="Smart view: its rules add matching elements as the model changes"
+      aria-label="Smart view"
+      style={{ display: 'flex', alignItems: 'center', gap: 3, flexShrink: 0, marginLeft: 6, fontSize: 'var(--text-xxs)', fontWeight: 700, padding: '1px 6px', borderRadius: 999, background: 'var(--color-accent-glow)', color: 'var(--color-accent)', letterSpacing: '0.04em' }}
+    >
+      <Sparkles size={10} /> SMART
+    </span>
+  )
+}
 
 interface ViewSwitcherProps {
   isMobile: boolean
@@ -143,8 +159,8 @@ export function ViewSwitcherPanel({ onClose, onShowCreateView }: { onClose: () =
                 const isActive = v.key === activeViewKey
                 const isRenaming = renamingViewKey === v.key
                 return (
+                  <Fragment key={v.key}>
                   <div
-                    key={v.key}
                     className="group hover-subtle-inactive"
                     data-active={isActive ? 'true' : undefined}
                     style={{
@@ -185,6 +201,9 @@ export function ViewSwitcherPanel({ onClose, onShowCreateView }: { onClose: () =
                       </button>
                     )}
 
+                    {/* Smart view: its rules keep it up to date (TEA-326) */}
+                    {hasViewRules(v) && !isRenaming && <SmartViewBadge />}
+
                     {/* Actions */}
                     <div style={{ display: 'flex', gap: 2, flexShrink: 0, marginLeft: 6, opacity: 0, transition: 'opacity 0.1s' }}
                       className="view-row-actions"
@@ -218,6 +237,8 @@ export function ViewSwitcherPanel({ onClose, onShowCreateView }: { onClose: () =
                       </button>
                     </div>
                   </div>
+                  {isActive && canHaveRules(v) && <ViewRules view={v} />}
+                  </Fragment>
                 )
               })}
               <div style={{ height: 8 }} />

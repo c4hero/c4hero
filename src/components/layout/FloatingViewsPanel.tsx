@@ -3,6 +3,8 @@ import type { View } from '@/types/model'
 import { X, ChevronDown, ChevronRight, Plus } from 'lucide-react'
 import { lazy, Suspense, useState } from 'react'
 import LoadingDot from '@/components/shared/LoadingDot'
+import { hasViewRules } from '@/lib/dsl/viewRules'
+import { SmartViewBadge } from './ViewSwitcher'
 
 const CreateViewDialog = lazy(() => import('@/components/views/CreateViewDialog'))
 
@@ -191,6 +193,7 @@ function ViewsList({
                   }}
                 >
                   {view.title ?? view.key}
+                  {hasViewRules(view) && <SmartViewBadge />}
                 </button>
               ))}
             </div>

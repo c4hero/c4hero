@@ -134,6 +134,13 @@ function expandWildcard(model: Model, view: View): ElementInView[] {
     return ids.map(id => ({ id }))
 }
 
+/** Whether a view has rules: `include *`, include expressions or exclude
+ *  expressions (TEA-326). Its membership then follows the model (see
+ *  ruleElements in viewRules.ts), and it draws implied relationships. */
+export function hasViewRules(view: View): boolean {
+    return !!view.includeAll || (view.includeRules?.length ?? 0) > 0 || (view.excludeRules?.length ?? 0) > 0
+}
+
 /** What `include *` shows in `view` for the current model: the static view
  *  expansion above, or every deployment element of a deployment view's
  *  environment (scoped to its software system, if it has one). */
@@ -264,7 +271,7 @@ const IMPLIED_VIEW_TYPES = new Set<View['type']>(['systemLandscape', 'systemCont
  * comes from does not hide it, in Structurizr or here.
  */
 export function wildcardImpliedRelationships(model: Model, view: View): ImpliedRelationship[] {
-    if (!view.includeAll || !IMPLIED_VIEW_TYPES.has(view.type)) return []
+    if (!hasViewRules(view) || !IMPLIED_VIEW_TYPES.has(view.type)) return []
     const implied = modelImpliedRelationships(model)
     if (implied.length === 0) return []
     const shown = new Set(view.elements.map(e => e.id))

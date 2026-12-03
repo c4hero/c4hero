@@ -1,7 +1,7 @@
 import type { StateCreator } from 'zustand'
 import type { WorkspaceState } from '../workspace-types'
 import { pushUndoSnapshot } from '../internals'
-import { forEachElementHelper } from '../workspace-helpers'
+import { forEachElementHelper, syncRuleViews } from '../workspace-helpers'
 import { BUILTIN_TAGS } from '../builtin-tags'
 
 export type TagStyleSlice = Pick<WorkspaceState,
@@ -62,6 +62,7 @@ export const createTagStyleSlice: StateCreator<
     const relStyle = ws.views.configuration.styles.relationships.find(rs => rs.tag === oldTag)
     if (relStyle) relStyle.tag = newTag
     s.activeTagFilter = s.activeTagFilter.map((t) => (t === oldTag ? newTag : t))
+    syncRuleViews(ws)
   }),
 
   removeTagGlobal: (tag) => set((s) => {
@@ -79,5 +80,6 @@ export const createTagStyleSlice: StateCreator<
     ws.views.configuration.styles.elements = ws.views.configuration.styles.elements.filter(es => es.tag !== tag)
     ws.views.configuration.styles.relationships = ws.views.configuration.styles.relationships.filter(rs => rs.tag !== tag)
     s.activeTagFilter = s.activeTagFilter.filter((t) => t !== tag)
+    syncRuleViews(ws)
   }),
 })

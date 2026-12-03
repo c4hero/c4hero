@@ -30,7 +30,8 @@ import { IDENTIFIER_PATTERN, dslIdentifierForm } from '@/lib/identifier'
 import { normalizeElementStatus } from '@/lib/elementStatus'
 import { normalizeIncludePath } from './includeResolver'
 import { representable, roundTripped } from './encoding'
-import { enclosingSystems, exclusionMatches, hierarchyGuard, wildcardElements } from './wildcard'
+import { enclosingSystems, exclusionMatches, hierarchyGuard } from './wildcard'
+import { hasViewRules, ruleElements } from './viewRules'
 import { shouldWriteViewKey } from './viewKey'
 
 const INDENT = '    ' // 4 spaces
@@ -1616,8 +1617,8 @@ class SerializerContext {
         const hasWildcard = view.elements.some(e => e.id === '*')
         if (hasWildcard) {
             this.emit('include *')
-        } else if (view.includeAll) {
-            this.serializeWildcardIncludes(view)
+        } else if (hasViewRules(view)) {
+            this.serializeRuleIncludes(view)
         } else if (view.elements.length > 0) {
             for (const el of view.elements) {
                 const ref = this.idToVar.get(el.id) ?? el.id
@@ -1850,15 +1851,17 @@ class SerializerContext {
         this.emit(parts.join(' '))
     }
 
-    /** The include and exclude lines of a view parsed from `include *`. The
-     *  wildcard is written back as `*`, so elements added to the model later
-     *  still reach the view (#230). Around it:
-     *  - `include` for each element the view shows that the wildcard would
-     *    not add (added on the canvas, or by its own `include`), and for each
-     *    shown element with an `include` line of its own. A container or
-     *    component of a software system the wildcard adds goes before
-     *    `include *`: Structurizr never shows a system together with what is
-     *    inside it, keeps whichever comes first and skips the other.
+    /** The include and exclude lines of a view with rules: `include *` and
+     *  include expressions. Each rule is written back as written (the
+     *  wildcard as `*`), so elements added to the model later still reach
+     *  the view (#230, TEA-326): `include *`, then each include expression,
+     *  then each exclude expression. Around them:
+     *  - `include` for each element the view shows that no rule would add
+     *    (added on the canvas, or by its own `include`), and for each shown
+     *    element with an `include` line of its own. A container or component
+     *    of a software system a rule adds goes before the rules: Structurizr
+     *    never shows a system together with what is inside it, keeps
+     *    whichever comes first and skips the other.
      *  - `exclude` for each element hidden on purpose (by an `exclude` line,
      *    or on the canvas) that still exists and is not shown, whether or not
      *    c4hero's own expansion would add it. An element the wildcard would
@@ -1873,8 +1876,8 @@ class SerializerContext {
      *  Statements apply in order, so the excludes come before the includes
      *  after the wildcard: hiding a container makes room for one of its
      *  components. */
-    private serializeWildcardIncludes(view: View): void {
-        const expanded = wildcardElements(this.wildcardModel, view).map(e => e.id)
+    private serializeRuleIncludes(view: View): void {
+        const expanded = ruleElements(this.wildcardModel, view)
         const expandedIds = new Set(expanded)
         const systemOf = enclosingSystems(this.wildcardModel)
         const explicit = new Set(view.includedElementIds ?? [])
@@ -1888,7 +1891,9 @@ class SerializerContext {
             else after.push(id)
         }
         for (const id of before) this.emit(`include ${this.idToVar.get(id) ?? id}`)
-        this.emit('include *')
+        if (view.includeAll) this.emit('include *')
+        for (const rule of view.includeRules ?? []) this.emit(`include ${rule}`)
+        for (const rule of view.excludeRules ?? []) this.emit(`exclude ${rule}`)
         const displacedBy = hierarchyGuard(this.wildcardModel, view, after)
         const excluded = new Set<string>()
         for (const id of [...view.excludedElementIds ?? [], ...expanded.filter(id => displacedBy.clashes(id))]) {

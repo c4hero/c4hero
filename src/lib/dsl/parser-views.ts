@@ -10,6 +10,7 @@ import type { ContextAwareParser } from './parser'
 import type { Token } from './lexer'
 import { parseStylesBody } from './parser-styles'
 import { derivedViewKeyBase, isConformantViewKey, sanitizeViewKey } from './viewKey'
+import { isExpression } from './viewRules'
 
 interface ViewsContainer {
     systemLandscapeViews: View[]
@@ -669,14 +670,17 @@ function parseViewBody(p: ContextAwareParser, view: View, model: Model): void {
                 if (p.match('STAR')) {
                     view.elements.push({ id: '*' })
                 } else {
-                    // Each arg is either:
-                    //   - an element ref (IDENTIFIER/STRING/KEYWORD)
-                    //   - an expression: `element.type==X` or `element.parent==X`
-                    //     (Structurizr cookbook: container-view-multiple-software-systems)
-                    while (p.check('IDENTIFIER') || p.check('STRING') || p.check('KEYWORD')) {
-                        const expansion = tryParseElementExpression(p, model)
-                        if (expansion) {
-                            for (const id of expansion) view.elements.push({ id })
+                    // Each arg is an element ref (IDENTIFIER/STRING/KEYWORD)
+                    // or an expression (`element.tag==Database`, `->api->`,
+                    // `"element.type==Container && element.parent==shop"`).
+                    // An expression is kept as written, as `include *` is,
+                    // and expanded once the whole model is known (TEA-326).
+                    while (p.check('IDENTIFIER') || p.check('STRING') || p.check('KEYWORD') || p.check('EXPRESSION')) {
+                        const rule = readRule(p)
+                        if (rule !== undefined) {
+                            const rules = (view.includeRules ??= [])
+                            view.elements.push({ id: rulePlaceholder(rules.length) })
+                            rules.push(rule)
                             continue
                         }
                         const ref = p.readQualifiedRef({ allowString: true })
@@ -694,8 +698,17 @@ function parseViewBody(p: ContextAwareParser, view: View, model: Model): void {
 
             if (kw === 'exclude') {
                 p.advance()
-                while (p.check('STAR') || p.check('IDENTIFIER') || p.check('STRING') || p.check('KEYWORD')) {
+                while (p.check('STAR') || p.check('IDENTIFIER') || p.check('STRING') || p.check('KEYWORD') || p.check('EXPRESSION')) {
                     if (p.check('STAR')) { p.advance(); continue }
+                    // An element expression, or a relationship one other
+                    // than the `"a -> b"` pair handled below, is kept as
+                    // written (TEA-326).
+                    const rule = p.check('STRING') && isRelationshipPair(p.peek().value) ? undefined : readRule(p)
+                    if (rule !== undefined) {
+                        ;(view.excludeRules ??= []).push(rule)
+                        p.noteExclude(view, rule, true)
+                        continue
+                    }
                     if (p.check('STRING') && p.peek().value.includes('->')) {
                         const expression = p.advance().value
                         const [sourceRef, destinationRef, ...rest] = expression.split('->').map(s => s.trim())
@@ -793,80 +806,30 @@ function parseViewBody(p: ContextAwareParser, view: View, model: Model): void {
     }
 }
 
-/**
- * Attempts to parse a Structurizr expression of the form
- * `element.<field>==<value>` from the current parser position. Returns the
- * list of element IDs the expression resolves to, or null if no expression
- * was found (in which case the caller falls through to the normal element-ref
- * path and the parser position is unchanged).
- *
- * Supported fields:
- *   - `element.type==<typename>` — every element of that type. Accepts the
- *     C4 type names: person, softwareSystem, container, component.
- *   - `element.parent==<ref>`    — every direct child of `<ref>` (containers
- *     of a system, or components of a container).
- *
- * Recognised at parse time inside `include` statements; the cookbook recipe
- * for "container view for multiple software systems" demonstrates the usage.
- * https://docs.structurizr.com/dsl/cookbook/container-view-multiple-software-systems/
- */
-function tryParseElementExpression(p: ContextAwareParser, model: Model): string[] | null {
-    // Lookahead must be: IDENTIFIER('element') DOT IDENTIFIER EQUALS EQUALS <value>
-    if (p.peekValue() !== 'element' || p.tokens[p.pos + 1]?.type !== 'DOT') return null
-    if (p.tokens[p.pos + 2]?.type !== 'IDENTIFIER' && p.tokens[p.pos + 2]?.type !== 'KEYWORD') return null
-    if (p.tokens[p.pos + 3]?.type !== 'EQUALS' || p.tokens[p.pos + 4]?.type !== 'EQUALS') return null
-    const valueTok = p.tokens[p.pos + 5]
-    if (valueTok?.type !== 'IDENTIFIER' && valueTok?.type !== 'STRING' && valueTok?.type !== 'KEYWORD') return null
-
-    const fieldName = p.tokens[p.pos + 2].value
-
-    // Commit: consume `element . field = =`, then the value, which may itself be
-    // a qualified path (`element.parent==mpng.studentApp`).
-    p.advance(); p.advance(); p.advance(); p.advance(); p.advance()
-    const value = p.readQualifiedRef({ allowString: true })?.ref ?? p.advance().value
-
-    return resolveExpression(fieldName, value, model, p)
+/** Where an include expression sits among a view's include entries until
+ *  the parser expands it (parser.ts), by its index in View.includeRules. */
+export function rulePlaceholder(index: number): string {
+    return `\u0000rule:${index}`
 }
 
-function resolveExpression(field: string, value: string, model: Model, p: ContextAwareParser): string[] {
-    if (field === 'type') {
-        return resolveTypeExpression(value, model)
-    }
-    if (field === 'parent') {
-        return resolveParentExpression(value, model, p)
-    }
-    return []
+/** The include-rule index a placeholder stands for, if it is one. */
+export function placeholderRuleIndex(id: string): number | undefined {
+    return id.startsWith('\u0000rule:') ? Number(id.slice(6)) : undefined
 }
 
-function resolveTypeExpression(typeName: string, model: Model): string[] {
-    const out: string[] = []
-    const t = typeName.toLowerCase()
-    if (t === 'person' || t === 'people') {
-        for (const person of model.people) out.push(person.id)
-    } else if (t === 'softwaresystem' || t === 'softwaresystems') {
-        for (const sys of model.softwareSystems) out.push(sys.id)
-    } else if (t === 'container' || t === 'containers') {
-        for (const sys of model.softwareSystems) for (const c of sys.containers) out.push(c.id)
-    } else if (t === 'component' || t === 'components') {
-        for (const sys of model.softwareSystems) for (const c of sys.containers) for (const cmp of c.components) out.push(cmp.id)
-    }
-    return out
+/** Whether a quoted exclude is the `"source -> destination"` pair form,
+ *  which the view keeps as a relationship exclusion (#230). */
+function isRelationshipPair(value: string): boolean {
+    const ends = value.split('->').map(s => s.trim())
+    return ends.length === 2 && ends.every(end => end.length > 0 && !/[=!&|[]/.test(end))
 }
 
-function resolveParentExpression(parentRef: string, model: Model, p: ContextAwareParser): string[] {
-    const parentId = p.resolveRef(parentRef) ?? parentRef
-    const out: string[] = []
-    for (const sys of model.softwareSystems) {
-        if (sys.id === parentId) {
-            for (const c of sys.containers) out.push(c.id)
-            return out
-        }
-        for (const c of sys.containers) {
-            if (c.id === parentId) {
-                for (const cmp of c.components) out.push(cmp.id)
-                return out
-            }
-        }
-    }
-    return out
+/** Read an expression of an `include`/`exclude` line, as written: an
+ *  unquoted expression word, or a quoted string that is one (written back
+ *  with its quotes). Undefined, consuming nothing, for an element ref. */
+function readRule(p: ContextAwareParser): string | undefined {
+    if (p.check('EXPRESSION')) return p.advance().value
+    if (p.check('STRING') && isExpression(p.peek().value)) return `"${p.advance().value}"`
+    return undefined
 }
+

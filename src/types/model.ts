@@ -196,6 +196,10 @@ export interface ElementInView {
    *  can't be dragged until it's unlocked. Distinct from `pinned`: dragging
    *  something records a position, it doesn't defend it. */
   locked?: boolean
+  /** True when the view shows this element only because one of its rules
+   *  (`include *` or an include expression) selects it. It leaves the view
+   *  once no rule does; an element the user put there stays (TEA-326). */
+  viaRule?: boolean
 }
 
 export interface RelationshipInView {
@@ -285,14 +289,24 @@ export interface View {
    *  back, so a save keeps the wildcard live instead of freezing it into an
    *  id list (#230). */
   includeAll?: boolean
-  /** `include *` views: elements hidden on purpose, by an `exclude` line
+  /** Each `include` expression of the view (`element.tag==Database`,
+   *  `->api->`), as written, quotes included, in file order. Like
+   *  `include *`, a rule rather than the list it selects: `elements` holds
+   *  what it selects now, the store keeps that current as the model changes,
+   *  and a save writes the expression back. One c4hero cannot evaluate is
+   *  kept and saved all the same (TEA-326). See lib/dsl/viewRules.ts. */
+  includeRules?: string[]
+  /** Each `exclude` expression of the view, as written. What one selects is
+   *  kept out of what the view's rules add (TEA-326). */
+  excludeRules?: string[]
+  /** Views with rules (`include *` or expressions): elements hidden on purpose, by an `exclude` line
    *  after the wildcard that hides them or by hiding them on the canvas. Each
    *  is written back as `exclude` while it exists and is not shown. An
    *  element the wildcard would add that the canvas has not picked up yet is
    *  not hidden, so it gets no line (#230). */
   excludedElementIds?: string[]
-  /** `include *` views: elements named by an `include` line of their own
-   *  next to the wildcard. Each is written back while it is shown, even when
+  /** Views with rules: elements named by an `include` line of their own
+   *  next to the rules. Each is written back while it is shown, even when
    *  the wildcard would add it too (#230). */
   includedElementIds?: string[]
   /** `animation` steps of a static or deployment view, in file order. Each

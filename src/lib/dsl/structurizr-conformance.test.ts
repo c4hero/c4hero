@@ -1870,3 +1870,265 @@ describe.skipIf(!CLI_AVAILABLE)('Structurizr CLI animation conformance (TEA-411)
         expect(views.deploymentViews[0].animations).toHaveLength(2)
     })
 })
+
+describe.skipIf(!CLI_AVAILABLE)('Structurizr CLI include expression conformance (TEA-326)', () => {
+    interface ExportedElement { id: string; name: string; containers?: ExportedElement[]; components?: ExportedElement[] }
+    interface ExportedView { key: string; elements?: { id: string }[]; relationships?: unknown[] }
+
+    /** Each static view of an export: its element names, sorted. */
+    function exportedViews(exported: Record<string, unknown>): Record<string, string[]> {
+        const m = exported.model as { people?: ExportedElement[]; softwareSystems?: ExportedElement[] }
+        const names = new Map<string, string>()
+        const walk = (elements: ExportedElement[] | undefined): void => {
+            for (const e of elements ?? []) {
+                names.set(e.id, e.name)
+                walk(e.containers)
+                walk(e.components)
+            }
+        }
+        walk(m.people)
+        walk(m.softwareSystems)
+        const views = exported.views as Record<string, ExportedView[] | undefined>
+        const out: Record<string, string[]> = {}
+        for (const kind of ['systemLandscapeViews', 'systemContextViews', 'containerViews', 'componentViews']) {
+            for (const v of views[kind] ?? []) out[v.key] = (v.elements ?? []).map(e => names.get(e.id) ?? e.id).sort()
+        }
+        return out
+    }
+
+    /** Each static view c4hero shows: its element names, sorted. */
+    function shownViews(ws: Workspace): Record<string, string[]> {
+        const names = new Map<string, string>()
+        for (const p of ws.model.people) names.set(p.id, p.name)
+        for (const sys of ws.model.softwareSystems) {
+            names.set(sys.id, sys.name)
+            for (const c of sys.containers) {
+                names.set(c.id, c.name)
+                for (const comp of c.components) names.set(comp.id, comp.name)
+            }
+        }
+        const out: Record<string, string[]> = {}
+        const { systemLandscapeViews, systemContextViews, containerViews, componentViews } = ws.views
+        for (const v of [...systemLandscapeViews, ...systemContextViews, ...containerViews, ...componentViews]) {
+            out[v.key] = v.elements.map(e => names.get(e.id) ?? e.id).sort()
+        }
+        return out
+    }
+
+    const MODEL = `
+    model {
+        u = person "User"
+        admin = person "Admin" {
+            tags "Staff"
+        }
+        shop = softwareSystem "Shop" {
+            web = container "Web" "" "React" {
+                tags "Frontend"
+            }
+            api = container "API" "" "Java" {
+                tags "Backend,Core"
+                properties {
+                    team core
+                }
+                ctrl = component "Controller" "" "Spring"
+                repo = component "Repo" "" "JPA"
+            }
+            db = container "DB" "" "PostgreSQL" {
+                tags "Database"
+            }
+            q = container "Queue" "" "java" {
+                tags "database"
+            }
+            batch = container "Batch"
+        }
+        mail = softwareSystem "Mail" {
+            tags "External"
+            smtp = container "SMTP" "" "Java"
+        }
+        pay = softwareSystem "Payments" {
+            tags "External,Core"
+        }
+        u -> web "Uses"
+        admin -> api "Administers"
+        web -> api "Calls"
+        api -> db "Reads"
+        ctrl -> repo "Uses"
+        repo -> db "Queries"
+        api -> smtp "Sends"
+        api -> pay "Charges"
+    }`
+
+    // One view per expression form c4hero evaluates; each line as an author
+    // would write it.
+    const VIEWS = `
+    views {
+        systemLandscape "tagLand" {
+            include element.tag==External
+        }
+        container shop "tagCont" {
+            include element.tag==Database
+        }
+        container shop "tagAll" {
+            include element.tag==Backend,Core
+        }
+        container shop "tagNot" {
+            include element.tag!=Database
+        }
+        container shop "tech" {
+            include element.technology==Java
+        }
+        container shop "techNot" {
+            include element.technology!=Java
+        }
+        container shop "type" {
+            include element.type==Container
+        }
+        container shop "typeLower" {
+            include element.type==softwaresystem
+        }
+        container shop "people" {
+            include element.type==Person
+        }
+        container shop "parent" {
+            include element.parent==shop
+        }
+        container shop "afferent" {
+            include ->api
+        }
+        container shop "efferent" {
+            include api->
+        }
+        container shop "both" {
+            include ->api->
+        }
+        container shop "elementEq" {
+            include element==->db->
+        }
+        container shop "and" {
+            include "element.type==Container && element.tag==Backend"
+        }
+        container shop "or" {
+            include "element.tag==Database || element.tag==Frontend"
+        }
+        container shop "property" {
+            include element.properties[team]==core
+        }
+        container shop "mixed" {
+            include web element.tag==Database
+            include u
+        }
+        container shop "wildcardMinus" {
+            include *
+            exclude element.tag==Database
+        }
+        container shop "typeMinusParent" {
+            include element.type==Container
+            exclude element.parent==mail
+        }
+        component api "components" {
+            include element.technology==Spring
+            include element.type==Person
+        }
+        systemContext shop "context" {
+            include ->shop->
+        }
+        systemLandscape "defaultTag" {
+            include element.tag==Element
+        }
+        container shop "quotedTag" {
+            include "element.tag==Software System"
+        }
+        component api "componentNeighbours" {
+            include ->ctrl->
+        }
+        container shop "notPermitted" {
+            include element.type==Component
+            include web
+        }
+    }`
+
+    const DSL = `workspace "Rules" {${MODEL}${VIEWS}\n}`
+
+    it('c4hero shows what Structurizr draws for each expression form', () => {
+        const { workspace, errors } = parseDSL(DSL)
+        expect(errors).toEqual([])
+        const structurizr = exportedViews(exportModel(DSL))
+        expect(Object.keys(structurizr).length).toBeGreaterThan(20)
+        expect(shownViews(workspace)).toEqual(structurizr)
+    })
+
+    it('a save keeps every expression as written, and Structurizr draws the same views', () => {
+        const { workspace } = parseDSL(DSL)
+        const saved = serializeDSL(workspace)
+        for (const line of VIEWS.split('\n').map(l => l.trim()).filter(l => /^(include|exclude) /.test(l) && l !== 'include web element.tag==Database')) {
+            expect(saved).toContain(line)
+        }
+        expect(validate(saved)).toBeNull()
+        expect(exportedViews(exportModel(saved))).toEqual(exportedViews(exportModel(DSL)))
+    })
+
+    it('keeps forms c4hero does not evaluate as written, in a file Structurizr accepts', () => {
+        const dsl = `workspace {
+    model {
+        u = person "User"
+        shop = softwareSystem "Shop" {
+            web = container "Web"
+            api = container "API"
+        }
+        u -> web "Uses" {
+            tags "Async"
+        }
+        web -> api "Calls"
+        deploymentEnvironment "Live" {
+            deploymentNode "Server" {
+                webInst = containerInstance web
+            }
+        }
+    }
+    views {
+        container shop "relationshipTag" {
+            include *
+            exclude relationship.tag==Async
+        }
+        container shop "relationships" {
+            include u web
+            include relationship==*
+        }
+        container shop "elementNot" {
+            include element!=web
+        }
+        container shop "unquotedPair" {
+            include *
+            exclude u->web
+        }
+        deployment shop "Live" "deploy" {
+            include element.type==ContainerInstance
+        }
+    }
+}`
+        const { workspace, errors } = parseDSL(dsl)
+        expect(errors).toEqual([])
+        const saved = serializeDSL(workspace)
+        for (const line of ['exclude relationship.tag==Async', 'include relationship==*', 'include element!=web', 'exclude u->web', 'include element.type==ContainerInstance']) {
+            expect(saved).toContain(line)
+        }
+        expect(validate(saved)).toBeNull()
+    })
+
+    it('an element the model gains reaches every view whose rule selects it, as Structurizr will on reload', () => {
+        const store = useWorkspaceStore.getState()
+        store.loadWorkspace(parseDSL(DSL).workspace)
+        store.setActiveView('type')
+        useWorkspaceStore.getState().addContainer('mail', 'Archive', undefined, 'Database')
+        useWorkspaceStore.getState().updateElement('batch', { technology: 'Java' })
+        useWorkspaceStore.getState().updateElement('db', { tags: ['Element', 'Container'] })
+        const ws = useWorkspaceStore.getState().workspace!
+        const saved = serializeDSL(ws)
+        expect(saved).toContain('include element.tag==Database')
+        expect(validate(saved)).toBeNull()
+        const structurizr = exportedViews(exportModel(saved))
+        expect(structurizr.tagCont).toEqual(['Archive'])
+        expect(structurizr.tech).toContain('Batch')
+        expect(shownViews(ws)).toEqual(structurizr)
+    })
+})

@@ -12,6 +12,7 @@ import {
   enclosingSystems, exclusionMatches, hierarchyGuard, modelImpliedRelationships, viewExpressionsExclude, wildcardElements,
   withDeploymentDescendants,
 } from '@/lib/dsl/wildcard'
+import { evaluateRule, hasViewRules, renameInRule, resolveIdentifier, ruleElements, ruleIdentifiers, ruleText } from '@/lib/dsl/viewRules'
 export type { CascadeImpact } from './workspace-types'
 
 /** Deep-clone an object that may be an Immer draft. structuredClone'ing a
@@ -62,9 +63,9 @@ export function restoreViewElement(ws: Workspace, viewKey: string, id: string): 
   return { id, x: saved.x, y: saved.y, pinned: saved.pinned, locked: saved.locked }
 }
 
-// ─── Views parsed from `include *` (#230) ────────────────────────────
-// A save writes `include *` back, plus an `include` or `exclude` line for
-// what the view adds to or hides from it. Hides are recorded as they happen
+// ─── Views with rules: `include *` (#230) and expressions (TEA-326) ──
+// A save writes the rules back, plus an `include` or `exclude` line for
+// what the view adds to or hides from them. Hides are recorded as they happen
 // (View.excludedElementIds) rather than inferred from what the canvas lacks,
 // so an element an edit elsewhere makes eligible is never saved as hidden.
 
@@ -123,9 +124,9 @@ export function idsEnteringView(ws: Workspace, view: View, id: string): string[]
 export function noteHiddenFromView(ws: Workspace, view: View, ids: Iterable<string>): void {
   const hidden = new Set(ids)
   pruneAnimation(view, hidden)
-  if (!view.includeAll) return
+  if (!hasViewRules(view)) return
   forgetWildcardLines(view, hidden)
-  const expanded = new Set(wildcardElements(ws.model, view).map((e) => e.id))
+  const expanded = new Set(ruleElements(ws.model, view))
   for (const id of hidden) {
     if (expanded.has(id)) (view.excludedElementIds ??= []).push(id)
   }
@@ -138,12 +139,12 @@ export function noteHiddenFromView(ws: Workspace, view: View, ids: Iterable<stri
  *  view) is recorded as hidden. Either way the save shows `id`, as the
  *  canvas does. */
 export function makeRoomInWildcardView(ws: Workspace, view: View, id: string): void {
-  if (!view.includeAll || view.type === 'dynamic' || view.type === 'deployment') return
+  if (!hasViewRules(view) || view.type === 'dynamic' || view.type === 'deployment') return
   const guard = hierarchyGuard(ws.model, view, [id])
   const displaced = new Set(view.elements.filter((e) => e.id !== id && guard.clashes(e.id)).map((e) => e.id))
   if (displaced.size === 0) return
   const enclosingSystem = enclosingSystems(ws.model).get(id)
-  const expanded = new Set(wildcardElements(ws.model, view).map((e) => e.id))
+  const expanded = new Set(ruleElements(ws.model, view))
   forgetWildcardLines(view, displaced)
   for (const other of displaced) {
     if (expanded.has(other) && other !== enclosingSystem) (view.excludedElementIds ??= []).push(other)
@@ -155,21 +156,45 @@ export function makeRoomInWildcardView(ws: Workspace, view: View, id: string): v
   })
 }
 
-/** Add to each static `include *` view the elements the wildcard adds that
- *  it does not show yet: ones an edit just connected to the view's scope, or
- *  one a hidden element was keeping out. Structurizr shows them, so the
- *  canvas does too. An element hidden on purpose, or whose parent or child
- *  the view already shows, stays out, and nothing is removed. */
-export function showWildcardArrivals(ws: Workspace, views: View[] = allViewsOf(ws)): void {
+/** Bring each static view with rules (`include *`, include expressions) in
+ *  line with what its rules select now (TEA-326), as part of the edit that
+ *  changed the model, so one undo covers both:
+ *  - an element a rule selects that the view does not show yet arrives:
+ *    one an edit just added, tagged or connected, or one a hidden element
+ *    was keeping out. Structurizr shows them, so the canvas does too. One
+ *    hidden on purpose, or whose parent or child the view already shows,
+ *    stays out.
+ *  - an element the view shows only because a rule selected it leaves
+ *    once no rule does (its tag removed, its relationship deleted), as it
+ *    would on reload, or once its rule is removed. Its hand-placed position
+ *    is kept for its return. An element the user put in the view stays. */
+export function syncRuleViews(ws: Workspace, views: View[] = allViewsOf(ws)): void {
   for (const v of views) {
-    if (!v.includeAll || v.type === 'dynamic' || v.type === 'deployment') continue
+    if (v.type === 'dynamic' || v.type === 'deployment') continue
+    const ruled = hasViewRules(v)
+    if (!ruled && !v.elements.some((e) => e.viaRule)) continue
+    const selected = ruled ? ruleElements(ws.model, v) : []
+    const selectedIds = new Set(selected)
+    const departed = new Set(v.elements.filter((e) => e.viaRule && !selectedIds.has(e.id)).map((e) => e.id))
+    if (departed.size > 0) {
+      const retained = ws.savedLayout?.[v.key]?.elements
+      for (const e of v.elements) {
+        if (!departed.has(e.id) || !retained || e.x === undefined || e.y === undefined || !(e.pinned || e.locked)) continue
+        retained[e.id] = { x: e.x, y: e.y, pinned: e.pinned, locked: e.locked }
+      }
+      v.elements = v.elements.filter((e) => !departed.has(e.id))
+      v.relationships = v.relationships.filter((r) => {
+        const rel = ws.model.relationships.find((mr) => mr.id === r.id)
+        return !!rel && !departed.has(rel.sourceId) && !departed.has(rel.destinationId)
+      })
+    }
     const shown = new Set(v.elements.map((e) => e.id))
     const hidden = new Set(v.excludedElementIds ?? [])
     const guard = hierarchyGuard(ws.model, v, shown)
     const arrived = new Set<string>()
-    for (const { id } of wildcardElements(ws.model, v)) {
+    for (const id of selected) {
       if (shown.has(id) || hidden.has(id) || guard.clashes(id)) continue
-      v.elements.push(restoreViewElement(ws, v.key, id))
+      v.elements.push({ ...restoreViewElement(ws, v.key, id), viaRule: true })
       shown.add(id)
       guard.add(id)
       arrived.add(id)
@@ -183,6 +208,47 @@ export function showWildcardArrivals(ws: Workspace, views: View[] = allViewsOf(w
       if (shown.has(rel.sourceId) && shown.has(rel.destinationId)) v.relationships.push({ id: rel.id })
     }
   }
+}
+
+/** Turn `view`'s rules into the list they select now (Freeze, TEA-326):
+ *  every element it shows becomes one the user put there, and the rules
+ *  (`include *` and expressions) go, so a save writes one `include` per
+ *  element, as for any other view. */
+export function freezeRules(view: View): void {
+  delete view.includeAll
+  delete view.includeRules
+  delete view.excludeRules
+  delete view.includedElementIds
+  delete view.excludedElementIds
+  for (const e of view.elements) delete e.viaRule
+}
+
+/** Freeze the include rules of `view` that name an element about to be
+ *  deleted (`element.parent==shop`, `->api->`): each goes, and what it
+ *  selects stays in the view as the user's own. Call while the elements
+ *  still exist. */
+function freezeRulesNaming(ws: Workspace, view: View, deleted: ReadonlySet<string>): void {
+  const names = (raw: string) => ruleIdentifiers(ruleText(raw)).some(({ ref }) => {
+    const id = resolveIdentifier(ws.model, ref)
+    return id !== undefined && deleted.has(id)
+  })
+  const frozen = (view.includeRules ?? []).filter(names)
+  if (frozen.length > 0) {
+    const kept = new Set(frozen.flatMap((raw) => evaluateRule(ws.model, view, raw) ?? []))
+    for (const e of view.elements) if (kept.has(e.id)) delete e.viaRule
+    view.includeRules = view.includeRules!.filter((raw) => !frozen.includes(raw))
+    if (view.includeRules.length === 0) delete view.includeRules
+  }
+  if (view.excludeRules?.some(names)) {
+    view.excludeRules = view.excludeRules.filter((raw) => !names(raw))
+    if (view.excludeRules.length === 0) delete view.excludeRules
+  }
+}
+
+/** Point every rule naming `oldId` at `newId` instead. */
+function renameInRules(ws: Workspace, view: View, oldId: string, newId: string): void {
+  if (view.includeRules) view.includeRules = view.includeRules.map((raw) => renameInRule(ws.model, raw, oldId, newId))
+  if (view.excludeRules) view.excludeRules = view.excludeRules.map((raw) => renameInRule(ws.model, raw, oldId, newId))
 }
 
 /** Structurizr persists relationship exclusions by directed endpoint pair, not
@@ -553,6 +619,7 @@ export function renameElementId(ws: Workspace, oldId: string, newId: string): { 
     }
     if (v.includedElementIds) v.includedElementIds = v.includedElementIds.map(id => (id === oldId ? newId : id))
     if (v.excludedElementIds) v.excludedElementIds = v.excludedElementIds.map(id => (id === oldId ? newId : id))
+    renameInRules(ws, v, oldId, newId)
     if (v.animation) v.animation = v.animation.map(step => step.map(id => (id === oldId ? newId : id)))
     for (const x of v.excludedRelationshipExpressions ?? []) {
       if (x.sourceId === oldId) x.sourceId = newId
@@ -1114,6 +1181,9 @@ export function collectCascadeIds(ws: Workspace, ids: Iterable<string>): Cascade
  */
 export function cascadeDeleteElements(ws: Workspace, ids: Iterable<string>): CascadeDeleteResult {
   const { idSet, deletedContainerIds, allDeletedIds } = collectCascadeIds(ws, ids)
+  // Before the model loses them: a rule naming a deleted element can no
+  // longer be written (Structurizr rejects the identifier).
+  for (const v of allViewsOf(ws)) freezeRulesNaming(ws, v, allDeletedIds)
   for (const layout of allViewsOf(ws).map(v => v.zoomLayout)) {
     if (layout?.elements) for (const id of allDeletedIds) delete layout.elements[id]
     if (layout?.hiddenIds) layout.hiddenIds = layout.hiddenIds.filter(id => !allDeletedIds.has(id))
