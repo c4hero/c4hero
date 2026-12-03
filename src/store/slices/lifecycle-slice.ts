@@ -81,7 +81,7 @@ function carryOverViewLayout(prev: Workspace, next: Workspace): void {
  *  the active filename used by folder-mode persistence. The workspace
  *  reference itself lives here as the single source of truth. */
 export type LifecycleSlice = Pick<WorkspaceState,
-  | 'workspace'
+  | 'workspace' | 'loadedWorkspaceRef'
   | 'loadWorkspace' | 'closeWorkspace' | 'updateWorkspaceMeta'
   | 'reloadWorkspaceFromDisk'
   | 'replaceWorkspaceFromDSL'
@@ -96,6 +96,7 @@ export const createLifecycleSlice: StateCreator<
   LifecycleSlice
 > = (set, get) => ({
   workspace: null,
+  loadedWorkspaceRef: null,
   scopeViolations: [],
   activeWorkspaceFilename: null,
 
@@ -112,6 +113,7 @@ export const createLifecycleSlice: StateCreator<
     const firstView = getFirstViewKey(workspace)
     set({
       workspace,
+      loadedWorkspaceRef: workspace,
       rendererMode: 'diagram',
       activeViewKey: firstView,
       viewHistory: [],
@@ -154,6 +156,7 @@ export const createLifecycleSlice: StateCreator<
       forEachElementHelper(workspace, (el) => { survivingIds.add(el.id) })
 
       s.workspace = workspace
+      s.loadedWorkspaceRef = workspace
       // Keep the user's place: same key, else the nearest view of the same
       // type, else the first view — never dump them onto a random diagram.
       if (s.activeViewKey && findViewHelper(workspace, s.activeViewKey)) {
@@ -184,6 +187,7 @@ export const createLifecycleSlice: StateCreator<
   closeWorkspace: () =>
     set({
       workspace: null,
+      loadedWorkspaceRef: null,
       rendererMode: 'diagram',
       activeWorkspaceFilename: null,
       activeViewKey: null,

@@ -135,6 +135,8 @@ describe('autosave when the browser has no idle time', () => {
     await advance(1000)
 
     act(() => { openWorkspace(DSL.replace('"API"', '"Second API"'), 'second.dsl') })
+    // Opening alone writes nothing (TEA-355), so make an edit to be saved.
+    act(() => { useWorkspaceStore.getState().updateWorkspaceMeta({ description: 'edited' }) })
     // The first callback would expire here. The second workspace must get
     // its own debounce and idle delay rather than inherit that pending save.
     await advance(1000)

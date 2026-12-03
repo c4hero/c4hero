@@ -24,6 +24,14 @@ export function useAutoSave() {
   useEffect(() => {
     if (!workspace) return
 
+    // The first change of reference ends the "untouched since load" state for
+    // good. Undo can later hand back the very object that was loaded, while the
+    // DSL on disk already holds the edit, so identity alone would then wrongly
+    // skip the write that reverts it (TEA-355).
+    if (useWorkspaceStore.getState().loadedWorkspaceRef !== workspace) {
+      useWorkspaceStore.setState({ loadedWorkspaceRef: null })
+    }
+
     if (timer.current) clearTimeout(timer.current)
     timer.current = setTimeout(() => {
       // Re-read state at fire time — the workspace may have been closed
@@ -53,6 +61,12 @@ export function useAutoSave() {
         // the disk watcher still treats local edits as unsaved.
         if (!isWorkspaceLinked(state.activeWorkspaceFilename)) return
         const undoLength = state.undoStack.length
+        // Still the exact object loadWorkspace / reloadWorkspaceFromDisk put in
+        // the store: nothing has changed it, so disk already is the truth and
+        // nothing is written, DSL or sidecar (TEA-355). Identity, not a flag or
+        // an undo-stack gate: a drag pushes no undo entry, and any edit swaps
+        // the reference, so it can never be swallowed.
+        if (state.workspace === state.loadedWorkspaceRef) return
         writeLinkedWorkspace(state.workspace, state.activeWorkspaceFilename).then(
           (ok) => { if (ok) useWorkspaceStore.getState().setLastSavedUndoLength(undoLength) },
           // Manual save/export surfaces the same actionable message. Avoid
