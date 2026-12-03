@@ -62,15 +62,15 @@ export type SkipReason =
   | 'unparsable'   // a manifest the reader could not make sense of
 
 export const SKIP_REASON_LABEL: Record<SkipReason, string> = {
-  ignored: 'ignored folder',
-  gitignored: 'matched .gitignore',
+  ignored: 'built-in ignore',
+  gitignored: '.gitignore',
   depth: 'too deep',
-  'entry-cap': 'entry limit reached',
-  'manifest-cap': 'manifest limit reached',
-  'too-large': 'file too large',
-  'byte-budget': 'byte budget reached',
-  unreadable: 'could not be read',
-  unparsable: 'could not be parsed',
+  'entry-cap': 'entry limit',
+  'manifest-cap': 'manifest limit',
+  'too-large': 'too large',
+  'byte-budget': 'byte budget',
+  unreadable: 'unreadable',
+  unparsable: 'unparsable',
 }
 
 /** Caps that stop the walk early. A skip for any other reason is routine. */

@@ -1,4 +1,4 @@
-import { useMemo, useState } from 'react'
+import { useMemo, useRef, useState } from 'react'
 import { FolderSearch, Check, Loader2, AlertCircle, FileCode2, RotateCw, ShieldCheck } from 'lucide-react'
 import { useWorkspaceStore } from '@/store/workspace'
 import { hasFolderAccess } from '@/lib/folderIO'
@@ -42,6 +42,7 @@ export function ScanBody({ workspace }: { workspace: Workspace | null }) {
   const [applied, setApplied] = usePersistentState<AppliedInfo | null>('scan.applied', null)
   const [scanning, setScanning] = useState(false)
   const [error, setError] = useState<string | null>(null)
+  const scrollRef = useRef<HTMLDivElement>(null)
   const supported = hasFolderAccess()
 
   const matched = useMemo(
@@ -92,28 +93,33 @@ export function ScanBody({ workspace }: { workspace: Workspace | null }) {
     // (they now match the model), unticked rows stay unticked.
     setSelection([...selected])
     setApplied(runApply(plan, ws))
+    // Bring the outcome (and its Undo) into view.
+    scrollRef.current?.scrollTo?.({ top: 0, behavior: 'smooth' })
   }
   function undo() {
     useWorkspaceStore.getState().undo()
     setApplied(null)
   }
 
+  const shell = (children: React.ReactNode) => (
+    <div ref={scrollRef} data-scroll style={{ flex: 1, minHeight: 0, overflowY: 'auto', padding: '16px 18px 22px' }}>{children}</div>
+  )
   if (!supported) {
-    return (
+    return shell(
       <Intro>
         <div role="note" style={{ marginTop: 14, display: 'flex', gap: 8, padding: '10px 12px', borderRadius: 10, border: '1px solid rgba(249,115,22,0.3)', background: 'rgba(249,115,22,0.08)', fontSize: 12.5, lineHeight: 1.5, color: C.warnText }}>
           <AlertCircle size={14} style={{ flex: 'none', marginTop: 2 }} />
           <span>Scanning a repository needs folder access (the File System Access API), which only Chromium-based browsers such as Chrome, Edge and Brave provide. Everything else in c4hero works here; open c4hero in one of those browsers to scan a repository.</span>
         </div>
-      </Intro>
+      </Intro>,
     )
   }
   if (!workspace) {
-    return <Intro><Empty>Open or create a workspace first. The scan adds what it finds to the open model.</Empty></Intro>
+    return shell(<Intro><Empty>Open or create a workspace first. The scan adds what it finds to the open model.</Empty></Intro>)
   }
 
-  return (
-    <div data-scroll style={{ flex: 1, minHeight: 0, overflowY: 'auto', padding: '16px 18px 22px' }}>
+  return shell(
+    <>
       {!result && (
         <Intro>
           <button onClick={() => void pick()} disabled={scanning} className="c4ai-pri" data-testid="scan-pick"
@@ -138,7 +144,7 @@ export function ScanBody({ workspace }: { workspace: Workspace | null }) {
           )}
         </>
       )}
-    </div>
+    </>,
   )
 }
 
@@ -178,7 +184,7 @@ function ReportCard({ result, onRescan, scanning }: { result: ScanResult; onResc
       </div>
       {skipped.length > 0 && (
         <div style={{ marginTop: 3, fontSize: 11.5, lineHeight: 1.5, color: C.muted2 }}>
-          Skipped: {skipped.map(([reason, n]) => `${n} ${SKIP_REASON_LABEL[reason]}`).join(' · ')}
+          Skipped: {skipped.map(([reason, n]) => `${SKIP_REASON_LABEL[reason]} (${n})`).join(' · ')}
         </div>
       )}
       {r.capped && <Notice text="Part of the repository was not read because a scan limit was reached. The proposal may be incomplete." />}
@@ -187,7 +193,7 @@ function ReportCard({ result, onRescan, scanning }: { result: ScanResult; onResc
         <div style={{ marginTop: 8, display: 'flex', flexDirection: 'column', gap: 3, fontFamily: 'ui-monospace, monospace', fontSize: 11, color: C.text2 }}>
           {r.manifests.map((m) => <div key={m.path} style={{ wordBreak: 'break-all' }}>{m.path} <span style={{ color: C.muted3 }}>· {kb(m.bytes)}</span></div>)}
           {r.skipped.map((s) => (
-            <div key={`${s.path}|${s.reason}`} style={{ wordBreak: 'break-all', color: C.muted2 }}>{s.path} <span style={{ color: C.muted3 }}>· skipped, {SKIP_REASON_LABEL[s.reason]}</span></div>
+            <div key={`${s.path}|${s.reason}`} style={{ wordBreak: 'break-all', color: C.muted2 }}>{s.path} <span style={{ color: C.muted3 }}>· skipped: {SKIP_REASON_LABEL[s.reason]}</span></div>
           ))}
           {r.skipped.length < Object.values(r.skippedCounts).reduce((a, b) => a + (b ?? 0), 0) && (
             <div style={{ color: C.muted3 }}>… and more skipped items not listed.</div>

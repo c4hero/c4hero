@@ -1,5 +1,6 @@
 import type { ManifestReader } from '../types'
 import { baseName, dirOf, resolvePath } from '../paths'
+import { stripXmlComments } from './xml'
 
 const TEST_PACKAGES = /^(Microsoft\.NET\.Test\.Sdk|xunit|xunit\.core|NUnit|MSTest\.TestFramework|MSTest)$/i
 
@@ -7,7 +8,7 @@ export const csprojReader: ManifestReader = {
   id: '.csproj',
   matches: (f) => f.endsWith('.csproj'),
   read(path, text) {
-    const xml = text.replace(/<!--[\s\S]*?-->/g, '')
+    const xml = stripXmlComments(text)
     const dir = dirOf(path)
     const sdk = /<Project\b[^>]*\bSdk\s*=\s*"([^"]+)"/.exec(xml)?.[1] ?? ''
     const deps = [...xml.matchAll(/<PackageReference\b[^>]*\bInclude\s*=\s*"([^"]+)"/g)].map((m) => m[1])

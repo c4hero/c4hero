@@ -9,6 +9,7 @@ import { cargoReader } from './readers/rust'
 import { pyprojectReader, requirementsReader, requirementName } from './readers/python'
 import { pomReader, gradleReader, gradleSettingsReader } from './readers/java'
 import { csprojReader } from './readers/dotnet'
+import { stripXmlComments } from './readers/xml'
 import { dockerfileReader, composeReader } from './readers/docker'
 import { MANIFEST_READERS } from './readers'
 import { infraForDependency, infraForImage, normalizeImage, runtimeForImage, detectFrameworks } from './catalog'
@@ -287,5 +288,14 @@ describe('catalog', () => {
     expect(resolvePath('', '../out')).toBeNull()
     expect(resolvePath('a', '/abs')).toBeNull()
     expect(resolvePath('a', 'https://x')).toBeNull()
+  })
+})
+
+describe('stripXmlComments', () => {
+  it('drops comments, including nested openers and an unterminated tail', () => {
+    expect(stripXmlComments('a<!-- x -->b<!-- y -->c')).toBe('abc')
+    expect(stripXmlComments('a<!--<!-- x -->-->b')).toBe('a-->b')
+    expect(stripXmlComments('a<!-- never closed <dep/>')).toBe('a')
+    expect(stripXmlComments('<!<!---->--')).not.toContain('<!--')
   })
 })

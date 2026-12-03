@@ -68,7 +68,7 @@ describe('ScanBody', () => {
     const report = await screen.findByTestId('scan-report')
     expect(within(report).getByText(/Read 13 manifests/)).toBeTruthy()
     expect(within(report).getByText(/No AI used, 0 tokens/)).toBeTruthy()
-    expect(within(report).getByText(/1 matched \.gitignore · 2 ignored folder/)).toBeTruthy()
+    expect(within(report).getByText(/\.gitignore \(1\) · built-in ignore \(2\)/)).toBeTruthy()
 
     // Libraries are listed but unticked; relationships to them are disabled.
     expect((screen.getByRole('checkbox', { name: /^Gateway\sContainer/ }) as HTMLInputElement).checked).toBe(true)
@@ -140,7 +140,7 @@ describe('ScanBody', () => {
     render(<ScanBody workspace={ws()} />)
     fireEvent.click(screen.getByTestId('scan-pick'))
     // The walk reports an unreadable root rather than failing the scan.
-    expect(await screen.findByText(/1 could not be read/)).toBeTruthy()
+    expect(await screen.findByText(/unreadable \(1\)/)).toBeTruthy()
     expect(screen.getByText(/No manifests here describe a deployable unit/)).toBeTruthy()
   })
 

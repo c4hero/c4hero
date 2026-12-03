@@ -1,13 +1,10 @@
 import type { ManifestReader } from '../types'
 import { baseName, dirOf } from '../paths'
 import { detectFrameworks } from '../catalog'
+import { stripXmlComments } from './xml'
 
 // Maven and Gradle readers. Both are regex readers over the few elements the
 // scan needs — not XML / Groovy / Kotlin parsers.
-
-function stripXmlComments(s: string): string {
-  return s.replace(/<!--[\s\S]*?-->/g, '')
-}
 
 /** Remove every `<tag>…</tag>` block (non-greedy, may repeat). */
 function dropBlocks(s: string, tag: string): string {
