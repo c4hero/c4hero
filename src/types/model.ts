@@ -299,6 +299,11 @@ export interface View {
   /** Each `exclude` expression of the view, as written. What one selects is
    *  kept out of what the view's rules add (TEA-326). */
   excludeRules?: string[]
+  /** Where each of `excludeRules` sits among the include rules: how many of
+   *  `includeRules` come before it. Statements apply in order, so an
+   *  exclude removes only what the rules before it added. Absent: every
+   *  exclude follows every include rule. */
+  excludeRuleAt?: number[]
   /** Views with rules (`include *` or expressions): elements hidden on purpose, by an `exclude` line
    *  after the wildcard that hides them or by hiding them on the canvas. Each
    *  is written back as `exclude` while it exists and is not shown. An

@@ -12,7 +12,7 @@ import {
   enclosingSystems, exclusionMatches, hierarchyGuard, modelImpliedRelationships, viewExpressionsExclude, wildcardElements,
   withDeploymentDescendants,
 } from '@/lib/dsl/wildcard'
-import { evaluateRule, hasViewRules, renameInRule, resolveIdentifier, ruleElements, ruleIdentifiers, ruleText } from '@/lib/dsl/viewRules'
+import { dropRules, evaluateRule, hasViewRules, isRelationshipRule, renameInRule, renameTagInRule, resolveIdentifier, ruleContext, ruleElements, ruleIdentifiers, ruleText, type RuleContext } from '@/lib/dsl/viewRules'
 export type { CascadeImpact } from './workspace-types'
 
 /** Deep-clone an object that may be an Immer draft. structuredClone'ing a
@@ -169,18 +169,20 @@ export function makeRoomInWildcardView(ws: Workspace, view: View, id: string): v
  *    would on reload, or once its rule is removed. Its hand-placed position
  *    is kept for its return. An element the user put in the view stays. */
 export function syncRuleViews(ws: Workspace, views: View[] = allViewsOf(ws)): void {
+  // The model does not change below, so every view shares one context.
+  let ctx: RuleContext | undefined
   for (const v of views) {
     if (v.type === 'dynamic' || v.type === 'deployment') continue
     const ruled = hasViewRules(v)
     if (!ruled && !v.elements.some((e) => e.viaRule)) continue
-    const selected = ruled ? ruleElements(ws.model, v) : []
+    const selected = ruled ? ruleElements(ws.model, v, (ctx ??= ruleContext(ws.model))) : []
     const selectedIds = new Set(selected)
     const departed = new Set(v.elements.filter((e) => e.viaRule && !selectedIds.has(e.id)).map((e) => e.id))
     if (departed.size > 0) {
-      const retained = ws.savedLayout?.[v.key]?.elements
       for (const e of v.elements) {
-        if (!departed.has(e.id) || !retained || e.x === undefined || e.y === undefined || !(e.pinned || e.locked)) continue
-        retained[e.id] = { x: e.x, y: e.y, pinned: e.pinned, locked: e.locked }
+        if (!departed.has(e.id) || e.x === undefined || e.y === undefined || !(e.pinned || e.locked)) continue
+        const layout = ((ws.savedLayout ??= {})[v.key] ??= {})
+        ;(layout.elements ??= {})[e.id] = { x: e.x, y: e.y, pinned: e.pinned, locked: e.locked }
       }
       v.elements = v.elements.filter((e) => !departed.has(e.id))
       v.relationships = v.relationships.filter((r) => {
@@ -210,45 +212,50 @@ export function syncRuleViews(ws: Workspace, views: View[] = allViewsOf(ws)): vo
   }
 }
 
-/** Turn `view`'s rules into the list they select now (Freeze, TEA-326):
- *  every element it shows becomes one the user put there, and the rules
- *  (`include *` and expressions) go, so a save writes one `include` per
- *  element, as for any other view. */
+/** Turn `view`'s element rules into the list they select now (Freeze,
+ *  TEA-326): every element it shows becomes one the user put there, and
+ *  `include *` and the element expressions go, so a save writes one
+ *  `include` per element, as for any other view. Relationship rules
+ *  (`exclude relationship.tag==Async`) stay: they do not decide which
+ *  elements the view shows. */
 export function freezeRules(view: View): void {
   delete view.includeAll
-  delete view.includeRules
-  delete view.excludeRules
+  dropRules(view, (raw) => !isRelationshipRule(raw))
   delete view.includedElementIds
   delete view.excludedElementIds
   for (const e of view.elements) delete e.viaRule
 }
 
-/** Freeze the include rules of `view` that name an element about to be
- *  deleted (`element.parent==shop`, `->api->`): each goes, and what it
- *  selects stays in the view as the user's own. Call while the elements
- *  still exist. */
+/** Freeze the rules of `view` that name an element about to be deleted
+ *  (`element.parent==shop`, `->api->`, `exclude u->web`): each goes, and
+ *  what an include rule selects stays in the view as the user's own.
+ *  Structurizr rejects a line naming an element that does not exist. Call
+ *  while the elements still exist. */
 function freezeRulesNaming(ws: Workspace, view: View, deleted: ReadonlySet<string>): void {
+  if (!view.includeRules && !view.excludeRules) return
+  const ctx = ruleContext(ws.model)
   const names = (raw: string) => ruleIdentifiers(ruleText(raw)).some(({ ref }) => {
-    const id = resolveIdentifier(ws.model, ref)
+    const id = resolveIdentifier(ctx, ref)
     return id !== undefined && deleted.has(id)
   })
   const frozen = (view.includeRules ?? []).filter(names)
-  if (frozen.length > 0) {
-    const kept = new Set(frozen.flatMap((raw) => evaluateRule(ws.model, view, raw) ?? []))
-    for (const e of view.elements) if (kept.has(e.id)) delete e.viaRule
-    view.includeRules = view.includeRules!.filter((raw) => !frozen.includes(raw))
-    if (view.includeRules.length === 0) delete view.includeRules
-  }
-  if (view.excludeRules?.some(names)) {
-    view.excludeRules = view.excludeRules.filter((raw) => !names(raw))
-    if (view.excludeRules.length === 0) delete view.excludeRules
-  }
+  const kept = new Set(frozen.flatMap((raw) => evaluateRule(ws.model, view, raw, ctx) ?? []))
+  for (const e of view.elements) if (kept.has(e.id)) delete e.viaRule
+  if (frozen.length > 0 || view.excludeRules?.some(names)) dropRules(view, names)
 }
 
 /** Point every rule naming `oldId` at `newId` instead. */
 function renameInRules(ws: Workspace, view: View, oldId: string, newId: string): void {
   if (view.includeRules) view.includeRules = view.includeRules.map((raw) => renameInRule(ws.model, raw, oldId, newId))
   if (view.excludeRules) view.excludeRules = view.excludeRules.map((raw) => renameInRule(ws.model, raw, oldId, newId))
+}
+
+/** Point every rule of every view that tests the tag `oldTag` at `newTag`. */
+export function renameTagInRules(ws: Workspace, oldTag: string, newTag: string): void {
+  for (const view of allViewsOf(ws)) {
+    if (view.includeRules) view.includeRules = view.includeRules.map((raw) => renameTagInRule(raw, oldTag, newTag))
+    if (view.excludeRules) view.excludeRules = view.excludeRules.map((raw) => renameTagInRule(raw, oldTag, newTag))
+  }
 }
 
 /** Structurizr persists relationship exclusions by directed endpoint pair, not

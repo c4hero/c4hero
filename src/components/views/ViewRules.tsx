@@ -66,13 +66,15 @@ export default function ViewRules({ view }: { view: View }) {
 
   const text = ruleText(draft.trim())
   const preview = text && isExpression(text) ? evaluateRule(workspace.model, view, text) : undefined
+  const valid = !!text && isExpression(text) && !text.includes('"')
   const problem = !text ? null
     : !isExpression(text) ? 'Not an expression, e.g. element.tag==Database'
+    : text.includes('"') ? 'A rule cannot contain a double quote'
     : preview === null ? 'c4hero cannot evaluate this one: it is kept and saved as written'
     : null
 
   const add = () => {
-    if (!text || !isExpression(text)) return
+    if (!valid) return
     if ((preview?.length ?? 0) > LARGE_RULE && confirmLarge !== text) { setConfirmLarge(text); return }
     addViewRule(view.key, text)
     setDraft('')
@@ -103,7 +105,7 @@ export default function ViewRules({ view }: { view: View }) {
         </span>
       )}
       <ul style={{ display: 'flex', flexWrap: 'wrap', gap: 4, listStyle: 'none', margin: 0, padding: 0 }}>
-        {chips.map((chip) => {
+        {chips.map((chip, i) => {
           const label = `${chip.exclude ? 'exclude' : 'include'} ${chip.raw}`
           const warn = chip.count === null || (chip.count === 0 && !chip.exclude)
           const title = chip.count === null
@@ -111,7 +113,7 @@ export default function ViewRules({ view }: { view: View }) {
             : chip.count === 0 ? 'Matches no element' : `Selects ${chip.count} element${chip.count === 1 ? '' : 's'}`
           return (
             <li
-              key={label}
+              key={`${i}:${label}`}
               data-rule={chip.raw}
               title={title}
               style={{ display: 'flex', alignItems: 'center', gap: 4, padding: '2px 4px 2px 8px', borderRadius: 999, fontSize: 'var(--text-xs)', fontFamily: 'var(--font-mono, monospace)', border: `1px solid ${warn ? 'var(--color-warning, #d29922)' : 'var(--color-border)'}`, background: 'var(--color-surface-2)', color: 'var(--color-text-primary)', maxWidth: '100%' }}
@@ -122,7 +124,7 @@ export default function ViewRules({ view }: { view: View }) {
               </span>
               <button
                 type="button"
-                onClick={() => removeViewRule(view.key, chip.raw)}
+                onClick={() => removeViewRule(view.key, chip.raw, chip.exclude ? 'exclude' : 'include')}
                 aria-label={`Remove rule ${label}`}
                 title="Remove rule"
                 style={{ display: 'flex', alignItems: 'center', justifyContent: 'center', width: 18, height: 18, borderRadius: 999, border: 'none', background: 'transparent', color: 'var(--color-text-muted)', cursor: 'pointer' }}
@@ -152,8 +154,8 @@ export default function ViewRules({ view }: { view: View }) {
         </datalist>
         <button
           type="submit"
-          disabled={!text || !isExpression(text)}
-          style={{ fontSize: 'var(--text-sm)', padding: '4px 10px', borderRadius: 'var(--radius-sm)', border: 'none', background: 'var(--color-accent-subtle)', color: 'var(--color-accent)', cursor: 'pointer', opacity: !text || !isExpression(text) ? 0.5 : 1 }}
+          disabled={!valid}
+          style={{ fontSize: 'var(--text-sm)', padding: '4px 10px', borderRadius: 'var(--radius-sm)', border: 'none', background: 'var(--color-accent-subtle)', color: 'var(--color-accent)', cursor: 'pointer', opacity: valid ? 1 : 0.5 }}
         >
           {confirmLarge === text ? 'Add anyway' : 'Add rule'}
         </button>

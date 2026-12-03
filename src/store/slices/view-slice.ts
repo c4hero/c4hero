@@ -10,7 +10,7 @@ import {
   dropCoveringExclusions, freezeRules,
 } from '../workspace-helpers'
 import { viewExpressionsExclude } from '@/lib/dsl/wildcard'
-import { hasViewRules, isExpression } from '@/lib/dsl/viewRules'
+import { canHaveRules, dropRules, hasViewRules, isExpression } from '@/lib/dsl/viewRules'
 import { getFirstViewKey, getFocalScopeId } from '../workspace-selectors'
 import { getActiveCamera } from '@/lib/activeCamera'
 import { defaultViewTitle, uniqueViewTitle } from '../workspace-helpers'
@@ -311,7 +311,7 @@ export const createViewSlice: StateCreator<
   addViewRule: (viewKey, rule) => set((s) => {
     if (!s.workspace) return
     const view = findViewHelper(s.workspace, viewKey)
-    if (!view || view.type === 'dynamic' || view.type === 'deployment') return
+    if (!canHaveRules(view)) return
     const raw = rule.trim()
     if (raw === '*') {
       if (view.includeAll) return
@@ -331,19 +331,16 @@ export const createViewSlice: StateCreator<
     syncRuleViews(s.workspace, [view])
   }),
 
-  removeViewRule: (viewKey, rule) => set((s) => {
+  removeViewRule: (viewKey, rule, kind = 'include') => set((s) => {
     if (!s.workspace) return
     const view = findViewHelper(s.workspace, viewKey)
-    if (!view) return
-    const isWildcard = rule === '*'
-    if (isWildcard ? !view.includeAll : !view.includeRules?.includes(rule) && !view.excludeRules?.includes(rule)) return
+    if (!canHaveRules(view)) return
+    const isWildcard = rule === '*' && kind === 'include'
+    const list = kind === 'include' ? view.includeRules : view.excludeRules
+    if (isWildcard ? !view.includeAll : !list?.includes(rule)) return
     pushUndoSnapshot(s)
     if (isWildcard) delete view.includeAll
-    const drop = (rules: string[] | undefined) => rules?.filter((r) => r !== rule)
-    view.includeRules = drop(view.includeRules)
-    view.excludeRules = drop(view.excludeRules)
-    if (!view.includeRules?.length) delete view.includeRules
-    if (!view.excludeRules?.length) delete view.excludeRules
+    else dropRules(view, (raw, k) => k === kind && raw === rule)
     syncRuleViews(s.workspace, [view])
     // Without rules the view is a plain list: nothing is added to it or
     // hidden from it any more.
@@ -353,7 +350,7 @@ export const createViewSlice: StateCreator<
   freezeViewRules: (viewKey) => set((s) => {
     if (!s.workspace) return
     const view = findViewHelper(s.workspace, viewKey)
-    if (!view || !hasViewRules(view)) return
+    if (!canHaveRules(view) || !hasViewRules(view)) return
     pushUndoSnapshot(s)
     materializeAutoViews(s.workspace)
     freezeRules(view)

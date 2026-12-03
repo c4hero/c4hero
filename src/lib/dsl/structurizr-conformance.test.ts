@@ -1921,6 +1921,7 @@ describe.skipIf(!CLI_AVAILABLE)('Structurizr CLI include expression conformance 
         admin = person "Admin" {
             tags "Staff"
         }
+        visitor = person "Visitor"
         shop = softwareSystem "Shop" {
             web = container "Web" "" "React" {
                 tags "Frontend"
@@ -2045,6 +2046,25 @@ describe.skipIf(!CLI_AVAILABLE)('Structurizr CLI include expression conformance 
             include element.type==Component
             include web
         }
+        container shop "excludeThenInclude" {
+            include element.type==Container
+            exclude element.tag==Database
+            include element.technology==PostgreSQL
+        }
+        container shop "excludeFirst" {
+            exclude element.tag==Database
+            include element.type==Container
+        }
+        systemContext shop "starAndRule" {
+            include * element.type==Person
+        }
+        container shop "oneElement" {
+            include element==api
+        }
+        systemLandscape "pairWithExpression" {
+            include *
+            exclude "element.tag!=Nope -> *"
+        }
     }`
 
     const DSL = `workspace "Rules" {${MODEL}${VIEWS}\n}`
@@ -2060,7 +2080,7 @@ describe.skipIf(!CLI_AVAILABLE)('Structurizr CLI include expression conformance 
     it('a save keeps every expression as written, and Structurizr draws the same views', () => {
         const { workspace } = parseDSL(DSL)
         const saved = serializeDSL(workspace)
-        for (const line of VIEWS.split('\n').map(l => l.trim()).filter(l => /^(include|exclude) /.test(l) && l !== 'include web element.tag==Database')) {
+        for (const line of VIEWS.split('\n').map(l => l.trim()).filter(l => /^(include|exclude) /.test(l) && l !== 'include web element.tag==Database' && l !== 'include * element.type==Person')) {
             expect(saved).toContain(line)
         }
         expect(validate(saved)).toBeNull()
@@ -2101,6 +2121,10 @@ describe.skipIf(!CLI_AVAILABLE)('Structurizr CLI include expression conformance 
             include *
             exclude u->web
         }
+        container shop "listMinusAsync" {
+            include u web api
+            exclude relationship.tag==Async
+        }
         deployment shop "Live" "deploy" {
             include element.type==ContainerInstance
         }
@@ -2113,6 +2137,58 @@ describe.skipIf(!CLI_AVAILABLE)('Structurizr CLI include expression conformance 
             expect(saved).toContain(line)
         }
         expect(validate(saved)).toBeNull()
+        // Statements apply in order: an element's include written after a
+        // relationship exclude would bring its relationships back.
+        const relationships = (exported: Record<string, unknown>) => Object.fromEntries(
+            ((exported.views as Record<string, ExportedView[]>).containerViews ?? []).map(v => [v.key, v.relationships?.length ?? 0]))
+        expect(relationships(exportModel(saved))).toEqual(relationships(exportModel(dsl)))
+        // A relationship rule alone leaves the view a plain list.
+        useWorkspaceStore.getState().loadWorkspace(workspace)
+        useWorkspaceStore.getState().setActiveView('listMinusAsync')
+        useWorkspaceStore.getState().removeElementsFromView('listMinusAsync', ['api'])
+        useWorkspaceStore.getState().toggleElementInView('listMinusAsync', 'api')
+        const edited = serializeDSL(useWorkspaceStore.getState().workspace!)
+        expect(relationships(exportModel(edited)).listMinusAsync).toBe(relationships(exportModel(dsl)).listMinusAsync)
+    })
+
+    it('reads hierarchical identifiers in expressions as Structurizr does, and saves a file it accepts', () => {
+        const dsl = `workspace {
+    !identifiers hierarchical
+    model {
+        a = softwareSystem "A" {
+            api = container "A-API" {
+                c1 = component "A-C1"
+            }
+        }
+        b = softwareSystem "B" {
+            api = container "B-API" {
+                c1 = component "B-C1"
+            }
+            db = container "B-DB" {
+                dao = component "B-DAO"
+            }
+        }
+        b.api.c1 -> b.db.dao "Uses"
+    }
+    views {
+        component a.api "otherParent" {
+            include element.parent==b.api
+        }
+        container b "couplings" {
+            include ->b.db->
+        }
+        container b "uniqueName" {
+            include element.parent==b
+        }
+    }
+}`
+        const { workspace, errors } = parseDSL(dsl)
+        expect(errors).toEqual([])
+        const structurizr = exportedViews(exportModel(dsl))
+        expect(shownViews(workspace)).toEqual(structurizr)
+        const saved = serializeDSL(workspace)
+        expect(validate(saved)).toBeNull()
+        expect(exportedViews(exportModel(saved))).toEqual(structurizr)
     })
 
     it('an element the model gains reaches every view whose rule selects it, as Structurizr will on reload', () => {

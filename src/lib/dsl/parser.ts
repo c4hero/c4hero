@@ -17,7 +17,7 @@ import type { Token, TokenType } from './lexer'
 import { parseViewsBody, placeholderRuleIndex } from './parser-views'
 import { parseModelBody } from './parser-model'
 import { hierarchyGuard, wildcardElements, withDeploymentDescendants } from './wildcard'
-import { evaluateRule, hasViewRules } from './viewRules'
+import { evaluateRule, hasViewRules, ruleContext, setExcludeRulePositions } from './viewRules'
 
 // ─── Public Types ────────────────────────────────────────────────────
 
@@ -852,7 +852,11 @@ export function parse(input: string): ParseResult {
         ...ws.views.componentViews,
         ...ws.views.deploymentViews,
     ]
+    // The model is complete and does not change below: one context serves
+    // every rule of every view.
+    const ruleCtx = ruleContext(ws.model)
     for (const view of allViews) {
+        if (view.excludeRules) setExcludeRulePositions(view, view.excludeRuleAt ?? [])
         // `include *` expands in place to every element appropriate for this
         // view type, alongside any explicit `include` lines. The view keeps a
         // flag rather than the `*`, so a save writes the wildcard back instead
@@ -881,7 +885,7 @@ export function parse(input: string): ParseResult {
             if (entry.id === '*') return expanded.map(e => ({ ...e, viaRule: true }))
             const rule = placeholderRuleIndex(entry.id)
             if (rule === undefined) return [entry]
-            return (evaluateRule(ws.model, view, view.includeRules![rule]) ?? []).map(id => ({ id, viaRule: true }))
+            return (evaluateRule(ws.model, view, view.includeRules![rule], ruleCtx) ?? []).map(id => ({ id, viaRule: true }))
         }
         // Statements apply in order, as in Structurizr: an `exclude` removes
         // what the view holds so far (and everything on an excluded deployment
@@ -899,7 +903,7 @@ export function parse(input: string): ParseResult {
             const ids: string[] = []
             while (nextExclude < excludes.length && excludes[nextExclude].at <= upTo) {
                 const exclude = excludes[nextExclude++]
-                if (exclude.rule) ids.push(...evaluateRule(ws.model, view, exclude.id) ?? [])
+                if (exclude.rule) ids.push(...evaluateRule(ws.model, view, exclude.id, ruleCtx) ?? [])
                 else ids.push(exclude.id)
             }
             if (ids.length === 0) return

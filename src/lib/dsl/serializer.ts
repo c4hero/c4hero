@@ -31,7 +31,7 @@ import { normalizeElementStatus } from '@/lib/elementStatus'
 import { normalizeIncludePath } from './includeResolver'
 import { representable, roundTripped } from './encoding'
 import { enclosingSystems, exclusionMatches, hierarchyGuard } from './wildcard'
-import { hasViewRules, ruleElements } from './viewRules'
+import { excludeRulePosition, hasViewRules, isRelationshipRule, mapRuleIdentifiers, ruleElements } from './viewRules'
 import { shouldWriteViewKey } from './viewKey'
 
 const INDENT = '    ' // 4 spaces
@@ -1615,16 +1615,23 @@ class SerializerContext {
 
         // Elements
         const hasWildcard = view.elements.some(e => e.id === '*')
+        const rules = this.ruleLines(view)
         if (hasWildcard) {
             this.emit('include *')
+            for (const line of rules.inOrder) this.emit(line)
         } else if (hasViewRules(view)) {
-            this.serializeRuleIncludes(view)
-        } else if (view.elements.length > 0) {
+            this.serializeRuleIncludes(view, rules.inOrder)
+        } else {
             for (const el of view.elements) {
                 const ref = this.idToVar.get(el.id) ?? el.id
                 this.emit(`include ${ref}`)
             }
+            // A plain view's rules select relationships only.
+            for (const line of rules.inOrder) this.emit(line)
         }
+        // A relationship exclude after everything else stays there: an
+        // element included after it would bring its relationships back.
+        for (const line of rules.trailing) this.emit(line)
 
         // Structurizr relationship expressions are the portable way to retain
         // a per-view hidden edge without removing either endpoint. The view's
@@ -1854,8 +1861,8 @@ class SerializerContext {
     /** The include and exclude lines of a view with rules: `include *` and
      *  include expressions. Each rule is written back as written (the
      *  wildcard as `*`), so elements added to the model later still reach
-     *  the view (#230, TEA-326): `include *`, then each include expression,
-     *  then each exclude expression. Around them:
+     *  the view (#230, TEA-326): `include *`, then the rule lines in the
+     *  order they were written (ruleLines). Around them:
      *  - `include` for each element the view shows that no rule would add
      *    (added on the canvas, or by its own `include`), and for each shown
      *    element with an `include` line of its own. A container or component
@@ -1876,7 +1883,30 @@ class SerializerContext {
      *  Statements apply in order, so the excludes come before the includes
      *  after the wildcard: hiding a container makes room for one of its
      *  components. */
-    private serializeRuleIncludes(view: View): void {
+    /** The view's rule lines, in the order they were written: each include
+     *  rule, with each exclude rule before the include rules it precedes.
+     *  A relationship exclude after every include rule is `trailing`, for
+     *  the very end of the view. A rule names elements by their DSL
+     *  identifier, as every other line does. */
+    private ruleLines(view: View): { inOrder: string[]; trailing: string[] } {
+        const includes = view.includeRules ?? []
+        const excludes = view.excludeRules ?? []
+        const word = (raw: string) => mapRuleIdentifiers(raw, ref => this.idToVar.get(ref))
+        const inOrder: string[] = []
+        const trailing: string[] = []
+        for (let i = 0; i <= includes.length; i++) {
+            excludes.forEach((raw, j) => {
+                if (excludeRulePosition(view, j) !== i) return
+                const line = `exclude ${word(raw)}`
+                if (i === includes.length && isRelationshipRule(raw)) trailing.push(line)
+                else inOrder.push(line)
+            })
+            if (i < includes.length) inOrder.push(`include ${word(includes[i])}`)
+        }
+        return { inOrder, trailing }
+    }
+
+    private serializeRuleIncludes(view: View, ruleLines: string[]): void {
         const expanded = ruleElements(this.wildcardModel, view)
         const expandedIds = new Set(expanded)
         const systemOf = enclosingSystems(this.wildcardModel)
@@ -1892,8 +1922,7 @@ class SerializerContext {
         }
         for (const id of before) this.emit(`include ${this.idToVar.get(id) ?? id}`)
         if (view.includeAll) this.emit('include *')
-        for (const rule of view.includeRules ?? []) this.emit(`include ${rule}`)
-        for (const rule of view.excludeRules ?? []) this.emit(`exclude ${rule}`)
+        for (const line of ruleLines) this.emit(line)
         const displacedBy = hierarchyGuard(this.wildcardModel, view, after)
         const excluded = new Set<string>()
         for (const id of [...view.excludedElementIds ?? [], ...expanded.filter(id => displacedBy.clashes(id))]) {

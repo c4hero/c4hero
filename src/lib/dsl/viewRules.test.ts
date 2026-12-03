@@ -129,6 +129,10 @@ describe('evaluateRule', () => {
     expect(run('relationship.tag==Async')).toBeNull()
     expect(run('a->b')).toBeNull()
     expect(run('element!=web')).toBeNull()
+    // A pair whose end is an element expression selects relationships.
+    expect(run('"element.tag!=Nope -> *"')).toBeNull()
+    expect(run('element.tag==')).toBeNull()
+    expect(run('element==api')).toEqual(['api'])
     expect(evaluateRule(ws.model, { ...v, type: 'deployment' }, 'element.tag==Database')).toBeNull()
   })
 
@@ -147,7 +151,8 @@ describe('rule identifiers', () => {
     expect(renameInRule(ws.model, 'element.parent==shop', 'shop', 'store')).toBe('element.parent==store')
     expect(renameInRule(ws.model, '"element.type==Container && element.parent==shop"', 'shop', 'store'))
       .toBe('"element.type==Container && element.parent==store"')
-    expect(renameInRule(ws.model, '->shop.api->', 'api', 'gateway')).toBe('->shop.gateway->')
+    expect(renameInRule(ws.model, '->api->', 'api', 'gateway')).toBe('->gateway->')
+    expect(renameInRule(ws.model, 'u->api', 'api', 'gateway')).toBe('u->gateway')
     expect(renameInRule(ws.model, 'element.tag==shop', 'shop', 'store')).toBe('element.tag==shop')
     expect(ruleText('"a b"')).toBe('a b')
   })
@@ -197,8 +202,13 @@ describe('include expressions through parse and save', () => {
     expect(shown(v)).toEqual(['api', 'db', 'smtp', 'u', 'web'])
     expect(v.elements.find(e => e.id === 'u')?.viaRule).toBeUndefined()
     expect(v.elements.find(e => e.id === 'db')?.viaRule).toBe(true)
-    // Rules first, then the element's own include, so it shows on reload.
-    expect(viewBody(serializeDSL(ws))).toEqual([...lines.filter(l => l !== 'include u'), 'include u', 'autoLayout lr'])
+    // Rules first, then the element's own include, so it shows on reload;
+    // a relationship exclude after everything stays last, or the include
+    // after it would bring u's relationships back.
+    expect(viewBody(serializeDSL(ws))).toEqual([
+      ...lines.filter(l => l !== 'include u' && l !== 'exclude relationship==*'),
+      'include u', 'exclude relationship==*', 'autoLayout lr',
+    ])
   })
 
   it('no longer drops an expression the lexer used to split with errors', () => {

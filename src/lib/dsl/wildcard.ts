@@ -134,11 +134,29 @@ function expandWildcard(model: Model, view: View): ElementInView[] {
     return ids.map(id => ({ id }))
 }
 
-/** Whether a view has rules: `include *`, include expressions or exclude
- *  expressions (TEA-326). Its membership then follows the model (see
- *  ruleElements in viewRules.ts), and it draws implied relationships. */
+/** Whether a rule of an `include`/`exclude` line (as written, quotes and
+ *  all) selects relationships rather than elements: `relationship.tag==x`,
+ *  `relationship==*`, or a `source -> destination` pair of any kind
+ *  (`a->b`, `*->*`, `element.tag==x -> *`). `->x`, `x->` and `->x->` select
+ *  elements (TEA-326). */
+export function isRelationshipRule(raw: string): boolean {
+    let text = raw.trim()
+    if (text.length >= 2 && text.startsWith('"') && text.endsWith('"')) text = text.slice(1, -1).trim()
+    if (text.toLowerCase().startsWith('relationship')) return true
+    if (text.toLowerCase().startsWith('element==')) text = text.slice(9).trim()
+    if (text.startsWith('->')) text = text.slice(2)
+    if (text.endsWith('->')) text = text.slice(0, -2)
+    return text.includes('->')
+}
+
+/** Whether a view has element rules: `include *`, or include or exclude
+ *  expressions that select elements (TEA-326). Its membership then follows
+ *  the model (see ruleElements in viewRules.ts), and it draws implied
+ *  relationships. A relationship rule alone leaves a view a plain list. */
 export function hasViewRules(view: View): boolean {
-    return !!view.includeAll || (view.includeRules?.length ?? 0) > 0 || (view.excludeRules?.length ?? 0) > 0
+    return !!view.includeAll
+        || !!view.includeRules?.some((r) => !isRelationshipRule(r))
+        || !!view.excludeRules?.some((r) => !isRelationshipRule(r))
 }
 
 /** What `include *` shows in `view` for the current model: the static view

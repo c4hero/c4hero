@@ -149,4 +149,52 @@ describe('smart views in the store (TEA-326)', () => {
     expect(shown('around')).toEqual(['db', 'web'])
     expect(lines(save(), 'around')).toEqual(['include web', 'include db'])
   })
+
+  it('follows a technology typed into the field, which shows it before the commit', () => {
+    store().addViewRule('databases', 'element.technology==Go')
+    store().updateElementLive('web', { technology: 'Go' })
+    store().updateElementTechnology('web', 'Go')
+    expect(shown('databases')).toEqual(['db', 'web'])
+  })
+
+  it('renames a tag in the rules that test it, so the view keeps what it shows', () => {
+    store().addViewRule('around', 'element.tag==Legacy')
+    store().updateElement('u', { tags: ['Element', 'Person', 'Legacy'] })
+    expect(shown('around')).toContain('u')
+    store().renameTag('Legacy', 'Old Stuff')
+    expect(viewOf('around').includeRules).toEqual(['->api->', '"element.tag==Old Stuff"'])
+    expect(shown('around')).toContain('u')
+    expect(lines(save(), 'around')).toEqual(['include ->api->', 'include "element.tag==Old Stuff"'])
+  })
+
+  it('keeps a hand-placed position for an element that leaves and comes back', () => {
+    store().setActiveView('databases')
+    store().updateNodePosition('db', 111, 222)
+    store().updateElement('db', { tags: ['Element', 'Container'] })
+    store().updateElement('db', { tags: ['Element', 'Container', 'Database'] })
+    expect(viewOf('databases').elements.find(e => e.id === 'db')).toMatchObject({ x: 111, y: 222 })
+  })
+
+  it('removes an exclude rule without touching an include rule of the same text', () => {
+    store().loadWorkspace(parseDSL(DSL.replace('include *', 'include *\n            include element.tag==Database\n            exclude element.tag==Database')).workspace)
+    store().removeViewRule('all', 'element.tag==Database', 'exclude')
+    expect(viewOf('all').excludeRules).toBeUndefined()
+    expect(viewOf('all').includeRules).toEqual(['element.tag==Database'])
+  })
+
+  it('keeps relationship rules when freezing, and an exclude where it was written', () => {
+    const { workspace } = parseDSL(DSL.replace('include ->api->', 'include element.type==Container\n            exclude element.tag==Database\n            include element.technology==PostgreSQL\n            exclude relationship.tag==Async'))
+    store().loadWorkspace(workspace)
+    expect(shown('around')).toEqual(['api', 'db', 'web'])
+    // An unrelated edit re-evaluates the rules in the order they were written.
+    store().updateElement('u', { description: 'hello' })
+    expect(shown('around')).toEqual(['api', 'db', 'web'])
+    expect(lines(save(), 'around')).toEqual([
+      'include element.type==Container', 'exclude element.tag==Database',
+      'include element.technology==PostgreSQL', 'exclude relationship.tag==Async',
+    ])
+    store().freezeViewRules('around')
+    expect(viewOf('around').excludeRules).toEqual(['relationship.tag==Async'])
+    expect(lines(save(), 'around')).toEqual(['include web', 'include api', 'include db', 'exclude relationship.tag==Async'])
+  })
 })

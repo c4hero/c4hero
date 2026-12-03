@@ -1,7 +1,7 @@
 import type { StateCreator } from 'zustand'
 import type { WorkspaceState } from '../workspace-types'
 import { pushUndoSnapshot } from '../internals'
-import { forEachElementHelper, syncRuleViews } from '../workspace-helpers'
+import { forEachElementHelper, renameTagInRules, syncRuleViews } from '../workspace-helpers'
 import { BUILTIN_TAGS } from '../builtin-tags'
 
 export type TagStyleSlice = Pick<WorkspaceState,
@@ -62,6 +62,8 @@ export const createTagStyleSlice: StateCreator<
     const relStyle = ws.views.configuration.styles.relationships.find(rs => rs.tag === oldTag)
     if (relStyle) relStyle.tag = newTag
     s.activeTagFilter = s.activeTagFilter.map((t) => (t === oldTag ? newTag : t))
+    // A rule testing the tag follows it, so the view keeps what it shows (TEA-326).
+    renameTagInRules(ws, oldTag, newTag)
     syncRuleViews(ws)
   }),
 

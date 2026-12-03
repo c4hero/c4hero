@@ -10,7 +10,7 @@ import type { ContextAwareParser } from './parser'
 import type { Token } from './lexer'
 import { parseStylesBody } from './parser-styles'
 import { derivedViewKeyBase, isConformantViewKey, sanitizeViewKey } from './viewKey'
-import { isExpression } from './viewRules'
+import { isExpression, mapRuleIdentifiers } from './viewRules'
 
 interface ViewsContainer {
     systemLandscapeViews: View[]
@@ -667,31 +667,31 @@ function parseViewBody(p: ContextAwareParser, view: View, model: Model): void {
 
             if (kw === 'include') {
                 p.advance()
-                if (p.match('STAR')) {
-                    view.elements.push({ id: '*' })
-                } else {
-                    // Each arg is an element ref (IDENTIFIER/STRING/KEYWORD)
-                    // or an expression (`element.tag==Database`, `->api->`,
-                    // `"element.type==Container && element.parent==shop"`).
-                    // An expression is kept as written, as `include *` is,
-                    // and expanded once the whole model is known (TEA-326).
-                    while (p.check('IDENTIFIER') || p.check('STRING') || p.check('KEYWORD') || p.check('EXPRESSION')) {
-                        const rule = readRule(p)
-                        if (rule !== undefined) {
-                            const rules = (view.includeRules ??= [])
-                            view.elements.push({ id: rulePlaceholder(rules.length) })
-                            rules.push(rule)
-                            continue
-                        }
-                        const ref = p.readQualifiedRef({ allowString: true })
-                        if (!ref) { p.advance(); continue }
-                        const resolvedId = p.resolveRef(ref.ref)
-                        if (!resolvedId && ref.ref.includes('.')) {
-                            p.addError(`Unresolved reference: '${ref.ref}'`, ref.token)
-                        }
-                        view.elements.push({ id: resolvedId ?? ref.ref })
-                        p.noteExplicitInclude(view, resolvedId ?? ref.ref)
+                // Each arg is `*`, an element ref (IDENTIFIER/STRING/KEYWORD)
+                // or an expression (`element.tag==Database`, `->api->`,
+                // `"element.type==Container && element.parent==shop"`).
+                // An expression is kept as written, as `include *` is, and
+                // expanded once the whole model is known (TEA-326).
+                while (p.check('STAR') || p.check('IDENTIFIER') || p.check('STRING') || p.check('KEYWORD') || p.check('EXPRESSION')) {
+                    if (p.match('STAR')) {
+                        if (!view.elements.some(e => e.id === '*')) view.elements.push({ id: '*' })
+                        continue
                     }
+                    const rule = readRule(p)
+                    if (rule !== undefined) {
+                        const rules = (view.includeRules ??= [])
+                        view.elements.push({ id: rulePlaceholder(rules.length) })
+                        rules.push(rule)
+                        continue
+                    }
+                    const ref = p.readQualifiedRef({ allowString: true })
+                    if (!ref) { p.advance(); continue }
+                    const resolvedId = p.resolveRef(ref.ref)
+                    if (!resolvedId && ref.ref.includes('.')) {
+                        p.addError(`Unresolved reference: '${ref.ref}'`, ref.token)
+                    }
+                    view.elements.push({ id: resolvedId ?? ref.ref })
+                    p.noteExplicitInclude(view, resolvedId ?? ref.ref)
                 }
                 continue
             }
@@ -706,6 +706,9 @@ function parseViewBody(p: ContextAwareParser, view: View, model: Model): void {
                     const rule = p.check('STRING') && isRelationshipPair(p.peek().value) ? undefined : readRule(p)
                     if (rule !== undefined) {
                         ;(view.excludeRules ??= []).push(rule)
+                        // Statements apply in order: it removes only what
+                        // the include rules before it add.
+                        ;(view.excludeRuleAt ??= []).push(view.includeRules?.length ?? 0)
                         p.noteExclude(view, rule, true)
                         continue
                     }
@@ -828,8 +831,13 @@ function isRelationshipPair(value: string): boolean {
  *  unquoted expression word, or a quoted string that is one (written back
  *  with its quotes). Undefined, consuming nothing, for an element ref. */
 function readRule(p: ContextAwareParser): string | undefined {
-    if (p.check('EXPRESSION')) return p.advance().value
-    if (p.check('STRING') && isExpression(p.peek().value)) return `"${p.advance().value}"`
-    return undefined
+    let raw: string
+    if (p.check('EXPRESSION')) raw = p.advance().value
+    else if (p.check('STRING') && isExpression(p.peek().value)) raw = `"${p.advance().value}"`
+    else return undefined
+    // A hierarchical identifier (`shop.api`) names the element by its path,
+    // which a save does not keep (identifiers are written flat): the rule
+    // holds the element's id instead, as every other line does.
+    return mapRuleIdentifiers(raw, (ref) => (ref.includes('.') ? p.resolveRef(ref) : undefined))
 }
 

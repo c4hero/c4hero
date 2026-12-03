@@ -298,9 +298,10 @@ export interface WorkspaceState extends UndoState {
   /** Add an include rule (`*` or a Structurizr expression, as it will be
    *  written) to a static view; what it selects joins the view (TEA-326). */
   addViewRule: (viewKey: string, rule: string) => void
-  /** Drop one of a view's include rules (`*` for `include *`); what only it
+  /** Drop one of a view's include rules (`*` for `include *`), or with
+   *  `kind` 'exclude' one of its exclude rules; what only an include rule
    *  selected leaves the view. */
-  removeViewRule: (viewKey: string, rule: string) => void
+  removeViewRule: (viewKey: string, rule: string, kind?: 'include' | 'exclude') => void
   /** Freeze: turn a view's rules into the list of elements they select now. */
   freezeViewRules: (viewKey: string) => void
   toggleElementInView: (viewKey: string, elementId: string) => void

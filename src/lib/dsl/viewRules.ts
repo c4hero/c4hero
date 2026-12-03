@@ -12,7 +12,7 @@
 // export (structurizr-dsl 5.0.2): see viewRules.test.ts.
 
 import type { Model, ModelElement, View } from '@/types/model'
-import { hasViewRules, hierarchyGuard, modelImpliedRelationships, wildcardElements } from './wildcard'
+import { hasViewRules, hierarchyGuard, isRelationshipRule, modelImpliedRelationships, wildcardElements } from './wildcard'
 
 /** Whether a word of an `include`/`exclude` line is an expression rather
  *  than an element identifier. Structurizr's own test (ExpressionParser
@@ -35,7 +35,13 @@ export function ruleText(raw: string): string {
     return raw.length >= 2 && raw.startsWith('"') && raw.endsWith('"') ? raw.slice(1, -1) : raw
 }
 
-export { hasViewRules }
+/** `text` as one word of an `include`/`exclude` line: quoted when it has
+ *  whitespace. */
+function asWord(text: string): string {
+    return /\s/.test(text) ? `"${text}"` : text
+}
+
+export { hasViewRules, isRelationshipRule }
 
 const STATIC_VIEW_TYPES = new Set<View['type']>(['systemLandscape', 'systemContext', 'container', 'component'])
 
@@ -53,16 +59,24 @@ const PERMITTED: Record<string, ReadonlySet<ModelElement['type']>> = {
     component: new Set(['person', 'softwareSystem', 'container', 'component']),
 }
 
-/** Every model element in declaration order, with its parent. */
-interface Indexed {
+/**
+ * What evaluating rules needs from a model, built once per model state:
+ * every element in declaration order with its parent, and (on first use)
+ * who each element is related to, implied relationships included. Not kept
+ * between calls: the store evaluates rules on an Immer draft it is still
+ * changing, and the parser on a model it is still building. A caller that
+ * evaluates many rules against one model state (every view after an edit)
+ * builds one and passes it in.
+ */
+export interface RuleContext {
+    model: Model
     elements: ModelElement[]
     byId: Map<string, ModelElement>
     parentOf: Map<string, string>
+    related?: { in: Map<string, Set<string>>; out: Map<string, Set<string>> }
 }
 
-// Not cached: the store evaluates rules on an Immer draft it is still
-// changing, and the parser on a model it is still building.
-function index(model: Model): Indexed {
+export function ruleContext(model: Model): RuleContext {
     const elements: ModelElement[] = [...model.people]
     const parentOf = new Map<string, string>()
     for (const s of model.softwareSystems) {
@@ -76,22 +90,20 @@ function index(model: Model): Indexed {
             }
         }
     }
-    return { elements, byId: new Map(elements.map((e) => [e.id, e])), parentOf }
+    return { model, elements, byId: new Map(elements.map((e) => [e.id, e])), parentOf }
 }
 
-/** The element an identifier in an expression names: its id, the last
- *  segment of a hierarchical identifier (`shop.api`), or its name. */
-export function resolveIdentifier(model: Model, ref: string): string | undefined {
-    const { byId, elements } = index(model)
-    if (byId.has(ref)) return ref
-    const last = ref.includes('.') ? ref.slice(ref.lastIndexOf('.') + 1) : undefined
-    if (last !== undefined && byId.has(last)) return last
-    return elements.find((e) => e.name === ref)?.id
+/** The element an identifier in an expression names: its id, or its name. */
+export function resolveIdentifier(model: Model | RuleContext, ref: string): string | undefined {
+    const ctx = 'byId' in model ? model : ruleContext(model)
+    if (ctx.byId.has(ref)) return ref
+    return ctx.elements.find((e) => e.name === ref)?.id
 }
 
-/** The element identifiers an expression names (`element.parent==x`,
- *  `->x->`), each with where it sits in the expression text, so a rename can
- *  rewrite them and a delete can tell the rule lost its subject. */
+/** The element identifiers an expression names (`element==x`,
+ *  `element.parent==x`, `->x->`), each with where it sits in the expression
+ *  text, so a rename can rewrite them and a delete can tell the rule lost
+ *  its subject. */
 export function ruleIdentifiers(text: string): { ref: string; start: number }[] {
     const out: { ref: string; start: number }[] = []
     const visit = (expr: string, offset: number) => {
@@ -106,7 +118,14 @@ export function ruleIdentifiers(text: string): { ref: string; start: number }[] 
         const lead = expr.length - expr.trimStart().length
         let body = expr.trim()
         let at = offset + lead
-        if (body.toLowerCase().startsWith('element==')) { body = body.slice(9); at += 9 }
+        if (body.toLowerCase().startsWith('element==')) {
+            body = body.slice(9)
+            at += 9
+            if (body && body !== '*' && !isExpression(body) && !body.startsWith('->') && !body.endsWith('->')) {
+                out.push({ ref: body, start: at })
+                return
+            }
+        }
         if (body.toLowerCase().startsWith('element.parent==')) {
             out.push({ ref: body.slice(16), start: at + 16 })
             return
@@ -118,21 +137,68 @@ export function ruleIdentifiers(text: string): { ref: string; start: number }[] 
             else if (inner.trim()) out.push({ ref: inner.trim(), start: at + startTrim + (inner.length - inner.trimStart().length) })
         }
     }
-    visit(text, 0)
+    const lower = text.trimStart().toLowerCase()
+    const lead = text.length - text.trimStart().length
+    const endpoint = ['relationship.source==', 'relationship.destination=='].find((p) => lower.startsWith(p))
+    if (endpoint) {
+        // `relationship.source==api`: that element.
+        const ref = text.slice(lead + endpoint.length).trim()
+        if (ref && ref !== '*' && !/\s/.test(ref)) out.push({ ref, start: lead + endpoint.length })
+    } else if (lower.startsWith('relationship')) {
+        // `relationship.tag==x` and the like name no element.
+    } else if (isRelationshipRule(text)) {
+        // `source -> destination`: each end an identifier, `*` or an
+        // element expression.
+        const arrow = text.indexOf('->')
+        const side = (part: string, offset: number) => {
+            const body = part.trim()
+            const at = offset + (part.length - part.trimStart().length)
+            if (!body || body === '*') return
+            if (isExpression(body)) visit(part, offset)
+            else out.push({ ref: body, start: at })
+        }
+        side(text.slice(0, arrow), 0)
+        side(text.slice(arrow + 2), arrow + 2)
+    } else {
+        visit(text, 0)
+    }
     return out
 }
 
-/** `raw` with every identifier that names `oldId` renamed to `newId`. A
- *  hierarchical identifier keeps its path, with the renamed segment swapped. */
-export function renameInRule(model: Model, raw: string, oldId: string, newId: string): string {
+/** `raw` with each identifier it names replaced by `rename(identifier)`,
+ *  where that gives one; quoted when the result needs it. */
+export function mapRuleIdentifiers(raw: string, rename: (ref: string) => string | undefined): string {
     const quoted = raw !== ruleText(raw)
     let text = ruleText(raw)
+    let changed = false
     for (const { ref, start } of ruleIdentifiers(text).reverse()) {
-        if (resolveIdentifier(model, ref) !== oldId && !ref.split('.').includes(oldId)) continue
-        const renamed = ref.split('.').map((segment) => (segment === oldId ? newId : segment)).join('.')
+        const renamed = rename(ref)
+        if (renamed === undefined || renamed === ref) continue
         text = text.slice(0, start) + renamed + text.slice(start + ref.length)
+        changed = true
     }
-    return quoted ? `"${text}"` : text
+    if (!changed) return raw
+    return quoted ? `"${text}"` : asWord(text)
+}
+
+/** `raw` with every identifier that names `oldId` renamed to `newId`. */
+export function renameInRule(model: Model, raw: string, oldId: string, newId: string): string {
+    // The model may hold the new id already: the old one is matched as
+    // written, and a name through the model.
+    const ctx = ruleContext(model)
+    return mapRuleIdentifiers(raw, (ref) => (ref === oldId || resolveIdentifier(ctx, ref) === oldId ? newId : undefined))
+}
+
+/** `raw` with the tag `oldTag` renamed to `newTag` wherever it tests an
+ *  element's or relationship's tags (`element.tag==a,b`, `relationship.tag!=a`). */
+export function renameTagInRule(raw: string, oldTag: string, newTag: string): string {
+    const quoted = raw !== ruleText(raw)
+    const text = ruleText(raw).replace(
+        /((?:element|relationship)\.tag(?:==|!=))(.*?)(?=\s&&|\s\|\||->|$)/gi,
+        (_, head: string, list: string) => head + list.split(',').map((t) => (t.trim() === oldTag ? t.replace(oldTag, newTag) : t)).join(','),
+    )
+    if (text === ruleText(raw)) return raw
+    return quoted ? `"${text}"` : asWord(text)
 }
 
 const COUPLING_ORDER: ModelElement['type'][] = ['person', 'softwareSystem', 'container', 'component']
@@ -140,18 +206,24 @@ const COUPLING_ORDER: ModelElement['type'][] = ['person', 'softwareSystem', 'con
 /** The elements related to `id` by a relationship, implied ones included,
  *  as Structurizr finds them for a static view: grouped by type in the
  *  order above. */
-function couplings(model: Model, id: string, direction: 'in' | 'out'): string[] {
-    const { byId } = index(model)
-    const found = new Set<string>()
-    const visit = (sourceId: string, destinationId: string) => {
-        if (direction === 'out' && sourceId === id) found.add(destinationId)
-        if (direction === 'in' && destinationId === id) found.add(sourceId)
+function couplings(ctx: RuleContext, id: string, direction: 'in' | 'out'): string[] {
+    if (!ctx.related) {
+        const related = { in: new Map<string, Set<string>>(), out: new Map<string, Set<string>>() }
+        const add = (map: Map<string, Set<string>>, from: string, to: string) => {
+            let set = map.get(from)
+            if (!set) map.set(from, (set = new Set()))
+            set.add(to)
+        }
+        for (const r of [...ctx.model.relationships, ...modelImpliedRelationships(ctx.model)]) {
+            add(related.out, r.sourceId, r.destinationId)
+            add(related.in, r.destinationId, r.sourceId)
+        }
+        ctx.related = related
     }
-    for (const r of model.relationships) visit(r.sourceId, r.destinationId)
-    for (const r of modelImpliedRelationships(model)) visit(r.sourceId, r.destinationId)
+    const found = ctx.related[direction].get(id) ?? new Set<string>()
     const out: string[] = []
     for (const type of COUPLING_ORDER) {
-        for (const other of found) if (byId.get(other)?.type === type) out.push(other)
+        for (const other of found) if (ctx.byId.get(other)?.type === type) out.push(other)
     }
     return out
 }
@@ -175,8 +247,9 @@ function tagsOf(element: ModelElement): readonly string[] {
     return element.tags
 }
 
-function hasAllTags(element: ModelElement, list: string): boolean {
-    const tags = list.split(',').map((t) => t.trim()).filter(Boolean)
+const tagList = (list: string) => list.split(',').map((t) => t.trim()).filter(Boolean)
+
+function hasAllTags(element: ModelElement, tags: string[]): boolean {
     const own = tagsOf(element)
     return tags.every((t) => own.includes(t))
 }
@@ -186,26 +259,33 @@ const technologyOf = (e: ModelElement): string | undefined | null =>
 
 /** One expression without `&&`/`||`: the elements it selects from the whole
  *  model, or null when c4hero cannot evaluate it. */
-function evaluateSimple(model: Model, expr: string): string[] | null {
-    const { elements, byId, parentOf } = index(model)
+function evaluateSimple(ctx: RuleContext, expr: string): string[] | null {
+    const { elements, byId, parentOf } = ctx
     let e = expr.trim()
     const lower = e.toLowerCase()
-    if (lower.startsWith('element==')) e = e.slice(9)
+    if (lower.startsWith('element==')) {
+        e = e.slice(9).trim()
+        // `element==api`: that one element.
+        if (e && !isExpression(e) && !e.startsWith('->') && !e.endsWith('->')) {
+            const id = resolveIdentifier(ctx, e)
+            return id === undefined ? null : [id]
+        }
+    }
     if (e === '->') return null
     if (e.startsWith('->') || e.endsWith('->')) {
         const inner = e.slice(e.startsWith('->') ? 2 : 0, e.endsWith('->') ? e.length - 2 : e.length).trim()
         let subjects: string[] | null
-        if (isExpression(inner)) subjects = evaluateSimple(model, inner)
+        if (isExpression(inner)) subjects = evaluateSimple(ctx, inner)
         else {
-            const id = resolveIdentifier(model, inner)
+            const id = resolveIdentifier(ctx, inner)
             subjects = id === undefined ? null : [id]
         }
         if (subjects === null) return null
         const out: string[] = []
         for (const id of subjects) {
             out.push(id)
-            if (e.startsWith('->')) out.push(...couplings(model, id, 'in'))
-            if (e.endsWith('->')) out.push(...couplings(model, id, 'out'))
+            if (e.startsWith('->')) out.push(...couplings(ctx, id, 'in'))
+            if (e.endsWith('->')) out.push(...couplings(ctx, id, 'out'))
         }
         return [...new Set(out)]
     }
@@ -214,8 +294,13 @@ function evaluateSimple(model: Model, expr: string): string[] | null {
         if (type === undefined) return null
         return type === null ? [] : elements.filter((x) => x.type === type).map((x) => x.id)
     }
-    if (lower.startsWith('element.tag==')) return elements.filter((x) => hasAllTags(x, e.slice(13))).map((x) => x.id)
-    if (lower.startsWith('element.tag!=')) return elements.filter((x) => !hasAllTags(x, e.slice(13))).map((x) => x.id)
+    if (lower.startsWith('element.tag==') || lower.startsWith('element.tag!=')) {
+        const tags = tagList(e.slice(13))
+        // An empty tag list: not something c4hero evaluates.
+        if (tags.length === 0) return null
+        const want = lower.startsWith('element.tag==')
+        return elements.filter((x) => hasAllTags(x, tags) === want).map((x) => x.id)
+    }
     if (lower.startsWith('element.technology==')) {
         const value = e.slice(20)
         return elements.filter((x) => technologyOf(x) === value).map((x) => x.id)
@@ -225,7 +310,7 @@ function evaluateSimple(model: Model, expr: string): string[] | null {
         return elements.filter((x) => technologyOf(x) !== null && technologyOf(x) !== value).map((x) => x.id)
     }
     if (lower.startsWith('element.parent==')) {
-        const parent = resolveIdentifier(model, e.slice(16).trim())
+        const parent = resolveIdentifier(ctx, e.slice(16).trim())
         if (parent === undefined || !byId.has(parent)) return null
         return elements.filter((x) => parentOf.get(x.id) === parent).map((x) => x.id)
     }
@@ -241,11 +326,12 @@ function evaluateSimple(model: Model, expr: string): string[] | null {
 /** What a rule selects from the whole model, before the view's own limits,
  *  or null when c4hero cannot evaluate it. Structurizr reads `a && b` and
  *  `a || b` as the first two operands only, `&&` before `||`. */
-function evaluateText(model: Model, text: string): string[] | null {
+function evaluateText(ctx: RuleContext, text: string): string[] | null {
+    if (isRelationshipRule(text)) return null
     const combine = (parts: string[], keep: (a: string[], b: Set<string>) => string[]): string[] | null => {
         if (parts.length < 2) return null
-        const a = evaluateSimple(model, parts[0])
-        const b = evaluateSimple(model, parts[1])
+        const a = evaluateSimple(ctx, parts[0])
+        const b = evaluateSimple(ctx, parts[1])
         if (a === null || b === null) return null
         return keep(a, new Set(b))
     }
@@ -253,7 +339,7 @@ function evaluateText(model: Model, text: string): string[] | null {
     if (text.includes(' ||')) {
         return combine(text.split(/ \|\|/), (a, b) => [...new Set([...a, ...b])])
     }
-    return evaluateSimple(model, text)
+    return evaluateSimple(ctx, text)
 }
 
 /**
@@ -265,33 +351,71 @@ function evaluateText(model: Model, text: string): string[] | null {
  * of a dynamic or deployment view): it is kept and saved as written, and
  * the view shows only what its other lines add.
  */
-export function evaluateRule(model: Model, view: View, raw: string): string[] | null {
+export function evaluateRule(model: Model, view: View, raw: string, ctx: RuleContext = ruleContext(model)): string[] | null {
     if (!STATIC_VIEW_TYPES.has(view.type)) return null
     const text = ruleText(raw)
     if (text.trim().toLowerCase() === 'element==*') return wildcardElements(model, view).map((e) => e.id)
-    const selected = evaluateText(model, text)
+    const selected = evaluateText(ctx, text)
     if (selected === null) return null
-    const { byId } = index(model)
     const permitted = PERMITTED[view.type]
     const guard = hierarchyGuard(model, view)
     return selected.filter((id) => {
-        const element = byId.get(id)
+        const element = ctx.byId.get(id)
         return !!element && permitted.has(element.type) && !guard.isScope(id)
     })
+}
+
+/** Where `view`'s exclude rule `index` sits: how many include rules come
+ *  before it (View.excludeRuleAt). */
+export function excludeRulePosition(view: View, index: number): number {
+    return Math.min(view.excludeRuleAt?.[index] ?? Infinity, view.includeRules?.length ?? 0)
 }
 
 /**
  * The elements `view`'s rules add, in the order a save writes them:
  * `include *` first, then each include expression, less what an exclude
- * expression removes. Shown elements outside it are there by an `include`
- * of their own; elements in it the view does not show are hidden on
- * purpose (View.excludedElementIds) or would sit next to their own parent
- * or child, which Structurizr never draws.
+ * expression after it removes (statements apply in order). Shown elements
+ * outside it are there by an `include` of their own; elements in it the
+ * view does not show are hidden on purpose (View.excludedElementIds) or
+ * would sit next to their own parent or child, which Structurizr never
+ * draws.
  */
-export function ruleElements(model: Model, view: View): string[] {
-    const ids: string[] = view.includeAll ? wildcardElements(model, view).map((e) => e.id) : []
-    for (const raw of view.includeRules ?? []) ids.push(...evaluateRule(model, view, raw) ?? [])
-    const excluded = new Set<string>()
-    for (const raw of view.excludeRules ?? []) for (const id of evaluateRule(model, view, raw) ?? []) excluded.add(id)
-    return [...new Set(ids)].filter((id) => !excluded.has(id))
+export function ruleElements(model: Model, view: View, ctx: RuleContext = ruleContext(model)): string[] {
+    const ids = new Set<string>(view.includeAll ? wildcardElements(model, view).map((e) => e.id) : [])
+    const includes = view.includeRules ?? []
+    const excludes = view.excludeRules ?? []
+    for (let i = 0; i <= includes.length; i++) {
+        excludes.forEach((raw, j) => {
+            if (excludeRulePosition(view, j) !== i) return
+            for (const id of evaluateRule(model, view, raw, ctx) ?? []) ids.delete(id)
+        })
+        if (i < includes.length) for (const id of evaluateRule(model, view, includes[i], ctx) ?? []) ids.add(id)
+    }
+    return [...ids]
+}
+
+/** Drop the rules of `view` that `drop` picks, keeping each remaining
+ *  exclude rule where it sits among the include rules. */
+export function dropRules(view: View, drop: (raw: string, kind: 'include' | 'exclude') => boolean): void {
+    const includes = view.includeRules ?? []
+    const keptIncludes = includes.map((raw) => !drop(raw, 'include'))
+    const excludes = (view.excludeRules ?? []).map((raw, j) => ({
+        raw,
+        // Include rules dropped before it no longer count.
+        at: keptIncludes.slice(0, excludeRulePosition(view, j)).filter(Boolean).length,
+    })).filter(({ raw }) => !drop(raw, 'exclude'))
+    const remaining = includes.filter((_, i) => keptIncludes[i])
+    if (remaining.length > 0) view.includeRules = remaining
+    else delete view.includeRules
+    if (excludes.length > 0) view.excludeRules = excludes.map((x) => x.raw)
+    else delete view.excludeRules
+    setExcludeRulePositions(view, excludes.map((x) => x.at))
+}
+
+/** Record where each exclude rule sits, leaving the field out when every
+ *  one follows every include rule. */
+export function setExcludeRulePositions(view: View, positions: number[]): void {
+    const last = view.includeRules?.length ?? 0
+    if (positions.length > 0 && positions.some((at) => at < last)) view.excludeRuleAt = positions
+    else delete view.excludeRuleAt
 }

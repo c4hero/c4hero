@@ -56,6 +56,9 @@ export type ElementSlice = Pick<WorkspaceState,
   | 'deleteElement' | 'deleteElements' | 'duplicateElements'
 >
 
+/** Element fields no view rule can test (TEA-326). */
+const RULE_BLIND_FIELDS = new Set(['description', 'url', 'perspectives'])
+
 export const createElementSlice: StateCreator<
   WorkspaceState,
   [['zustand/immer', never]],
@@ -227,12 +230,19 @@ export const createElementSlice: StateCreator<
 
   updateElement: (id, patch) => set((s) => {
     if (!s.workspace) return
+    // A tag, technology, name or property edit (status, owner and icon are
+    // properties) can bring the element into, or take it out of, a view
+    // with rules (TEA-326); a description, URL or perspective cannot.
+    const ruled = Object.keys(patch).some((key) => !RULE_BLIND_FIELDS.has(key))
     // applyElementPatch is no-op-safe; only push undo if something actually changed.
-    if (!applyElementPatch(s.workspace, id, patch)) return
+    // A field that shows its value as it is typed (updateElementLive) may
+    // leave nothing to change here, but views with rules still follow it.
+    if (!applyElementPatch(s.workspace, id, patch)) {
+      if (ruled) syncRuleViews(s.workspace)
+      return
+    }
     pushUndoSnapshot(s)
-    // A tag, technology or property edit can bring the element into, or
-    // take it out of, a view with rules (TEA-326).
-    syncRuleViews(s.workspace)
+    if (ruled) syncRuleViews(s.workspace)
     // While the ID is auto-derived, a committed rename re-derives it so the
     // exported DSL identifier keeps tracking the display name. Live typing
     // (updateElementLive) never does this — only the commit path.
@@ -292,8 +302,10 @@ export const createElementSlice: StateCreator<
 
   updateElementTechnology: (id, technology) => set((s) => {
     if (!s.workspace) return
-    if (!applyElementPatch(s.workspace, id, { technology })) return
-    pushUndoSnapshot(s)
+    if (applyElementPatch(s.workspace, id, { technology })) pushUndoSnapshot(s)
+    // The field shows each value as it is typed (updateElementLive), so by
+    // the commit the patch may change nothing; the views with rules still
+    // have to follow it (TEA-326).
     syncRuleViews(s.workspace)
   }),
 
