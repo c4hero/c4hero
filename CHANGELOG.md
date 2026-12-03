@@ -22,8 +22,9 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
   `exclude` lines. Exclude expressions are kept and applied too. The view
   switcher marks smart views and lists the active view's rules, each with a
   live match count and a warning when it matches nothing; you can add a rule
-  (with suggestions from the model's tags, technologies and types, and a
-  confirmation before one that would pull in more than 150 elements), remove
+  (from the active view's row in the switcher, or the rules list)
+  with suggestions from the model's tags, technologies and types, and a
+  confirmation before one that would pull in more than 150 elements, remove
   one, or **Freeze** the view into the list it shows today. Expressions
   c4hero cannot evaluate yet (relationship expressions, `element!=`, rules in
   deployment views) are kept and saved byte-for-byte and flagged in the list

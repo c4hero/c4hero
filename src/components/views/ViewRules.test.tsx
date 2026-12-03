@@ -49,6 +49,7 @@ describe('view rules in the view switcher (TEA-326)', () => {
 
   it('adds a rule, which brings in what it selects', () => {
     render(<ViewSwitcherPanel onClose={noop} onShowCreateView={noop} />)
+    fireEvent.click(screen.getByRole('button', { name: 'Add a rule' }))
     fireEvent.change(screen.getByLabelText('New rule'), { target: { value: 'element.technology==React' } })
     expect(screen.getByRole('status').textContent).toContain('Selects 1 element')
     fireEvent.click(screen.getByRole('button', { name: 'Add rule' }))
@@ -58,6 +59,7 @@ describe('view rules in the view switcher (TEA-326)', () => {
 
   it('refuses a word that is not an expression', () => {
     render(<ViewSwitcherPanel onClose={noop} onShowCreateView={noop} />)
+    fireEvent.click(screen.getByRole('button', { name: 'Add a rule' }))
     fireEvent.change(screen.getByLabelText('New rule'), { target: { value: 'web' } })
     expect(screen.getByRole('status').textContent).toContain('Not an expression')
     expect((screen.getByRole('button', { name: 'Add rule' }) as HTMLButtonElement).disabled).toBe(true)
@@ -70,6 +72,10 @@ describe('view rules in the view switcher (TEA-326)', () => {
     fireEvent.click(screen.getByRole('button', { name: 'Freeze rules' }))
     expect(store().workspace!.views.containerViews[0].includeRules).toBeUndefined()
     expect(screen.queryByLabelText('Smart view')).toBeNull()
+    // A view without rules shows no rules section until asked for one.
+    expect(screen.queryByRole('region', { name: 'View rules' })).toBeNull()
+    fireEvent.click(screen.getByRole('button', { name: 'Add a rule to view Databases' }))
     expect(within(rules()).getByText(/fixed list/)).toBeTruthy()
+    expect(document.activeElement).toBe(screen.getByLabelText('New rule'))
   })
 })
