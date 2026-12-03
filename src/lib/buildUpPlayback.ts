@@ -99,8 +99,12 @@ export function buildBuildUpFrames(workspace: Workspace | null | undefined, view
   const seen = new Set<string>()
   const steps: string[][] = []
   for (const step of view.animation) {
-    const ids = step.filter(id => contentSet.has(id) && !seen.has(id))
-    for (const id of ids) seen.add(id)
+    // `animation { a a }` parses as written; show an element once per step.
+    const ids = step.filter(id => {
+      if (!contentSet.has(id) || seen.has(id)) return false
+      seen.add(id)
+      return true
+    })
     if (ids.length > 0) steps.push(ids)
   }
   if (steps.length < 2) return []

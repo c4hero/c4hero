@@ -148,6 +148,13 @@ describe('buildBuildUpFrames (TEA-412)', () => {
     expect(frames.map((f) => f.addedNames)).toEqual([['Customer'], ['Web'], ['API Application']])
   })
 
+  it('names an element once when a step repeats it', () => {
+    const ws = load()
+    const view = viewOf(ws, 'complete')
+    const frames = buildBuildUpFrames(ws, { ...view, animation: [['customer', 'customer'], ['web']] })
+    expect(frames.map((f) => f.addedNames)).toEqual([['Customer'], ['Web'], ['API Application']])
+  })
+
   it('shows a deployment node with the first element it holds', () => {
     const ws = load()
     const frames = buildBuildUpFrames(ws, viewOf(ws, 'deploy'))
