@@ -22,7 +22,7 @@ import { announce } from '@/lib/announce'
 import { useSettingsStore } from '@/store/settings'
 import { THEMES, THEME_CANVAS_BACKGROUNDS } from '@/lib/themes'
 import { workspacePerspectiveNames } from '@/lib/perspectives'
-import { buildFlowFrames } from '@/lib/flowPlayback'
+import { buildFlowFrames, buildPlaybackFrames } from '@/lib/flowPlayback'
 import { exportDynamicViewAsMermaid, exportDynamicViewAsPlantUml } from '@/lib/sequenceExport'
 import type { ReactFlowInstance } from '@xyflow/react'
 
@@ -42,6 +42,11 @@ export interface Command {
 
 export function getCommands(reactFlow: ReactFlowInstance | null): Command[] {
   const store = () => useWorkspaceStore.getState()
+  // A dynamic view plays its flow; a static view builds up its animation.
+  const activeKind = store().workspace && store().activeViewKey
+    ? getActiveView(store().workspace!, store().activeViewKey!)?.type
+    : undefined
+  const playbackNoun = activeKind && activeKind !== 'dynamic' ? 'Animation' : 'Flow'
 
   const commands: Command[] = [
     // ─── Create ──────────────────────────────────────────
@@ -431,16 +436,16 @@ export function getCommands(reactFlow: ReactFlowInstance | null): Command[] {
     },
     {
       id: 'play-flow',
-      label: store().flowPlaybackPlaying ? 'Pause Flow' : 'Play Flow',
+      label: store().flowPlaybackPlaying ? `Pause ${playbackNoun}` : `Play ${playbackNoun}`,
       category: 'view',
       icon: store().flowPlaybackPlaying ? Pause : Play,
       shortcut: store().flowPlaybackActive ? 'Space' : undefined,
-      keywords: ['play', 'flow', 'playback', 'dynamic', 'step', 'animate', 'walkthrough', 'sequence'],
+      keywords: ['play', 'flow', 'playback', 'dynamic', 'step', 'animate', 'animation', 'build', 'walkthrough', 'sequence'],
       when: () => {
         const s = store()
         if (!s.workspace || !s.activeViewKey) return false
         const view = getActiveView(s.workspace, s.activeViewKey)
-        return buildFlowFrames(s.workspace, view).length > 0
+        return buildPlaybackFrames(s.workspace, view).length > 0
       },
       execute: () => {
         const s = store()
@@ -450,22 +455,22 @@ export function getCommands(reactFlow: ReactFlowInstance | null): Command[] {
     },
     {
       id: 'next-flow-step',
-      label: 'Next Flow Step',
+      label: `Next ${playbackNoun} Step`,
       category: 'view',
       icon: SkipForward,
       shortcut: store().flowPlaybackActive ? '→' : undefined,
-      keywords: ['next', 'flow', 'step', 'playback', 'dynamic', 'forward'],
+      keywords: ['next', 'flow', 'step', 'playback', 'dynamic', 'forward', 'animation'],
       when: () => {
         const s = store()
         if (!s.workspace || !s.activeViewKey) return false
         const view = getActiveView(s.workspace, s.activeViewKey)
-        return buildFlowFrames(s.workspace, view).length > 0
+        return buildPlaybackFrames(s.workspace, view).length > 0
       },
       execute: () => store().nextFlowPlaybackFrame(),
     },
     {
       id: 'prev-flow-step',
-      label: 'Previous Flow Step',
+      label: `Previous ${playbackNoun} Step`,
       category: 'view',
       icon: SkipBack,
       shortcut: '←',
@@ -475,7 +480,7 @@ export function getCommands(reactFlow: ReactFlowInstance | null): Command[] {
     },
     {
       id: 'exit-flow-playback',
-      label: 'Exit Flow Playback',
+      label: `Exit ${playbackNoun} Playback`,
       category: 'view',
       icon: Square,
       shortcut: 'Esc',

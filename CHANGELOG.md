@@ -46,6 +46,20 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
   and highlights matching relationships too. Interactive HTML exports show
   relationship status indicators, inspectable edge details, and status
   filtering; OKF bundles include a `Status` column in relationship tables (TEA-410).
+- **Structurizr animations play on static views.** A landscape, context,
+  container, component or deployment view with `animation` steps gets a Play
+  button in the tool rail and builds the diagram up one step at a time in the
+  Flow Playback bar: each step adds the elements it names, a relationship
+  appears once both of its ends are shown, the newest elements stand out, and
+  the caption says what the step adds ("Adds API Application, Database"). What
+  each step shows matches Structurizr's own export. Elements no step names
+  appear in a final step, as Structurizr shows them only once its animation
+  ends; a boundary appears with its first member, and a deployment node with
+  the first instance it holds. Autoplay, speed, loop, the step track, keyboard
+  shortcuts, the phone bottom sheet and presentation mode work as they do for
+  flows, Done or `Esc` shows the full diagram again, and the offline HTML
+  export plays the steps too. The Microservices template's container view
+  ships with steps to try it on (TEA-412).
 
 ### Fixed
 

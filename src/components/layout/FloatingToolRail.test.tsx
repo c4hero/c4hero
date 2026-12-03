@@ -218,4 +218,20 @@ describe('FloatingToolRail', () => {
     expect(useWorkspaceStore.getState().canvasSettingsOpen).toBe(true)
     expect(screen.getByTestId('canvas-settings-dialog')).toBeTruthy()
   })
+
+  it('shows Play animation only on a static view with animation steps (TEA-412)', () => {
+    useWorkspaceStore.getState().loadWorkspace(makeWs())
+    const { unmount } = render(<FloatingToolRail />)
+    expect(screen.queryByRole('button', { name: 'Play animation' })).toBeNull()
+    unmount()
+
+    const ws = makeWs(3)
+    ws.views.systemLandscapeViews[0].animation = [['sys0'], ['sys1', 'sys2']]
+    useWorkspaceStore.getState().loadWorkspace(ws)
+    render(<FloatingToolRail />)
+    fireEvent.click(screen.getByRole('button', { name: 'Play animation' }))
+    expect(useWorkspaceStore.getState().flowPlaybackActive).toBe(true)
+    fireEvent.click(screen.getByRole('button', { name: 'Exit animation playback' }))
+    expect(useWorkspaceStore.getState().flowPlaybackActive).toBe(false)
+  })
 })

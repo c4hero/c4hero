@@ -13,6 +13,7 @@ import { normalizeSafeExternalUrl } from '@/lib/safeUrl'
 import { elementStatusVocabulary, statusColor } from '@/lib/elementStatus'
 import { wildcardImpliedRelationships } from '@/lib/dsl/wildcard'
 import { buildFlowFrames } from '@/lib/flowPlayback'
+import { buildBuildUpFrames } from '@/lib/buildUpPlayback'
 import { resolveTechIcon, techIconColor, type TechIconSlug } from '@/lib/techIcons/registry'
 import type { TechIconCatalog } from '@/lib/techIcons/loader'
 import type { TechIconData } from '@/lib/techIcons/catalog'
@@ -150,6 +151,18 @@ interface ViewerFlowFrame {
   steps: ViewerFlowStep[]
 }
 
+/** One step of a static view's animation build-up (TEA-412): what is drawn
+ *  by then, by node id and by edge and rect index. */
+interface ViewerBuildFrame {
+  kind: 'build'
+  order: string
+  caption: string
+  shown: string[]
+  added: string[]
+  edges: number[]
+  rects: number[]
+}
+
 interface RenderRect {
   x: number
   y: number
@@ -158,6 +171,8 @@ interface RenderRect {
   label: string
   sublabel?: string
   kind: 'boundary' | 'group'
+  /** Element ids the rect wraps. */
+  members: string[]
 }
 
 interface RenderView {
@@ -170,7 +185,7 @@ interface RenderView {
   nodes: RenderNode[]
   edges: RenderEdge[]
   rects: RenderRect[]
-  flow?: ViewerFlowFrame[]
+  flow?: ViewerFlowFrame[] | ViewerBuildFrame[]
 }
 
 /** Element detail shown in the viewer's side panel, keyed by element id. */
@@ -628,6 +643,7 @@ function layoutView(
       h: (box.maxY - box.minY) + BOUNDARY_PAD_TOP + BOUNDARY_PAD,
       label: boundary.name,
       sublabel: boundary.typeLabel,
+      members: boundary.elementIds,
     })
   }
   for (const group of workspace.model.groups) {
@@ -641,6 +657,7 @@ function layoutView(
       w: (box.maxX - box.minX) + GROUP_PAD * 2,
       h: (box.maxY - box.minY) + GROUP_PAD_TOP + GROUP_PAD,
       label: group.name,
+      members: group.elementIds,
     })
   }
 
@@ -669,6 +686,7 @@ function layoutView(
   const pairSeen = new Map<string, number>()
   const edgeIndexByStepIndex = new Map<number, number>()
   const edges: RenderEdge[] = []
+  const edgeEnds: [string, string][] = []
   for (const entry of viewRelationships) {
     const { rel, sourceId, destinationId } = entry
     const from = boxes.get(sourceId)
@@ -710,6 +728,7 @@ function layoutView(
     if (entry.stepIndex !== undefined) {
       edgeIndexByStepIndex.set(entry.stepIndex, edges.length)
     }
+    edgeEnds.push([sourceId, destinationId])
     edges.push({
       id: entry.id,
       x1: round(start.x), y1: round(start.y), x2: round(end.x), y2: round(end.y),
@@ -738,6 +757,18 @@ function layoutView(
           })),
       })).filter((f) => f.steps.length > 0)
     : undefined
+  // A boundary shows with its first member and a group with its second, as
+  // they are drawn; an edge once both its ends show.
+  const buildFrames: ViewerBuildFrame[] = buildBuildUpFrames(workspace, view).map((frame) => ({
+    kind: 'build',
+    order: frame.order,
+    caption: frame.caption,
+    shown: [...frame.visibleIds].filter((id) => boxes.has(id)),
+    added: frame.addedIds.filter((id) => boxes.has(id)),
+    edges: edgeEnds.flatMap(([from, to], i) => (frame.visibleIds.has(from) && frame.visibleIds.has(to) ? [i] : [])),
+    rects: rects.flatMap((rect, i) =>
+      rect.members.filter((id) => frame.visibleIds.has(id)).length >= (rect.kind === 'group' ? 2 : 1) ? [i] : []),
+  }))
 
   const nodes: RenderNode[] = members.map(({ element }) => {
     const box = boxes.get(element.id)!
@@ -790,6 +821,7 @@ function layoutView(
     edges,
     rects,
     ...(flowFrames && flowFrames.length > 0 ? { flow: flowFrames } : {}),
+    ...(buildFrames.length > 0 ? { flow: buildFrames } : {}),
   }
 }
 
@@ -908,12 +940,12 @@ function renderEdge(edge: RenderEdge, index: number): string {
   )
 }
 
-function renderRect(rect: RenderRect): string {
+function renderRect(rect: RenderRect, index: number): string {
   const sub = rect.sublabel
     ? `<text class="r-sub" x="${rect.x + 16}" y="${rect.y + 42}">${escapeHtml(rect.sublabel)}</text>`
     : ''
   return (
-    `<g class="rect ${rect.kind}">` +
+    `<g class="rect ${rect.kind}" data-rect="${index}">` +
     `<rect x="${rect.x}" y="${rect.y}" width="${rect.w}" height="${rect.h}" rx="10"/>` +
     `<text class="r-label" x="${rect.x + 16}" y="${rect.y + 26}">${escapeHtml(rect.label)}</text>` +
     sub +
@@ -1144,6 +1176,7 @@ body {
 .edge.flow-active .e-label { fill: var(--text); font-weight: 600; }
 .edge.flow-visited { opacity: 0.58; }
 .edge.flow-dim { opacity: 0.14; }
+.node.flow-hidden, .edge.flow-hidden, .rect.flow-hidden { display: none; }
 .flow-bar {
   position: absolute; left: 50%; bottom: 14px; transform: translateX(-50%);
   width: min(620px, calc(100% - 28px)); padding: 12px 0 0; border-radius: 12px;
@@ -1330,13 +1363,43 @@ const VIEWER_SCRIPT = `
     if (!stage) return;
     var nodes = stage.querySelectorAll('.node');
     for (var i = 0; i < nodes.length; i++) {
-      nodes[i].classList.remove('flow-active', 'flow-visited', 'flow-dim');
+      nodes[i].classList.remove('flow-active', 'flow-visited', 'flow-dim', 'flow-hidden');
     }
     var edges = stage.querySelectorAll('.edge');
     for (var j = 0; j < edges.length; j++) {
-      edges[j].classList.remove('flow-active', 'flow-visited', 'flow-dim');
+      edges[j].classList.remove('flow-active', 'flow-visited', 'flow-dim', 'flow-hidden');
       var line = edges[j].querySelector('.e-line');
       if (line) line.setAttribute('marker-end', 'url(#c4-arrow)');
+    }
+    var rects = stage.querySelectorAll('.rect');
+    for (var r = 0; r < rects.length; r++) rects[r].classList.remove('flow-hidden');
+  }
+
+  // A static view's animation: hide what this step does not show yet and
+  // mark what it adds.
+  function renderBuild(stage, frame) {
+    var shown = {};
+    var added = {};
+    var i;
+    for (i = 0; i < frame.shown.length; i++) shown[frame.shown[i]] = true;
+    for (i = 0; i < frame.added.length; i++) added[frame.added[i]] = true;
+    var nodes = stage.querySelectorAll('.node');
+    for (i = 0; i < nodes.length; i++) {
+      var nid = nodes[i].getAttribute('data-id');
+      if (!shown[nid]) nodes[i].classList.add('flow-hidden');
+      else if (added[nid]) nodes[i].classList.add('flow-active');
+    }
+    var edgeShown = {};
+    for (i = 0; i < frame.edges.length; i++) edgeShown[String(frame.edges[i])] = true;
+    var edges = stage.querySelectorAll('.edge');
+    for (i = 0; i < edges.length; i++) {
+      if (!edgeShown[edges[i].getAttribute('data-edge')]) edges[i].classList.add('flow-hidden');
+    }
+    var rectShown = {};
+    for (i = 0; i < frame.rects.length; i++) rectShown[String(frame.rects[i])] = true;
+    var rects = stage.querySelectorAll('.rect');
+    for (i = 0; i < rects.length; i++) {
+      if (!rectShown[rects[i].getAttribute('data-rect')]) rects[i].classList.add('flow-hidden');
     }
   }
 
@@ -1364,7 +1427,9 @@ const VIEWER_SCRIPT = `
       flowCaption.textContent = '';
       var hint = document.createElement('li');
       hint.className = 'flow-caption-muted';
-      hint.textContent = 'Step through the interactions, or press Play.';
+      hint.textContent = frames[0].kind === 'build'
+        ? 'Build the diagram up step by step, or press Play.'
+        : 'Step through the interactions, or press Play.';
       flowCaption.appendChild(hint);
       flowTrack.hidden = true;
       flowPrev.disabled = true;
@@ -1378,7 +1443,8 @@ const VIEWER_SCRIPT = `
     flow.index = idx;
     var frame = frames[idx];
     flowBadge.textContent = 'Step ' + frame.order;
-    if (frame.steps.length > 1) {
+    var steps = frame.steps || [];
+    if (steps.length > 1) {
       flowParallel.textContent = frame.steps.length + ' at once';
       flowParallel.hidden = false;
     } else {
@@ -1386,7 +1452,15 @@ const VIEWER_SCRIPT = `
     }
     flowCounter.textContent = ' of ' + frames.length;
     flowCaption.textContent = '';
-    for (var s = 0; s < frame.steps.length; s++) {
+    if (frame.kind === 'build') {
+      var buildItem = document.createElement('li');
+      var buildDesc = document.createElement('span');
+      buildDesc.className = 'flow-desc';
+      buildDesc.textContent = frame.caption;
+      buildItem.appendChild(buildDesc);
+      flowCaption.appendChild(buildItem);
+    }
+    for (var s = 0; s < steps.length; s++) {
       var st = frame.steps[s];
       var item = document.createElement('li');
       if (frame.steps.length > 1) {
@@ -1430,6 +1504,10 @@ const VIEWER_SCRIPT = `
     flowReset.disabled = false;
 
     if (!stage) return;
+    if (frame.kind === 'build') {
+      renderBuild(stage, frame);
+      return;
+    }
     var activeNodes = {};
     var visitedNodes = {};
     var activeEdges = {};

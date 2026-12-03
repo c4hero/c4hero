@@ -157,6 +157,13 @@ export function createMicroservicesTemplate(): Workspace {
             { id: 'r6' }, { id: 'r7' }, { id: 'r8' }, { id: 'r9' },
             { id: 'r10' }, { id: 'r11' }, { id: 'r12' },
           ],
+          // Builds the diagram up from the way in to the data it rests on.
+          animation: [
+            ['customer', 'apiGateway'],
+            ['userService', 'orderService', 'productService'],
+            ['postgres', 'redis'],
+            ['rabbitMQ'],
+          ],
           autoLayout: { direction: 'TB' },
         },
       ],

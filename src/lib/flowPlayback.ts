@@ -1,4 +1,7 @@
 import type { ModelElement, Relationship, View, Workspace } from '@/types/model'
+import { buildBuildUpFrames, type BuildUpFrame } from '@/lib/buildUpPlayback'
+
+export type { BuildUpFrame } from '@/lib/buildUpPlayback'
 
 /** Default auto-advance cadence (ms) for Flow Playback. */
 export const DEFAULT_FLOW_PLAYBACK_SPEED_MS = 2500
@@ -43,6 +46,7 @@ export interface FlowStepInfo {
 }
 
 export interface FlowFrame {
+  kind: 'flow'
   /** 0-based playback frame index. */
   index: number
   /** Structurizr sequence order shared by all steps in this frame (e.g. "2"). */
@@ -157,6 +161,7 @@ export function buildFlowFrames(workspace: Workspace | null | undefined, view: V
       activeNodeIds.add(s.destinationId)
     }
     return {
+      kind: 'flow' as const,
       index,
       order,
       steps,
@@ -165,6 +170,25 @@ export function buildFlowFrames(workspace: Workspace | null | undefined, view: V
       activeNodeIds,
     }
   })
+}
+
+/** One frame of a playback: a dynamic view's interaction step, or one step
+ *  of a static view's `animation` build-up. Both play through the same bar,
+ *  shortcuts, camera and HTML export. */
+export type PlaybackFrame = FlowFrame | BuildUpFrame
+
+/** The frames the active view plays: its flow steps on a dynamic view, its
+ *  animation steps on a static or deployment view. Empty when there is
+ *  nothing to play, which hides the Play button. */
+export function buildPlaybackFrames(workspace: Workspace | null | undefined, view: View | undefined): PlaybackFrame[] {
+  if (!view) return []
+  return view.type === 'dynamic' ? buildFlowFrames(workspace, view) : buildBuildUpFrames(workspace, view)
+}
+
+/** Nodes the playback camera keeps in view: the active step's ends on a flow,
+ *  everything shown so far on a build-up. */
+export function playbackCameraNodeIds(frame: PlaybackFrame): ReadonlySet<string> {
+  return frame.kind === 'flow' ? frame.activeNodeIds : frame.visibleIds
 }
 
 /** Compute per-node and per-edge visual playback states for the active frame. */

@@ -17,7 +17,7 @@ import { createDeploymentSlice } from './slices/deployment-slice'
 import { findViewHelper } from './workspace-helpers'
 import { supportsSemanticZoom } from '@/lib/zoom/editing'
 import { workspacePerspectiveNames } from '@/lib/perspectives'
-import { buildFlowFrames } from '@/lib/flowPlayback'
+import { buildPlaybackFrames } from '@/lib/flowPlayback'
 
 export type { WorkspaceState, UndoState } from './workspace-types'
 export { BUILTIN_TAGS } from './builtin-tags'
@@ -87,13 +87,14 @@ useWorkspaceStore.subscribe((s, prev) => {
   if (!stillUsed) useWorkspaceStore.setState({ activePerspective: null })
 })
 
-// Flow Playback runs on dynamic views with at least one step. Switching views,
-// closing the workspace, undoing, or deleting all steps resets playback cleanly;
-// deleting some steps clamps the active frame index in range.
+// Playback runs on dynamic views with at least one step and on static views
+// with animation steps. Switching views or to Zoom, closing the workspace,
+// undoing, or deleting all steps resets playback cleanly; deleting some steps
+// clamps the active frame index in range.
 useWorkspaceStore.subscribe((s, prev) => {
   if (!s.flowPlaybackActive) return
-  const switchedView = s.activeViewKey !== prev.activeViewKey
-  if (switchedView || !s.workspace || !s.activeViewKey) {
+  const leftView = s.activeViewKey !== prev.activeViewKey || s.rendererMode !== 'diagram'
+  if (leftView || !s.workspace || !s.activeViewKey) {
     useWorkspaceStore.setState({
       flowPlaybackActive: false,
       flowPlaybackPlaying: false,
@@ -102,7 +103,7 @@ useWorkspaceStore.subscribe((s, prev) => {
     return
   }
   const view = findViewHelper(s.workspace, s.activeViewKey)
-  const frames = buildFlowFrames(s.workspace, view)
+  const frames = buildPlaybackFrames(s.workspace, view)
   if (frames.length === 0) {
     useWorkspaceStore.setState({
       flowPlaybackActive: false,

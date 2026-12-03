@@ -19,7 +19,7 @@ import {
   LockOpen,
   Play,
 } from 'lucide-react'
-import { buildFlowFrames } from '@/lib/flowPlayback'
+import { buildPlaybackFrames } from '@/lib/flowPlayback'
 import { useAiSettingsStore, isAiReady } from '@/store/ai-settings'
 import { missingInfoGaps } from '@/lib/ai'
 import { viewScopeIds } from '@/components/ai/sweepModel'
@@ -148,7 +148,11 @@ export default function FloatingToolRail() {
   const lockedCount = view?.elements.filter((el) => el.locked).length ?? 0
   const viewLocked = view?.locked === true
   const isDynamicView = view?.type === 'dynamic'
-  const hasFlowSteps = isDynamicView && buildFlowFrames(workspace, view).length > 0
+  const hasFlowSteps = isDynamicView && buildPlaybackFrames(workspace, view).length > 0
+  // A static view with Structurizr animation steps plays them as a build-up.
+  // Zoom draws a different view, so read the steps off the active one.
+  const activeView = activeViewKey ? getActiveView(workspace, activeViewKey) : undefined
+  const hasAnimationSteps = activeView?.type !== 'dynamic' && buildPlaybackFrames(workspace, activeView).length > 0
 
   function handleAutoArrange(direction?: LayoutDirection) {
     if (!activeViewKey) return
@@ -279,6 +283,18 @@ export default function FloatingToolRail() {
           title="Zoom inside systems and containers (static C4 views)"
           active={rendererMode === 'zoom'}
           onClick={() => useWorkspaceStore.getState().setRendererMode(rendererMode === 'zoom' ? 'diagram' : 'zoom')}
+        />
+      )}
+      {hasAnimationSteps && (
+        <RailBtn
+          icon={<Play size={16} />}
+          label={flowPlaybackActive ? 'Exit animation playback' : 'Play animation'}
+          title={flowPlaybackActive ? 'Exit animation playback (Esc)' : 'Build this view up step by step'}
+          active={flowPlaybackActive}
+          onClick={() => {
+            if (flowPlaybackActive) stopFlowPlayback()
+            else startFlowPlayback(0, false)
+          }}
         />
       )}
 

@@ -51,7 +51,8 @@ import {
 import { buildDeploymentNodes, deploymentBoundaryMemberIds } from './deploymentBuilders'
 import { deploymentViewRelationships } from '@/lib/deployment'
 import { wildcardImpliedRelationships } from '@/lib/dsl/wildcard'
-import { buildFlowFrames, computePlaybackVisuals } from '@/lib/flowPlayback'
+import { buildPlaybackFrames, computePlaybackVisuals, playbackCameraNodeIds, type FlowFrame } from '@/lib/flowPlayback'
+import { hideEdgesOfHiddenNodes, showBuildUpNodes, showDrawnOverlays } from './buildUpVisibility'
 import CanvasGuide from './CanvasGuide'
 
 const edgeTypes: EdgeTypes = {
@@ -156,7 +157,7 @@ function rebuildNodesWithOverlays(workspace: Workspace, view: View | undefined, 
     const previous = previousOverlays.get(overlay.id)
     return previous && sameOverlayGeometry(previous, overlay) ? previous : overlay
   })
-  return [...overlays, ...contentOnly]
+  return showDrawnOverlays(workspace, view, [...overlays, ...contentOnly])
 }
 
 /** Zoom draws its own cards, scaled to fit inside their parents. Their
@@ -177,6 +178,8 @@ function carryForwardMeasurements(nodes: Node[], measuredNodes: Node[]): Node[] 
   })
 }
 
+
+const NO_HIGHLIGHT: HighlightFilters = { tags: [], statuses: [], techs: [], teams: [] }
 
 // The ordinary canvas range. Only Zoom widens it, to however deep the model goes.
 const DIAGRAM_ZOOM_RANGE = { min: 0.1, max: 2 }
@@ -292,11 +295,18 @@ export default function Canvas() {
   }, [])
 
   const view = workspace && activeViewKey ? getActiveView(workspace, activeViewKey) : undefined
-  const playbackVisuals = useMemo(() => {
-    if (!flowPlaybackActive || !workspace || !view || view.type !== 'dynamic') return null
-    const frames = buildFlowFrames(workspace, view)
-    return computePlaybackVisuals(frames, flowPlaybackFrameIndex)
+  // The frame playback is on: a flow step styles the builders' nodes and
+  // edges; a build-up step hides what it does not show yet.
+  const playback = useMemo(() => {
+    if (!flowPlaybackActive || !workspace || !view) return null
+    const frames = buildPlaybackFrames(workspace, view)
+    if (frames.length === 0) return null
+    const frame = frames[Math.max(0, Math.min(flowPlaybackFrameIndex, frames.length - 1))]
+    const flowFrames = frames.filter((f): f is FlowFrame => f.kind === 'flow')
+    return { frame, visuals: frame.kind === 'flow' ? computePlaybackVisuals(flowFrames, flowPlaybackFrameIndex) : null }
   }, [flowPlaybackActive, flowPlaybackFrameIndex, workspace, view])
+  const playbackVisuals = playback?.visuals ?? null
+  const buildUpFrame = playback?.frame.kind === 'build' ? playback.frame : null
 
   // Compute a stable numeric fingerprint of the view structure so that
   // viewCountMap only recomputes when views are actually added/removed or
@@ -347,9 +357,11 @@ export default function Canvas() {
     //    their instance / infrastructure nodes through a dedicated builder
     //    (deployment elements live outside the C4 element tree).
     const drillableIds = buildDrillableSet(workspace)
+    // Playback takes the visual focus from the highlighter.
+    const filters = buildUpFrame ? NO_HIGHLIGHT : highlightFilters
     const rawNodes = view.type === 'deployment'
-      ? buildDeploymentNodes(workspace, view, highlightFilters, themeStyles)
-      : buildNodes(workspace, view, stableDrillInto, highlightFilters, viewCountMap, drillableIds, themeStyles, playbackVisuals)
+      ? buildDeploymentNodes(workspace, view, filters, themeStyles)
+      : buildNodes(workspace, view, stableDrillInto, filters, viewCountMap, drillableIds, themeStyles, playbackVisuals)
     const layoutNodes = carryForwardMeasurements(rawNodes, reactFlowInstance.getNodes())
     const placed = new Set(view.elements.filter(e => e.x !== undefined && e.y !== undefined).map(e => e.id))
     const estimatedIds = unmeasurable.current.has(view.key) ? [] : layoutNodes
@@ -387,21 +399,22 @@ export default function Canvas() {
     const boundaryClusters = buildBoundaryLayoutClusters(workspace, view)
     const focalBoundaryId = view.type === 'container' ? view.softwareSystemId : view.type === 'component' ? view.containerId : undefined
     const boundaryInternalIds = new Set(boundaryClusters.find((cluster) => cluster.id === focalBoundaryId)?.elementIds ?? [])
-    const laidOut = applyAutoLayout(layoutNodes, tempEdges, view, workspace.model.groups, direction, boundaryInternalIds, boundaryClusters)
+    const fullLayout = applyAutoLayout(layoutNodes, tempEdges, view, workspace.model.groups, direction, boundaryInternalIds, boundaryClusters)
+    const laidOut = buildUpFrame ? showBuildUpNodes(fullLayout, buildUpFrame) : fullLayout
 
     // 4. Build group background nodes and scope boundary using post-layout positions
     const groupNodes = buildGroupNodes(workspace, workspace.model.groups, laidOut, boundaryClusters, { draggable: view.locked !== true })
     const boundaryNodes = buildBoundaryNodes(workspace, view, laidOut, groupNodes)
     const overlayNodes = [...boundaryNodes, ...groupNodes]
-    const allNodes = [...overlayNodes, ...laidOut]
+    const allNodes = showDrawnOverlays(workspace, view, [...overlayNodes, ...laidOut])
 
     // 5. Build final edges using post-layout positions for handle routing
-    const edges = buildEdges(workspace, view, allNodes, highlightFilters, playbackVisuals)
+    const edges = hideEdgesOfHiddenNodes(buildEdges(workspace, view, allNodes, filters, playbackVisuals), allNodes)
 
     return { initialNodes: allNodes, initialEdges: edges, estimatedIds }
     // measureTick only re-reads the measured sizes.
     // eslint-disable-next-line react-hooks/exhaustive-deps
-  }, [workspace, view, stableDrillInto, highlightFilters, viewCountMap, themeStyles, playbackVisuals, reactFlowInstance, measureTick])
+  }, [workspace, view, stableDrillInto, highlightFilters, viewCountMap, themeStyles, playbackVisuals, buildUpFrame, reactFlowInstance, measureTick])
   const estimated = estimatedIds.length > 0
 
   // Canonicalize the initial dagre layout: write computed positions back to
@@ -668,26 +681,28 @@ export default function Canvas() {
           const authored = view?.elements.find(e => e.id === n.id)
           const position = !isDragging.current && authored?.x !== undefined && authored.y !== undefined
             ? { x: authored.x, y: authored.y } : n.position
-          return next ? { ...n, position, data: next.data, className: next.className, draggable: next.draggable } : n
+          return next ? { ...n, position, data: next.data, className: next.className, draggable: next.draggable, hidden: next.hidden } : n
         })
       })
       requestAnimationFrame(rebuildOverlays)
     }
   }, [initialNodes, initialEdges, setNodes, setEdges, fitContentNodes, rebuildOverlays, activeViewKey, view, layoutVersion, tryRestoreViewport, estimated])
 
-  // Keep the active Flow Playback step in view: when any active node is
-  // clipped (by the window edge or the playback bar), pan to centre the active
-  // set and, if it still doesn't fit, zoom out just enough to fit it. It only
-  // zooms in when the cards are too small to read (typically a phone showing
-  // the whole diagram), so a zoom level the user chose is otherwise kept.
+  // Keep the playback step in view (a flow step's ends, or everything a
+  // build-up has shown so far): when any of those nodes is clipped (by the
+  // window edge or the playback bar), pan to centre them and, if they still
+  // don't fit, zoom out just enough to fit them. It only zooms in when the
+  // cards are too small to read (typically a phone showing the whole
+  // diagram), so a zoom level the user chose is otherwise kept.
   useEffect(() => {
-    if (!playbackVisuals || !active) return
+    if (!playback || !active) return
     const rf = rfInitInstance.current ?? reactFlowInstance
     const canvasEl = host.current?.querySelector('.react-flow') as HTMLElement | null
     if (!canvasEl) return
     const rect = canvasEl.getBoundingClientRect()
     if (rect.width < 100 || rect.height < 100) return
-    const activeNodes = rf.getNodes().filter((n) => playbackVisuals.activeNodeIds.has(n.id))
+    const focus = playbackCameraNodeIds(playback.frame)
+    const activeNodes = rf.getNodes().filter((n) => focus.has(n.id))
     if (activeNodes.length === 0) return
 
     const vp = rf.getViewport()
@@ -735,7 +750,7 @@ export default function Canvas() {
     const targetY = padTop + availH / 2 - cy * zoom
     const reduced = typeof window !== 'undefined' && window.matchMedia?.('(prefers-reduced-motion: reduce)').matches
     void rf.setViewport({ x: targetX, y: targetY, zoom }, { duration: reduced ? 0 : 280 })
-  }, [playbackVisuals, active, reactFlowInstance])
+  }, [playback, active, reactFlowInstance])
 
   // Wait for the cards of an estimated layout to be measured, then lay the view
   // out again with their real sizes. If they never are, keep the estimate.

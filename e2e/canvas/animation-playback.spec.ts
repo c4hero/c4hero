@@ -1,0 +1,92 @@
+import { test, expect } from '../fixtures/workspace'
+
+// A static view's Structurizr `animation` plays through the Flow Playback bar
+// as a build-up: the diagram grows step by step (TEA-412).
+const ANIMATION_DSL = `workspace "BuildUp" {
+  model {
+    customer = person "Customer"
+    admin = person "Admin"
+    shop = softwareSystem "Web Shop" {
+      web = container "Storefront"
+      api = container "Order API"
+      db = container "Orders DB"
+      web -> api "Submits order"
+      api -> db "Persists order"
+    }
+    customer -> web "Opens checkout"
+    admin -> web "Administers"
+  }
+  views {
+    container shop "Containers" "Containers" {
+      include *
+      animation {
+        customer web
+        api db
+      }
+      autolayout lr
+    }
+    systemLandscape landscape "Landscape" {
+      include *
+      autolayout lr
+    }
+  }
+}`
+
+test.describe('Animation build-up playback', () => {
+  test('builds a static view up step by step and shows it whole again on exit', async ({ workspace }) => {
+    const page = workspace.page
+    await workspace.parseAndLoad(ANIMATION_DSL)
+
+    // A view without steps has no Play button.
+    await workspace.setView('landscape')
+    await expect(page.getByRole('button', { name: 'Play animation' })).toHaveCount(0)
+
+    await workspace.setView('Containers')
+    const play = page.getByRole('button', { name: 'Play animation' })
+    await expect(play).toBeVisible()
+    await play.click()
+
+    const bar = page.getByRole('region', { name: 'Animation playback' })
+    await expect(bar).toBeVisible()
+    await expect(page.locator('[data-canvas-chrome="highlighter-bar"]')).toHaveCount(0)
+
+    // Step 1: Customer and Storefront only, with the one relationship between them.
+    await expect(bar.getByTestId('flow-playback-step-badge')).toHaveText('Step 1')
+    await expect(bar.getByTestId('flow-playback-counter')).toContainText('of 3')
+    await expect(bar).toContainText('Adds Customer, Storefront')
+    await expect(page.locator('.react-flow__node[data-id="customer"]')).toBeVisible()
+    await expect(page.locator('.react-flow__node[data-id="customer"]')).toHaveClass(/c4-playback-node-active/)
+    await expect(page.locator('.react-flow__node[data-id="api"]')).toHaveCount(0)
+    await expect(page.locator('.react-flow__node[data-id="admin"]')).toHaveCount(0)
+    await expect(page.locator('.react-flow__edge')).toHaveCount(1)
+
+    // Step 2 adds the API and the database, and the relationships they complete.
+    await page.keyboard.press('ArrowRight')
+    await expect(bar.getByTestId('flow-playback-step-badge')).toHaveText('Step 2')
+    await expect(bar).toContainText('Adds Order API, Orders DB')
+    await expect(page.locator('.react-flow__node[data-id="api"]')).toBeVisible()
+    await expect(page.locator('.react-flow__node[data-id="customer"]')).not.toHaveClass(/c4-playback-node-active/)
+    await expect(page.locator('.react-flow__edge')).toHaveCount(3)
+
+    // Step 3 adds what no step names.
+    await bar.getByRole('button', { name: 'Next animation step' }).click()
+    await expect(bar).toContainText('Adds Admin')
+    await expect(page.locator('.react-flow__node[data-id="admin"]')).toBeVisible()
+    await expect(page.locator('.react-flow__edge')).toHaveCount(4)
+
+    // Back to step 1, then Esc shows the full diagram again.
+    await bar.getByRole('button', { name: 'Go to step 1' }).click()
+    await expect(page.locator('.react-flow__node[data-id="db"]')).toHaveCount(0)
+    await page.keyboard.press('Escape')
+    await expect(bar).toHaveCount(0)
+    await expect(page.locator('.react-flow__node[data-id="db"]')).toBeVisible()
+    await expect(page.locator('.react-flow__edge')).toHaveCount(4)
+
+    // Done exits too.
+    await play.click()
+    await expect(page.locator('.react-flow__node[data-id="admin"]')).toHaveCount(0)
+    await bar.getByRole('button', { name: 'Exit animation playback' }).click()
+    await expect(bar).toHaveCount(0)
+    await expect(page.locator('.react-flow__node[data-id="admin"]')).toBeVisible()
+  })
+})

@@ -12,10 +12,10 @@ import {
 } from 'lucide-react'
 import { useWorkspaceStore, getActiveView } from '@/store/workspace'
 import {
-  buildFlowFrames,
+  buildPlaybackFrames,
   FLOW_PLAYBACK_SPEEDS,
   laneLetter,
-  type FlowFrame,
+  type PlaybackFrame,
 } from '@/lib/flowPlayback'
 import { announce } from '@/lib/announce'
 import { useBreakpoint } from '@/hooks/useBreakpoint'
@@ -58,7 +58,8 @@ function useCountdown(running: boolean, durationMs: number, resetKey: string): n
   return running ? left : null
 }
 
-/** Floating playback bar for dynamic views (a bottom sheet on phones). Docked
+/** Floating playback bar (a bottom sheet on phones) for a dynamic view's flow
+ *  and a static view's animation build-up. Docked
  *  at bottom-center, replacing BottomHighlighterBar while active so the two
  *  never overlap, and tagged with `data-canvas-fit-chrome="bottom"` so
  *  Zoom-to-fit and the playback camera reserve room for it. */
@@ -80,7 +81,7 @@ export default function FlowPlaybackBar() {
   const setLoop = useWorkspaceStore((s) => s.setFlowPlaybackLoop)
 
   const view = workspace && activeViewKey ? getActiveView(workspace, activeViewKey) : undefined
-  const frames = useMemo(() => buildFlowFrames(workspace, view), [workspace, view])
+  const frames = useMemo(() => buildPlaybackFrames(workspace, view), [workspace, view])
 
   const clampedIndex = frames.length > 0 ? Math.max(0, Math.min(frameIndex, frames.length - 1)) : 0
   const frame = frames[clampedIndex]
@@ -104,6 +105,10 @@ export default function FlowPlaybackBar() {
   // Announce manual step transitions for screen readers.
   useEffect(() => {
     if (!active || playing || !frame) return
+    if (frame.kind === 'build') {
+      announce(`Step ${frame.order}: ${frame.caption}`)
+      return
+    }
     const summary = frame.steps
       .map((s) => `${s.sourceName} to ${s.destinationName}${s.description ? `: ${s.description}` : ''}`)
       .join('; ')
@@ -134,9 +139,12 @@ export default function FlowPlaybackBar() {
 
   if (!active || !frame) return null
 
+  // A dynamic view plays its flow; a static view builds up its animation.
+  const noun = frame.kind === 'build' ? 'animation' : 'flow'
+  const Noun = frame.kind === 'build' ? 'Animation' : 'Flow'
   const statusText = willAdvance && countdown !== null
     ? `${atEnd ? 'Restarting' : 'Next step'} in ${(countdown / 1000).toFixed(1)}s`
-    : atEnd && !playing ? 'End of flow' : playing ? '' : 'Paused'
+    : atEnd && !playing ? `End of ${noun}` : playing ? '' : 'Paused'
 
   const onSwipeStart = (e: React.PointerEvent) => {
     if (!isMobile) return
@@ -161,7 +169,7 @@ export default function FlowPlaybackBar() {
       data-canvas-chrome="flow-playback"
       data-canvas-fit-chrome="bottom"
       role="region"
-      aria-label="Flow playback"
+      aria-label={`${Noun} playback`}
       onPointerDown={onSwipeStart}
       onPointerUp={onSwipeEnd}
       onPointerCancel={() => { swipeStart.current = null }}
@@ -210,7 +218,7 @@ export default function FlowPlaybackBar() {
             {' '}of {frames.length}
           </span>
         </span>
-        {frame.isParallel && (
+        {frame.kind === 'flow' && frame.isParallel && (
           <span
             data-testid="flow-playback-parallel-badge"
             style={{
@@ -317,7 +325,8 @@ export default function FlowPlaybackBar() {
         </div>
       </div>
 
-      {/* Caption: the description is the story; who talks to whom is the detail */}
+      {/* Caption: the description is the story; who talks to whom is the detail.
+          A build-up step says what it adds. */}
       <ol
         aria-live="off"
         style={{
@@ -331,7 +340,17 @@ export default function FlowPlaybackBar() {
           overflowY: 'auto',
         }}
       >
-        {frame.steps.map((step, i) => {
+        {frame.kind === 'build' && (
+          <li data-playback-caption-build={frame.order} style={{ display: 'flex', flexDirection: 'column', gap: 2, minWidth: 0 }}>
+            <span style={{ fontSize: isMobile ? 15 : 14, fontWeight: 600, color: 'var(--color-text-primary)', lineHeight: 1.3, overflowWrap: 'anywhere' }}>
+              {frame.caption}
+            </span>
+            {frame.implicit && (
+              <span style={{ fontSize: 12, color: 'var(--color-text-secondary)' }}>Elements no animation step names</span>
+            )}
+          </li>
+        )}
+        {frame.kind === 'flow' && frame.steps.map((step, i) => {
           const route = `${step.sourceName} → ${step.destinationName}`
           return (
             <li
@@ -401,7 +420,7 @@ export default function FlowPlaybackBar() {
       {/* Transport */}
       <div
         role="toolbar"
-        aria-label="Flow playback controls"
+        aria-label={`${Noun} playback controls`}
         style={{ display: 'flex', alignItems: 'center', gap: isMobile ? 8 : 6, padding: isMobile ? '10px 0 0' : '8px 12px 12px' }}
       >
         <button
@@ -410,7 +429,7 @@ export default function FlowPlaybackBar() {
           onClick={() => prevFrame()}
           disabled={atStart}
           title="Previous step (←)"
-          aria-label="Previous flow step"
+          aria-label={`Previous ${noun} step`}
           style={{
             ...iconBtn(transportSize),
             borderRadius: isMobile ? 12 : 8,
@@ -426,7 +445,7 @@ export default function FlowPlaybackBar() {
           onClick={() => togglePlaying()}
           disabled={frames.length <= 1}
           title={playing ? 'Pause (Space)' : atEnd ? 'Replay from start (Space)' : 'Play (Space)'}
-          aria-label={playing ? 'Pause flow' : atEnd ? 'Replay flow' : 'Play flow'}
+          aria-label={playing ? `Pause ${noun}` : atEnd ? `Replay ${noun}` : `Play ${noun}`}
           aria-pressed={playing}
           style={{
             ...iconBtn(playSize),
@@ -444,7 +463,7 @@ export default function FlowPlaybackBar() {
           onClick={() => nextFrame(false)}
           disabled={atEnd}
           title="Next step (→)"
-          aria-label="Next flow step"
+          aria-label={`Next ${noun} step`}
           style={{
             ...iconBtn(transportSize),
             borderRadius: isMobile ? 12 : 8,
@@ -498,7 +517,7 @@ export default function FlowPlaybackBar() {
           className="hover-subtle"
           onClick={() => stopPlayback()}
           title="Exit playback (Esc)"
-          aria-label="Exit flow playback"
+          aria-label={`Exit ${noun} playback`}
           style={{
             height: isMobile ? 44 : 32,
             padding: '0 14px',
@@ -547,7 +566,7 @@ function StepTrack({
   onPick,
   padding,
 }: {
-  frames: FlowFrame[]
+  frames: PlaybackFrame[]
   current: number
   playing: boolean
   speedMs: number
@@ -557,7 +576,7 @@ function StepTrack({
   return (
     <div
       role="group"
-      aria-label="Flow steps"
+      aria-label={frames[0]?.kind === 'build' ? 'Animation steps' : 'Flow steps'}
       style={{
         padding,
         display: 'grid',
@@ -568,8 +587,11 @@ function StepTrack({
       {frames.map((f) => {
         const isCurrent = f.index === current
         const isVisited = f.index < current
-        const lanes = Math.min(f.steps.length, 3)
-        const label = `Go to step ${f.order}${f.isParallel ? ` (${f.steps.length} at once)` : ''}`
+        const lanes = f.kind === 'flow' ? Math.min(f.steps.length, 3) : 1
+        const label = `Go to step ${f.order}${f.kind === 'flow' && f.isParallel ? ` (${f.steps.length} at once)` : ''}`
+        const detail = f.kind === 'build'
+          ? `: ${f.caption}`
+          : f.steps[0]?.description ? `: ${f.steps.map((s) => s.description).filter(Boolean).join(' / ')}` : ''
         return (
           <button
             key={`${f.order}-${f.index}`}
@@ -577,7 +599,7 @@ function StepTrack({
             onClick={() => onPick(f.index)}
             aria-label={label}
             aria-current={isCurrent ? 'step' : undefined}
-            title={`Step ${f.order}${f.steps[0]?.description ? `: ${f.steps.map((s) => s.description).filter(Boolean).join(' / ')}` : ''}`}
+            title={`Step ${f.order}${detail}`}
             style={{
               height: 18,
               padding: 0,
