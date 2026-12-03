@@ -48,11 +48,14 @@ export function NumberField({ value, onCommit, min, max, label, placeholder = 'd
   )
 }
 
-/** Structurizr opacity (0-100) as a slider; 100 is the default and is stored as unset. */
-export function OpacityField({ value, onChange, label }: {
+/** Structurizr opacity (0-100) as a slider. 100 is the default and is stored
+ *  as unset, unless `explicitFull`: then the style would otherwise inherit a
+ *  lower opacity, and 100 is stored so it can override that. */
+export function OpacityField({ value, onChange, label, explicitFull = false }: {
   value: number | undefined
   onChange: (value: number | undefined) => void
   label: string
+  explicitFull?: boolean
 }) {
   return (
     <div style={{ display: 'flex', alignItems: 'center', gap: 8 }}>
@@ -64,7 +67,7 @@ export function OpacityField({ value, onChange, label }: {
         value={value ?? 100}
         onChange={(e) => {
           const v = Number(e.target.value)
-          onChange(v < 100 ? v : undefined)
+          onChange(v < 100 || explicitFull ? v : undefined)
         }}
         aria-label={label}
         style={{ flex: 1, minWidth: 0, accentColor: 'var(--color-accent)' }}

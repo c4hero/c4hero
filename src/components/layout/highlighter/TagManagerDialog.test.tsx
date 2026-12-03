@@ -73,6 +73,23 @@ describe('TagManagerDialog relationship styles', () => {
     expect(styles().relationships.find((s) => s.tag === 'Sync')?.dashed).toBeUndefined()
   })
 
+  it('stores opacity 100 only where the tag would inherit a lower opacity', () => {
+    openRelationshipTab()
+    const sync = screen.getByLabelText('Opacity for relationship tag Sync')
+    fireEvent.change(sync, { target: { value: '40' } })
+    fireEvent.change(sync, { target: { value: '100' } })
+    // Nothing lower to override: 100 stays unset, so the file stays clean.
+    expect(styles().relationships.find((s) => s.tag === 'Sync')?.opacity).toBeUndefined()
+
+    fireEvent.change(screen.getByLabelText('Opacity for relationship tag Relationship'), { target: { value: '40' } })
+    fireEvent.change(sync, { target: { value: '60' } })
+    fireEvent.change(sync, { target: { value: '100' } })
+    expect(styles().relationships.find((s) => s.tag === 'Sync')?.opacity).toBe(100)
+    // The base tag has nothing earlier to override.
+    fireEvent.change(screen.getByLabelText('Opacity for relationship tag Relationship'), { target: { value: '100' } })
+    expect(styles().relationships.find((s) => s.tag === 'Relationship')?.opacity).toBeUndefined()
+  })
+
   it('shows a line sample that follows the style', () => {
     openRelationshipTab()
     const sample = document.querySelector('[data-relationship-style-row="Legacy"] [data-line-sample] line')!

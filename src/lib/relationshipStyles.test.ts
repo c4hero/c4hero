@@ -3,6 +3,7 @@ import type { RelationshipStyle } from '@/types/model'
 import {
   getRelationshipStyle,
   implicitRelationshipStyle,
+  inheritsLowerRelationshipOpacity,
   relationshipCssOpacity,
   resolveRelationshipStyle,
 } from './relationshipStyles'
@@ -67,6 +68,18 @@ describe('resolveRelationshipStyle', () => {
     expect(resolveRelationshipStyle({ tags: ['Relationship', 'Legacy'], status: 'Removed' }, styles)).toMatchObject({ opacity: 40 })
   })
 
+  it('scales the base opacity by the lifecycle fade instead of replacing it', () => {
+    const faint: RelationshipStyle[] = [{ tag: 'Relationship', opacity: 40 }]
+    const live = resolveRelationshipStyle({ tags: ['Relationship'] }, faint)!.opacity!
+    const deprecated = resolveRelationshipStyle({ tags: ['Relationship'], status: 'Deprecated' }, faint)!.opacity!
+    const removed = resolveRelationshipStyle({ tags: ['Relationship'], status: 'Removed' }, faint)!.opacity!
+    expect(live).toBe(40)
+    expect(deprecated).toBeCloseTo(31.2)
+    expect(removed).toBeCloseTo(22)
+    // With no base opacity the fade is the plain default.
+    expect(resolveRelationshipStyle({ tags: ['Relationship'], status: 'Removed' }, [])).toMatchObject({ opacity: 55 })
+  })
+
   it('is undefined when nothing styles the relationship', () => {
     expect(resolveRelationshipStyle({ tags: ['Relationship'] }, [])).toBeUndefined()
   })
@@ -75,6 +88,26 @@ describe('resolveRelationshipStyle', () => {
     const styles: RelationshipStyle[] = [{ tag: 'Relationship', color: '#707070' }]
     resolveRelationshipStyle({ tags: ['Relationship'], status: 'Planned' }, styles)
     expect(styles).toEqual([{ tag: 'Relationship', color: '#707070' }])
+  })
+})
+
+describe('inheritsLowerRelationshipOpacity', () => {
+  const rels = [
+    { tags: ['Relationship', 'Critical'], status: 'Deprecated' },
+    { tags: ['Relationship', 'Faint', 'Late'] },
+    { tags: ['Relationship', 'Plain'] },
+  ]
+
+  it('is true under a faint base style, a lifecycle fade or a fainter earlier tag', () => {
+    expect(inheritsLowerRelationshipOpacity('Unused', [], [{ tag: 'Relationship', opacity: 40 }])).toBe(true)
+    expect(inheritsLowerRelationshipOpacity('Critical', rels, [])).toBe(true)
+    expect(inheritsLowerRelationshipOpacity('Late', rels, [{ tag: 'Faint', opacity: 30 }])).toBe(true)
+  })
+
+  it('is false when nothing lower is inherited, and always for the base tag', () => {
+    expect(inheritsLowerRelationshipOpacity('Plain', rels, [{ tag: 'Faint', opacity: 30 }])).toBe(false)
+    expect(inheritsLowerRelationshipOpacity('Faint', rels, [{ tag: 'Late', opacity: 30 }])).toBe(false)
+    expect(inheritsLowerRelationshipOpacity('Relationship', rels, [{ tag: 'Relationship', opacity: 40 }])).toBe(false)
   })
 })
 

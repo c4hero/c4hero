@@ -10,7 +10,8 @@ export type RelationshipStyleProps = Omit<RelationshipStyle, 'tag'>
  * What c4hero draws for a relationship's own state when no tag style says
  * otherwise: asynchronous interactions and Planned relationships are dashed,
  * Deprecated and Removed ones fade (TEA-410). Structurizr units (opacity
- * 0-100), so the layer slots into the tag cascade like any other style.
+ * 0-100). The opacity here is the fade over a fully opaque base; in the
+ * cascade it scales the base opacity rather than replacing it.
  */
 export function implicitRelationshipStyle(
   rel: Pick<Relationship, 'status' | 'interactionStyle'>,
@@ -31,7 +32,13 @@ function cascade(
   for (const style of styles) byTag.set(style.tag, { ...byTag.get(style.tag), ...style })
   let matched: RelationshipStyle | undefined = byTag.get(RELATIONSHIP_BASE_TAG)
   if (implicit && Object.keys(implicit).length > 0) {
-    matched = { tag: RELATIONSHIP_BASE_TAG, ...matched, ...implicit }
+    const base = matched
+    matched = { tag: RELATIONSHIP_BASE_TAG, ...base, ...implicit }
+    // The fade multiplies with the base opacity, so on a faint base a Removed
+    // line is still the faintest instead of jumping up to the fade's own value.
+    if (implicit.opacity !== undefined) {
+      matched.opacity = (relationshipCssOpacity(base) * 100 * implicit.opacity) / 100
+    }
   }
   for (const tag of tags) {
     if (tag === RELATIONSHIP_BASE_TAG) continue
@@ -55,11 +62,14 @@ export function getRelationshipStyle(
  * The style a relationship is drawn with: one cascade, later layers winning.
  *
  *   1. the `Relationship` base style (workspace-wide default),
- *   2. the relationship's own state (implicitRelationshipStyle),
+ *   2. the relationship's own state (implicitRelationshipStyle): the dash
+ *      replaces the base value, the fade scales the base opacity (Deprecated
+ *      is base x 0.78, Removed is base x 0.55),
  *   3. the styles of its own tags, in order.
  *
  * So a style aimed at a tag beats the lifecycle default (`dashed false` on a
- * `Legacy` tag keeps a Planned line solid), while a global default such as
+ * `Legacy` tag keeps a Planned line solid, `opacity 100` makes a Removed one
+ * fully opaque), while a global default such as
  * `relationship "Relationship" { dashed false }` never erases the Planned dash
  * or the Deprecated fade. Selection, playback and the highlighter recolour the
  * drawn line on top of this; they are view state, not style.
@@ -76,4 +86,26 @@ export function relationshipCssOpacity(style: RelationshipStyle | undefined): nu
   const value = style?.opacity
   if (value === undefined || !Number.isFinite(value)) return 1
   return Math.min(100, Math.max(0, value)) / 100
+}
+
+/**
+ * Whether a style for `tag` would inherit an opacity below 100 from an earlier
+ * rule: the `Relationship` base style, the lifecycle fade of a relationship
+ * carrying the tag, or a tag earlier in that relationship's list. The style
+ * editor stores an explicit `opacity 100` only then, so a tag can opt out of
+ * an inherited fade while files with nothing to override stay clean.
+ */
+export function inheritsLowerRelationshipOpacity(
+  tag: string,
+  relationships: readonly (Pick<Relationship, 'status' | 'interactionStyle'> & { tags: readonly string[] })[],
+  styles: readonly RelationshipStyle[],
+): boolean {
+  if (tag === RELATIONSHIP_BASE_TAG) return false
+  if (relationshipCssOpacity(cascade([], styles, undefined)) < 1) return true
+  return relationships.some((rel) => {
+    const index = rel.tags.indexOf(tag)
+    if (index < 0) return false
+    const before = resolveRelationshipStyle({ ...rel, tags: rel.tags.slice(0, index) }, styles)
+    return relationshipCssOpacity(before) < 1
+  })
 }

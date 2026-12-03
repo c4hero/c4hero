@@ -137,6 +137,10 @@ interface RenderEdge {
   color?: string
   /** CSS opacity 0-1, from the resolved style (lifecycle fade included). */
   opacity: number
+  /** Line thickness from the resolved style; unset draws the default. */
+  thickness?: number
+  /** Label font size (px) from the resolved style; unset draws the default. */
+  fontSize?: number
   status?: string
   statusColor?: string
 }
@@ -726,6 +730,8 @@ function layoutView(
       dashed: style?.dashed === true,
       color: style?.color,
       opacity: relationshipCssOpacity(style),
+      ...(isPositiveNumber(style?.thickness) ? { thickness: style.thickness } : {}),
+      ...(isPositiveNumber(style?.fontSize) ? { fontSize: style.fontSize } : {}),
       ...(rel.status ? { status: rel.status, statusColor: statusColor(rel.status) } : {}),
     })
   }
@@ -882,6 +888,20 @@ function renderNode(node: RenderNode): string {
   ].join('')
 }
 
+function isPositiveNumber(value: unknown): value is number {
+  return typeof value === 'number' && Number.isFinite(value) && value > 0
+}
+
+/** Label colour and size travel as CSS variables, so the playback and search
+ *  rules can still override them. Only a hex colour and a number get into the
+ *  style attribute: anything else could carry CSS of its own. */
+function edgeLabelVars(edge: RenderEdge): string {
+  const vars: string[] = []
+  if (edge.color && /^#[0-9a-f]{3,8}$/i.test(edge.color)) vars.push(`--e-label:${edge.color}`)
+  if (edge.fontSize !== undefined) vars.push(`--e-label-size:${round(edge.fontSize)}px`)
+  return vars.length > 0 ? ` style="${vars.join(';')}"` : ''
+}
+
 function renderEdge(edge: RenderEdge, index: number): string {
   const color = edge.color ? escapeHtml(edge.color) : 'var(--edge)'
   const dash = edge.dashed ? ' stroke-dasharray="7 5"' : ''
@@ -898,13 +918,13 @@ function renderEdge(edge: RenderEdge, index: number): string {
     : `x1="${edge.x1}" y1="${edge.y1}" x2="${edge.x2}" y2="${edge.y2}"`
   const shape = hasCurve ? 'path' : 'line'
   const hitGeom = `<${shape} class="e-hit" ${geometry} stroke="transparent" stroke-width="14"/>`
-  const strokeGeom = `<${shape} class="e-line" ${geometry} stroke="${color}" stroke-width="1.6"${dash}${lineOpacity} marker-end="url(#c4-arrow)"/>`
+  const strokeGeom = `<${shape} class="e-line" ${geometry} stroke="${color}" stroke-width="${edge.thickness ?? 1.6}"${dash}${lineOpacity} marker-end="url(#c4-arrow)"/>`
   const badge = edge.order
     ? `<g class="e-badge"><circle class="e-badge-bg" cx="${midX}" cy="${round(midY - 19)}" r="10"/><text class="e-badge-text" x="${midX}" y="${round(midY - 15)}" text-anchor="middle">${escapeHtml(edge.order)}</text></g>`
     : ''
   const labelStyle = edge.status === 'Removed' ? ' text-decoration="line-through"' : ''
   const label = edge.label
-    ? `<text class="e-label" x="${midX}" y="${round(midY - 3)}" text-anchor="middle"${labelStyle}>${escapeHtml(edge.label)}</text>`
+    ? `<text class="e-label" x="${midX}" y="${round(midY - 3)}" text-anchor="middle"${labelStyle}${edgeLabelVars(edge)}>${escapeHtml(edge.label)}</text>`
     : ''
   // The status dot sits just before the label text; with no label it sits at
   // the midpoint, or beside the step badge so the two never overlap.
@@ -1145,7 +1165,7 @@ body {
 .r-label { font-size: 12px; font-weight: 600; fill: var(--muted); }
 .r-sub { font-size: 10px; letter-spacing: 0.08em; fill: var(--muted); opacity: 0.75; }
 .e-label {
-  font-size: 10.5px; fill: var(--muted);
+  font-size: var(--e-label-size, 10.5px); fill: var(--e-label, var(--muted));
   paint-order: stroke; stroke: var(--bg); stroke-width: 4px; stroke-linejoin: round;
 }
 .edge { cursor: pointer; }

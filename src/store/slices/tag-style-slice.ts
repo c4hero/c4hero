@@ -43,25 +43,37 @@ export const createTagStyleSlice: StateCreator<
     s.workspace.views.configuration.styles.elements = styles.filter((es) => es.tag !== tag)
   }),
 
-  // Same shape as updateElementStyle: find-or-create by tag, merge the patch,
-  // one undo snapshot per call that changes something.
+  // Find-or-create by tag, merge the patch, one undo snapshot per call that
+  // changes something. A DSL can hold several blocks for one tag; they merge
+  // with later blocks winning (see lib/relationshipStyles), so the patch goes
+  // on the last block, the one that wins, and the no-op guard compares against
+  // the merged style the editor shows.
   updateRelationshipStyle: (style) => set((s) => {
     if (!s.workspace) return
     const styles = s.workspace.views.configuration.styles.relationships
-    const idx = styles.findIndex((rs) => rs.tag === style.tag)
+    const idx = styles.findLastIndex((rs) => rs.tag === style.tag)
     if (idx >= 0) {
-      const existing = styles[idx]
-      const keys = Object.keys(style) as (keyof typeof style)[]
-      const changed = keys.some(k => k !== 'tag' && style[k] !== existing[k])
+      const blocks = styles.filter((rs) => rs.tag === style.tag)
+      const merged = Object.assign({}, ...blocks) as typeof style
+      const keys = (Object.keys(style) as (keyof typeof style)[]).filter((k) => k !== 'tag')
+      const changed = keys.some((k) => style[k] !== merged[k])
       if (!changed) return
       pushUndoSnapshot(s)
-      styles[idx] = { ...existing, ...style }
+      styles[idx] = { ...styles[idx], ...style }
+      // Unsetting a property has to clear it in the earlier blocks too, or
+      // their value would show through again.
+      for (const key of keys) {
+        if (style[key] !== undefined) continue
+        for (const block of styles) if (block.tag === style.tag) delete block[key]
+      }
     } else {
       pushUndoSnapshot(s)
       styles.push(style)
     }
   }),
 
+  // Clears every block for the tag: the editor shows them as one merged row,
+  // so leaving an earlier block behind would keep the row styled.
   removeRelationshipStyle: (tag) => set((s) => {
     if (!s.workspace) return
     const styles = s.workspace.views.configuration.styles.relationships

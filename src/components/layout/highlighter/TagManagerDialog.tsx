@@ -3,7 +3,7 @@ import { ChevronDown, Plus, RotateCcw, Tag as TagIcon, X } from 'lucide-react'
 import DialogShell from '@/components/shared/DialogShell'
 import { useWorkspaceStore, buildElementMap, BUILTIN_TAGS } from '@/store/workspace'
 import type { ElementStyle, RelationshipStyle } from '@/types/model'
-import { RELATIONSHIP_BASE_TAG } from '@/lib/relationshipStyles'
+import { RELATIONSHIP_BASE_TAG, inheritsLowerRelationshipOpacity } from '@/lib/relationshipStyles'
 import { ColorPicker } from '../tagStyleControls'
 import {
   PRESET_COLORS as TAG_PRESET_COLORS,
@@ -267,6 +267,11 @@ export default function TagManagerDialog({ onClose }: { onClose: () => void }) {
                 key={tag}
                 tag={tag}
                 style={relationshipStyleByTag.get(tag)}
+                explicitFullOpacity={inheritsLowerRelationshipOpacity(
+                  tag,
+                  workspace?.model.relationships ?? [],
+                  workspace?.views.configuration.styles.relationships ?? [],
+                )}
                 onUpdate={(patch) => updateRelationshipStyle({ tag, ...patch })}
                 onClear={() => removeRelationshipStyle(tag)}
               />
@@ -591,9 +596,11 @@ function MoreField({ label, children }: { label: string; children: React.ReactNo
 
 // ─── Relationship row ──────────────────────────────────────────────────
 
-function RelationshipTagRow({ tag, style, onUpdate, onClear }: {
+function RelationshipTagRow({ tag, style, explicitFullOpacity, onUpdate, onClear }: {
   tag: string
   style: RelationshipStyle | undefined
+  /** The tag would inherit a lower opacity, so 100 has to be stored to win. */
+  explicitFullOpacity: boolean
   onUpdate: (patch: Partial<RelationshipStyle>) => void
   onClear: () => void
 }) {
@@ -653,7 +660,7 @@ function RelationshipTagRow({ tag, style, onUpdate, onClear }: {
 
       <NumberField value={style?.fontSize} onCommit={(fontSize) => onUpdate({ fontSize })} min={6} max={72} label={`Font size for relationship tag ${tag}`} />
 
-      <OpacityField value={style?.opacity} onChange={(opacity) => onUpdate({ opacity })} label={`Opacity for relationship tag ${tag}`} />
+      <OpacityField value={style?.opacity} onChange={(opacity) => onUpdate({ opacity })} label={`Opacity for relationship tag ${tag}`} explicitFull={explicitFullOpacity} />
 
       <div style={{ display: 'flex', justifyContent: 'flex-end' }}>
         {hasStyle ? (

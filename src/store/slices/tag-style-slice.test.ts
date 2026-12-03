@@ -61,6 +61,44 @@ describe('updateRelationshipStyle', () => {
   })
 })
 
+describe('relationship styles with duplicate blocks for one tag', () => {
+  beforeEach(() => {
+    const ws = makeWorkspace()
+    ws.views.configuration.styles.relationships = [
+      { tag: 'Async', color: '#ff0000', thickness: 2 },
+      { tag: 'Relationship', dashed: false },
+      { tag: 'Async', color: '#0000ff' },
+    ]
+    store().loadWorkspace(ws)
+  })
+
+  it('patches the last block, the one that wins the cascade', () => {
+    store().updateRelationshipStyle({ tag: 'Async', color: '#00ff00' })
+    expect(relationshipStyles()).toEqual([
+      { tag: 'Async', color: '#ff0000', thickness: 2 },
+      { tag: 'Relationship', dashed: false },
+      { tag: 'Async', color: '#00ff00' },
+    ])
+  })
+
+  it('treats a value the merged style already has as a no-op', () => {
+    const before = store().undoStack.length
+    store().updateRelationshipStyle({ tag: 'Async', color: '#0000ff', thickness: 2 })
+    expect(store().undoStack).toHaveLength(before)
+  })
+
+  it('unsets a property in every block so an earlier value does not return', () => {
+    store().updateRelationshipStyle({ tag: 'Async', color: undefined })
+    expect(relationshipStyles().filter((s) => s.tag === 'Async').some((s) => s.color !== undefined)).toBe(false)
+    expect(relationshipStyles()[0].thickness).toBe(2)
+  })
+
+  it('clears every block for the tag', () => {
+    store().removeRelationshipStyle('Async')
+    expect(relationshipStyles()).toEqual([{ tag: 'Relationship', dashed: false }])
+  })
+})
+
 describe('removeRelationshipStyle', () => {
   beforeEach(() => store().loadWorkspace(makeWorkspace()))
 
