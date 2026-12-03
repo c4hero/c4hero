@@ -10,14 +10,14 @@ import { C } from './aiTheme'
 // findings and view scope. Both AiPanel (the controller) and the Chat/Review
 // bodies read from here.
 
-export type AiView = 'chat' | 'review' | 'interview' | 'adr'
+export type AiView = 'chat' | 'review' | 'interview' | 'adr' | 'scan'
 
 export const FEATURE_TO_VIEW: Record<AiFeatureId, AiView> = {
-  compose: 'chat', interview: 'interview', review: 'review', adr: 'adr',
+  compose: 'chat', interview: 'interview', review: 'review', adr: 'adr', scan: 'scan',
 }
 
 export const VIEW_TITLE: Partial<Record<AiView, string>> = {
-  interview: 'Interview', adr: 'Draft ADR',
+  interview: 'Interview', adr: 'Draft ADR', scan: 'From your code',
 }
 
 // Icon + label per missing-info kind.

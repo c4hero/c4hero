@@ -1,5 +1,5 @@
 import { useEffect, useState, type CSSProperties } from 'react'
-import { X, KeyRound, ExternalLink, ArrowRight, ArrowLeft, Check, ShieldCheck, Activity, RefreshCw } from 'lucide-react'
+import { X, KeyRound, ExternalLink, ArrowRight, ArrowLeft, Check, ShieldCheck, Activity, RefreshCw, FolderSearch } from 'lucide-react'
 import { useAiSettingsStore } from '@/store/ai-settings'
 import { useAiModelsStore } from '@/store/ai-models'
 import { AI_PROVIDER_META, AI_PROVIDER_IDS, type AiProviderId } from '@/lib/ai/providerMeta'
@@ -37,7 +37,7 @@ function ProviderPicker({ value, onPick }: { value: AiProviderId; onPick: (id: A
   )
 }
 
-export function ByokWelcome({ onClose }: { onClose: () => void }) {
+export function ByokWelcome({ onClose, onScan }: { onClose: () => void; onScan?: () => void }) {
   const provider = useAiSettingsStore((s) => s.provider)
   const update = useAiSettingsStore((s) => s.update)
   const setApiKey = useAiSettingsStore((s) => s.setApiKey)
@@ -75,6 +75,14 @@ export function ByokWelcome({ onClose }: { onClose: () => void }) {
           Save &amp; start <ArrowRight size={15} />
         </button>
         <SecurityNote style={{ maxWidth: 420, marginTop: 14 }} />
+        {onScan && (
+          <button onClick={onScan} className="c4ai-ghost" data-testid="byok-scan"
+            style={{ width: '100%', maxWidth: 420, marginTop: 16, display: 'flex', alignItems: 'center', gap: 9, padding: '10px 12px', borderRadius: 10, border: `1px solid ${C.border}`, background: 'transparent', color: C.text2, fontSize: 12.5, textAlign: 'left', cursor: 'pointer' }}>
+            <FolderSearch size={15} color={C.green} style={{ flex: 'none' }} />
+            <span style={{ flex: 1, minWidth: 0 }}><b style={{ color: C.text }}>No key needed:</b> propose containers from a repository (From your code)</span>
+            <ArrowRight size={14} style={{ flex: 'none', color: C.muted }} />
+          </button>
+        )}
       </div>
     </div>
   )

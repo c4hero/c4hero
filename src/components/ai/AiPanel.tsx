@@ -28,6 +28,7 @@ import { ChatBody } from './ChatBody'
 import { ReviewBody } from './ReviewBody'
 import { InterviewBody } from './InterviewBody'
 import { ByokWelcome, SettingsView } from './SettingsView'
+import { ScanBody } from './ScanBody'
 
 export default function AiPanel({ onClose }: { onClose: () => void }) {
   const workspace = useWorkspaceStore((s) => s.workspace)
@@ -39,14 +40,25 @@ export default function AiPanel({ onClose }: { onClose: () => void }) {
 
   const { provider, draftProvider, hasKey, model } = useAiProvider()
 
+  // "From your code" makes no AI call, so it is reachable without a key: from
+  // the BYOK welcome, or straight from the command palette.
+  const [keylessScan, setKeylessScan] = useState(false)
+  // Adopt a palette deep-link during render, then consume the one-shot.
+  if (!hasKey && storeFeature === 'scan' && !keylessScan) setKeylessScan(true)
+  useEffect(() => {
+    if (!hasKey && storeFeature === 'scan') useWorkspaceStore.getState().clearAiPanelFeature()
+  }, [hasKey, storeFeature])
+
   function openSettings() { setSettingsOpen(true); setStoreSettingsOpen(false) }
   function closeSettings() { setSettingsOpen(false); setStoreSettingsOpen(false) }
 
-  // View routing: no key → BYOK welcome; settings open → settings; else app.
-  // `enabled` only governs the rail launcher's visibility (see FloatingToolRail),
-  // not what the panel shows once it's open — so a palette-opened panel with a
-  // key always reaches the app.
-  const mode: 'byok' | 'settings' | 'app' = !hasKey ? 'byok' : (settingsOpen || storeSettingsOpen) ? 'settings' : 'app'
+  // View routing: no key → BYOK welcome (or the key-less scan); settings open →
+  // settings; else app. `enabled` only governs the rail launcher's visibility
+  // (see FloatingToolRail), not what the panel shows once it's open — so a
+  // palette-opened panel with a key always reaches the app.
+  const mode: 'byok' | 'scan' | 'settings' | 'app' = !hasKey
+    ? (keylessScan || storeFeature === 'scan' ? 'scan' : 'byok')
+    : (settingsOpen || storeSettingsOpen) ? 'settings' : 'app'
 
   // A floating glass panel docked at the left of the canvas, tucked against the
   // tool rail (which carries the assistant's own launcher). Its height is
@@ -78,7 +90,8 @@ export default function AiPanel({ onClose }: { onClose: () => void }) {
       <div style={{ display: 'flex', flexDirection: 'column', flex: 1, minHeight: 0 }}>
         <style>{STYLE}</style>
 
-        {mode === 'byok' && <ByokWelcome onClose={onClose} />}
+        {mode === 'byok' && <ByokWelcome onClose={onClose} onScan={() => setKeylessScan(true)} />}
+        {mode === 'scan' && <KeylessScan workspace={workspace} onBack={() => setKeylessScan(false)} onClose={onClose} />}
         {mode === 'settings' && <SettingsView onClose={onClose} onDone={hasKey ? closeSettings : undefined} />}
         {mode === 'app' && provider && (
           <AppView
@@ -93,6 +106,28 @@ export default function AiPanel({ onClose }: { onClose: () => void }) {
 
 // The settled panel width from the design (AssistantPanel, tabs variant).
 const PANEL_WIDTH = 340
+
+/** Same route-keyed session reset AppView uses (see there). */
+function diagramSessionKey(): string | null {
+  return typeof window !== 'undefined' ? window.location.pathname.split('/').slice(0, 4).join('/') : null
+}
+
+/** The scan without a key: its own screen, back to the BYOK welcome. */
+function KeylessScan({ workspace, onBack, onClose }: { workspace: Workspace | null; onBack: () => void; onClose: () => void }) {
+  ensureSessionForWorkspace(diagramSessionKey())
+  return (
+    <>
+      <div style={{ ...headerRow, padding: '15px 16px 13px' }}>
+        <button onClick={onBack} className="c4ai-ghost" style={{ display: 'flex', alignItems: 'center', gap: 8, minWidth: 0, flex: '1 1 auto', height: 30, padding: '0 10px 0 7px', borderRadius: 9, border: 'none', background: 'transparent', color: C.text, fontSize: 14, fontWeight: 600, cursor: 'pointer' }}>
+          <ArrowLeft size={16} color={C.muted} style={{ flex: 'none' }} />
+          <span>{VIEW_TITLE.scan}</span>
+        </button>
+        <button onClick={onClose} className="c4ai-ghost" aria-label="Close" style={{ ...iconBtn, width: 26, height: 26 }}><X size={14} /></button>
+      </div>
+      <ScanBody workspace={workspace} />
+    </>
+  )
+}
 
 /** Compact model name for the header pill (drops the vendor prefix), so it
  *  doesn't crowd the title — e.g. "claude-haiku-4-5" → "haiku-4-5". */
@@ -126,7 +161,7 @@ function AppView({
   // workspace name (not unique) nor the full path (it includes the active view
   // key — `/collection/:c/:ws/:view` — so a view switch would wrongly clear the
   // in-progress state). Take the first three path segments only.
-  ensureSessionForWorkspace(typeof window !== 'undefined' ? window.location.pathname.split('/').slice(0, 4).join('/') : null)
+  ensureSessionForWorkspace(diagramSessionKey())
 
   const [view, setView] = usePersistentState<AiView>('ai.view', feature ? FEATURE_TO_VIEW[feature] : 'chat')
 
@@ -484,7 +519,7 @@ function AppView({
       {/* body */}
       {view === 'chat' && (
         <div key="chat" style={{ flex: 1, minHeight: 0, display: 'flex', flexDirection: 'column', animation: 'c4ai-screen .32s cubic-bezier(0.16,1,0.3,1) both' }}>
-          <ChatBody provider={provider} workspace={workspace} scopeIds={chatScopeIds} onClose={onClose} />
+          <ChatBody provider={provider} workspace={workspace} scopeIds={chatScopeIds} onClose={onClose} onScan={() => setView('scan')} />
         </div>
       )}
       {view === 'review' && (
@@ -506,6 +541,11 @@ function AppView({
           ) : (
             <div style={{ padding: '18px 20px' }}><Empty>Open or create a workspace, then I can review it with you.</Empty></div>
           )}
+        </div>
+      )}
+      {view === 'scan' && (
+        <div key="scan" style={{ flex: 1, minHeight: 0, display: 'flex', flexDirection: 'column', animation: 'c4ai-screen .32s cubic-bezier(0.16,1,0.3,1) both' }}>
+          <ScanBody workspace={workspace} />
         </div>
       )}
       {(view === 'interview' || view === 'adr') && (

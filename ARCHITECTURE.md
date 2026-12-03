@@ -50,6 +50,8 @@ src/
   lib/
     dsl/                   # Structurizr DSL pipeline (lexer → parser → model; serializer)
     ai/                    # the BYOK AI engine (pure logic + provider adapters)
+    repoScan/              # repository scan: file tree → manifest facts → proposal
+                           #   (no UI/store/AI imports; browser + Node adapters)
     templates/             # starter models (blank, bigBank, microservices, …)
     observability/         # Sentry, Cloudflare analytics, privacy signals
     fileIO.ts / folderIO.ts# File System Access wrappers

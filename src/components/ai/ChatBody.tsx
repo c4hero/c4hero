@@ -1,5 +1,5 @@
 import { useEffect, useMemo, useRef } from 'react'
-import { Check, CheckCircle2, MessagesSquare, SendHorizontal, Wand2, X, AlertCircle, Loader2 } from 'lucide-react'
+import { Check, CheckCircle2, FolderSearch, MessagesSquare, SendHorizontal, Wand2, X, AlertCircle, Loader2 } from 'lucide-react'
 import { useDocsStore } from '@/store/docs'
 import { useWorkspaceStore } from '@/store/workspace'
 import { parseDSL } from '@/lib/dsl'
@@ -112,12 +112,14 @@ const EYEBROW: React.CSSProperties = {
   fontSize: 10.5, fontWeight: 700, letterSpacing: '.1em', textTransform: 'uppercase', color: C.muted3,
 }
 
-export function ChatBody({ provider, workspace, scopeIds, onClose }: {
+export function ChatBody({ provider, workspace, scopeIds, onClose, onScan }: {
   provider: AiProvider
   workspace: Workspace | null
   /** Active-view ids — only used to ground the starter suggestions. */
   scopeIds?: ReadonlySet<string>
   onClose: () => void
+  /** Open "From your code" (the repository scan). */
+  onScan?: () => void
 }) {
   const [msgs, setMsgs] = usePersistentState<ChatMsg[]>('chat.msgs', [])
   const [input, setInput] = usePersistentState('chat.input', '')
@@ -289,6 +291,13 @@ export function ChatBody({ provider, workspace, scopeIds, onClose }: {
                 </button>
               )
             })}
+            {workspace && onScan && (
+              <button onClick={onScan} className="c4ai-chip" data-testid="chat-scan"
+                style={{ display: 'flex', alignItems: 'center', gap: 9, padding: '7px 2px', border: 'none', background: 'transparent', textAlign: 'left', cursor: 'pointer', color: C.muted }}>
+                <FolderSearch size={12} color={C.green} style={{ flex: 'none', opacity: 0.85 }} />
+                <span style={{ flex: 1, minWidth: 0, fontSize: 12.5, color: 'currentcolor' }}>From your code: propose containers from a repository</span>
+              </button>
+            )}
           </div>
         )}
 
