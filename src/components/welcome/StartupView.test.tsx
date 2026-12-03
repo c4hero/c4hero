@@ -1,16 +1,6 @@
 import { describe, it, expect, vi, beforeEach } from 'vitest'
-import { render, screen, fireEvent } from '@testing-library/react'
+import { render, screen, fireEvent, within } from '@testing-library/react'
 import StartupView from './StartupView'
-
-vi.mock('lucide-react', () => ({
-  FolderOpen: () => null,
-  FileText: () => null,
-  Plus: () => null,
-  ChevronRight: () => null,
-  X: () => null,
-  FileInput: () => null,
-  MoreHorizontal: () => null,
-}))
 
 const hasFolderAccessMock = vi.hoisted(() => vi.fn(() => true))
 vi.mock('@/lib/folderIO', async (importOriginal) => {
@@ -18,127 +8,127 @@ vi.mock('@/lib/folderIO', async (importOriginal) => {
   return { ...mod, hasFolderAccess: hasFolderAccessMock }
 })
 
-type Callbacks = {
-  onCreateCollection: ReturnType<typeof vi.fn>
-  onOpenCollection: ReturnType<typeof vi.fn>
-  onOpenRecent: ReturnType<typeof vi.fn>
-  onRemoveRecent: ReturnType<typeof vi.fn>
-  onOpenFile: ReturnType<typeof vi.fn>
-}
-
-function makeCallbacks(): Callbacks {
+function makeCallbacks() {
   return {
     onCreateCollection: vi.fn(),
     onOpenCollection: vi.fn(),
     onOpenRecent: vi.fn(),
     onRemoveRecent: vi.fn(),
     onOpenFile: vi.fn(),
-  onImportForeign: vi.fn(),
+    onImportForeign: vi.fn(),
+    onOpenTemplate: vi.fn(),
   }
 }
 
-function renderView(recentFolders: { name: string; path: string; displayName?: string }[], cb = makeCallbacks()) {
+type Folder = Parameters<typeof StartupView>[0]['recentFolders'][number]
+
+function renderView(recentFolders: Folder[]) {
+  const cb = makeCallbacks()
   render(<StartupView {...cb} recentFolders={recentFolders} />)
   return cb
 }
+
+const HOUR = 60 * 60 * 1000
 
 beforeEach(() => {
   localStorage.clear()
   hasFolderAccessMock.mockReturnValue(true)
 })
 
-describe('StartupView', () => {
-  describe('with no recent folders (hero)', () => {
-    it('shows the hero headline and collection CTAs when folder access is available', () => {
-      const cb = renderView([])
-      expect(screen.getByRole('heading', { name: /Diagram your architecture/ })).toBeTruthy()
-      fireEvent.click(screen.getByRole('button', { name: /New collection/ }))
-      expect(cb.onCreateCollection).toHaveBeenCalledOnce()
-      fireEvent.click(screen.getByRole('button', { name: /Open collection/ }))
-      expect(cb.onOpenCollection).toHaveBeenCalledOnce()
-    })
+describe('StartupView first run', () => {
+  it('offers three ways to start: a collection, an example, or a file', () => {
+    const cb = renderView([])
+    expect(screen.getByRole('heading', { level: 1, name: /Diagram your architecture/ })).toBeTruthy()
+    expect(screen.getByRole('heading', { level: 2, name: 'Start a collection' })).toBeTruthy()
+    expect(screen.getByRole('heading', { level: 2, name: 'Explore an example' })).toBeTruthy()
+    expect(screen.getByRole('heading', { level: 2, name: 'Bring a diagram' })).toBeTruthy()
 
-    it('falls back to the .dsl file flow when folder access is unavailable', () => {
-      hasFolderAccessMock.mockReturnValue(false)
-      const cb = renderView([])
-      expect(screen.getByText(/Folder collections require a Chromium-based browser/)).toBeTruthy()
-      expect(screen.queryByRole('button', { name: /New collection/ })).toBeNull()
-      fireEvent.click(screen.getByRole('button', { name: /Open \.dsl file/ }))
-      expect(cb.onOpenFile).toHaveBeenCalledOnce()
-    })
+    fireEvent.click(screen.getByRole('button', { name: /New collection/ }))
+    expect(cb.onCreateCollection).toHaveBeenCalledOnce()
+    fireEvent.click(screen.getByRole('button', { name: /Open collection/ }))
+    expect(cb.onOpenCollection).toHaveBeenCalledOnce()
+    fireEvent.click(screen.getByRole('button', { name: /Open a \.dsl file/ }))
+    expect(cb.onOpenFile).toHaveBeenCalledOnce()
+    fireEvent.click(screen.getByRole('button', { name: 'Import PlantUML or Mermaid' }))
+    expect(cb.onImportForeign).toHaveBeenCalledOnce()
   })
 
-  describe('with recent folders', () => {
-    const recents = [
-      { name: 'acme-arch', path: 'acme-arch', displayName: 'Acme Architecture' },
-      { name: 'side-project', path: 'side-project' },
-    ]
+  it('opens each example unsaved', () => {
+    const cb = renderView([])
+    const examples = screen.getByRole('region', { name: 'Explore an example' })
+    expect(within(examples).getAllByRole('listitem')).toHaveLength(4)
+    fireEvent.click(within(examples).getByRole('button', { name: /Big Bank/ }))
+    expect(cb.onOpenTemplate).toHaveBeenCalledWith('big-bank.dsl')
+    fireEvent.click(within(examples).getByRole('button', { name: /Event-Driven/ }))
+    expect(cb.onOpenTemplate).toHaveBeenCalledWith('event-driven.dsl')
+  })
 
-    it('shows the welcome-back header with a collection count', () => {
-      renderView(recents)
-      expect(screen.getByRole('heading', { name: /Welcome back/ })).toBeTruthy()
-      expect(screen.getByText('2 collections')).toBeTruthy()
-    })
+  it('lists what c4hero saves and under which licence', () => {
+    renderView([])
+    expect(screen.getByText('plain-text .dsl')).toBeTruthy()
+    expect(screen.getByText('Apache-2.0')).toBeTruthy()
+  })
 
-    it('uses the singular count label for one collection', () => {
-      renderView([recents[0]])
-      expect(screen.getByText('1 collection')).toBeTruthy()
-    })
+  it('disables collections without folder access but keeps files and examples', () => {
+    hasFolderAccessMock.mockReturnValue(false)
+    const cb = renderView([])
+    expect((screen.getByRole('button', { name: /New collection/ }) as HTMLButtonElement).disabled).toBe(true)
+    expect((screen.getByRole('button', { name: /Open collection/ }) as HTMLButtonElement).disabled).toBe(true)
+    expect(screen.getByText(/This browser can’t open folders/)).toBeTruthy()
+    fireEvent.click(screen.getByRole('button', { name: /Open a \.dsl file/ }))
+    expect(cb.onOpenFile).toHaveBeenCalledOnce()
+    fireEvent.click(screen.getByRole('button', { name: /Monolith/ }))
+    expect(cb.onOpenTemplate).toHaveBeenCalledWith('monolith.dsl')
+  })
 
-    it('renders each recent row with display name and slug', () => {
-      renderView(recents)
-      expect(screen.getByText('Acme Architecture')).toBeTruthy()
-      expect(screen.getByText('acme-arch')).toBeTruthy()
-      // Falls back to slug as label when no display name
-      expect(screen.getAllByText('side-project').length).toBeGreaterThan(0)
-    })
+  it('keeps the first-run page even with recents when folder access is gone', () => {
+    hasFolderAccessMock.mockReturnValue(false)
+    renderView([{ name: 'payments', path: 'payments' }])
+    expect(screen.queryByRole('heading', { name: 'Welcome back' })).toBeNull()
+    expect(screen.getByRole('heading', { level: 1, name: /Diagram your architecture/ })).toBeTruthy()
+  })
+})
 
-    it('caps the visible list at six recents', () => {
-      const many = Array.from({ length: 8 }, (_, i) => ({
-        name: `folder-${i}`,
-        path: `folder-${i}`,
-      }))
-      renderView(many)
-      expect(screen.getByText('8 collections')).toBeTruthy()
-      expect(screen.queryAllByText('folder-5').length).toBeGreaterThan(0)
-      expect(screen.queryAllByText('folder-6')).toHaveLength(0)
-      expect(screen.queryAllByText('folder-7')).toHaveLength(0)
-    })
+describe('StartupView home', () => {
+  const folders: Folder[] = [
+    { name: 'platform-architecture', path: 'platform-architecture', displayName: 'Platform Architecture', workspaceCount: 5, lastModified: Date.now() - 2 * HOUR },
+    { name: 'payments-sandbox', path: 'payments-sandbox', workspaceCount: 0 },
+    { name: 'legacy', path: 'legacy', openedAt: new Date(Date.now() - 3 * HOUR).toISOString() },
+  ]
 
-    it('opens a recent collection on row click', () => {
-      const cb = renderView(recents)
-      fireEvent.click(screen.getByText('Acme Architecture'))
-      expect(cb.onOpenRecent).toHaveBeenCalledWith('acme-arch')
-    })
+  it('welcomes back and lists recent collections with what each holds', () => {
+    renderView(folders)
+    expect(screen.getByRole('heading', { level: 1, name: 'Welcome back' })).toBeTruthy()
+    expect(screen.getByText('3 collections')).toBeTruthy()
+    expect(screen.getByText('Platform Architecture')).toBeTruthy()
+    expect(screen.getByText('platform-architecture/')).toBeTruthy()
+    expect(screen.getByText('5 workspaces')).toBeTruthy()
+    expect(screen.getByText('edited 2h ago')).toBeTruthy()
+    expect(screen.getByText('empty')).toBeTruthy()
+    expect(screen.getByText('opened 3h ago')).toBeTruthy()
+  })
 
-    it('opens a recent collection with Enter and Space keys', () => {
-      const cb = renderView(recents)
-      const row = screen.getByText('Acme Architecture').closest('[role="button"]')!
-      fireEvent.keyDown(row, { key: 'Enter' })
-      fireEvent.keyDown(row, { key: ' ' })
-      expect(cb.onOpenRecent).toHaveBeenCalledTimes(2)
-      expect(cb.onOpenRecent).toHaveBeenCalledWith('acme-arch')
-    })
+  it('opens a collection from its row', () => {
+    const cb = renderView(folders)
+    fireEvent.click(screen.getByRole('button', { name: /^Platform Architecture/ }))
+    expect(cb.onOpenRecent).toHaveBeenCalledWith('platform-architecture')
+  })
 
-    it('removes a recent via the row overflow menu without opening it', () => {
-      const cb = renderView(recents)
-      fireEvent.click(screen.getByRole('button', { name: 'More actions for Acme Architecture' }))
-      fireEvent.click(screen.getByRole('menuitem', { name: /Remove from recents/ }))
-      expect(cb.onRemoveRecent).toHaveBeenCalledWith('acme-arch')
-      expect(cb.onOpenRecent).not.toHaveBeenCalled()
-    })
+  it('removes a collection from recents through its menu', () => {
+    const cb = renderView(folders)
+    fireEvent.click(screen.getByRole('button', { name: 'More actions for Platform Architecture' }))
+    fireEvent.click(screen.getByRole('menuitem', { name: 'Remove from recents' }))
+    expect(cb.onRemoveRecent).toHaveBeenCalledWith('platform-architecture')
+    expect(cb.onOpenRecent).not.toHaveBeenCalled()
+  })
 
-    it('still offers collection CTAs in the header', () => {
-      const cb = renderView(recents)
-      fireEvent.click(screen.getByRole('button', { name: /New collection/ }))
-      expect(cb.onCreateCollection).toHaveBeenCalledOnce()
-    })
-
-    it('offers the .dsl fallback CTA when folder access is unavailable', () => {
-      hasFolderAccessMock.mockReturnValue(false)
-      const cb = renderView(recents)
-      fireEvent.click(screen.getByRole('button', { name: /Open \.dsl file/ }))
-      expect(cb.onOpenFile).toHaveBeenCalledOnce()
-    })
+  it('creates, opens and imports from the header actions', () => {
+    const cb = renderView(folders)
+    fireEvent.click(screen.getByRole('button', { name: /New collection/ }))
+    expect(cb.onCreateCollection).toHaveBeenCalledOnce()
+    fireEvent.click(screen.getByRole('button', { name: 'Open collection' }))
+    expect(cb.onOpenCollection).toHaveBeenCalledOnce()
+    fireEvent.click(screen.getByRole('button', { name: 'Import PlantUML or Mermaid' }))
+    expect(cb.onImportForeign).toHaveBeenCalledOnce()
   })
 })

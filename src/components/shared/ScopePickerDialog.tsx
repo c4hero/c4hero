@@ -120,13 +120,16 @@ const TYPE_DESCRIPTIONS: Record<string, string> = {
 }
 
 export default function ScopePickerDialog({
+  initialScope = 'softwaresystem',
   onConfirm,
   onCancel,
 }: {
+  /** The scope selected when the dialog opens. */
+  initialScope?: 'softwaresystem' | 'landscape'
   onConfirm: (scope: WorkspaceScope, name: string, openAfter: boolean, description: string) => void
   onCancel: () => void
 }) {
-  const [scope, setScope] = useState<'softwaresystem' | 'landscape'>('softwaresystem')
+  const [scope, setScope] = useState<'softwaresystem' | 'landscape'>(initialScope)
   const [name, setName] = useState('My Architecture')
   const [description, setDescription] = useState('')
   const [openAfter, setOpenAfter] = useState(true)

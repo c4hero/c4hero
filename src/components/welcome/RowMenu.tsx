@@ -10,13 +10,17 @@ export type RowMenuItem = {
 }
 
 const POPUP_WIDTH = 200
+const ITEM_HEIGHT = 36
 
 /** Three-dot overflow menu used by recent-collection rows and workspace
  *  rows on the welcome screen. Renders a portal-anchored popup with
- *  outside-click + Escape + reposition handling via useAnchoredPopover. */
+ *  outside-click + Escape + reposition handling via useAnchoredPopover; it
+ *  opens upward when there is no room below. */
 export default function RowMenu({ items, ariaLabel }: { items: RowMenuItem[]; ariaLabel: string }) {
   const { open, toggle, setOpen, triggerRef, popupRef, coords } = useAnchoredPopover<HTMLButtonElement, HTMLDivElement>({
     width: POPUP_WIDTH,
+    height: items.length * ITEM_HEIGHT + 10,
+    side: 'auto',
     align: 'right-edge',
   })
 

@@ -1,26 +1,23 @@
 import { useMemo, useState } from 'react'
-import {
-  FolderOpen,
-  Plus,
-  ChevronRight,
-  Search,
-  Pencil,
-  Trash2,
-  X,
-  Boxes,
-} from 'lucide-react'
+import { FolderOpen, Plus, ChevronRight, Pencil, Trash2, Box, Map as MapIcon, LayoutTemplate, FileText } from 'lucide-react'
 import RowMenu from './RowMenu'
 import { WorkspaceEditDialog } from './WelcomeDialogs'
 import type { FolderWorkspace } from './WelcomeLeaves'
-import { scopeAccent, scopeLabel } from './workspaceScopeMeta'
+import { scopeLabel } from './workspaceScopeMeta'
 import {
-  C4Mark,
-  LifecycleButton,
+  WelcomeMark,
+  WelcomeButton,
+  PageHead,
+  SearchField,
+  TypeIcon,
+  TypeChip,
+  Tag,
   WelcomeFooter,
-  EmptyWorkspaceArtwork,
 } from './WelcomeAtoms'
+import { workspaceLabel, relativeTime, plural, scopeKind, type ElementKind } from './welcomeFormat'
 
 type RecentFolder = { name: string; path: string; displayName?: string }
+type BlankScope = 'softwaresystem' | 'landscape'
 
 export default function CollectionView({
   dirHandle,
@@ -44,7 +41,8 @@ export default function CollectionView({
   onOpenWorkspace: (name: string) => void
   onRenameWorkspace: (oldName: string, newName: string) => void
   onDeleteWorkspace: (name: string) => void
-  onBlankWorkspace: () => void
+  /** Opens the new-workspace dialog, with a scope already picked if given. */
+  onBlankWorkspace: (scope?: BlankScope) => void
   onImportDSL: () => void
   onTemplate: () => void
   onOpenCollection: () => void
@@ -63,121 +61,61 @@ export default function CollectionView({
   }, [workspaces, query])
 
   const count = workspaces.length
-  const countLabel = count === 1 ? '1 workspace' : `${count} workspaces`
   const currentSlug = dirHandle?.name ?? 'collection'
-  const currentRecent = recentFolders.find((folder) => folder.name === currentSlug)
-  const collectionName = currentRecent?.displayName || currentSlug
-  const otherRecentFolders = recentFolders.filter((folder) => folder.name !== currentSlug).slice(0, 4)
+  const collectionName = recentFolders.find((f) => f.name === currentSlug)?.displayName || currentSlug
+  const others = recentFolders.filter((f) => f.name !== currentSlug).slice(0, 4)
 
   return (
     <>
-      <div className="welcome-brand">
-        <button
-          className="welcome-brand-button"
-          onClick={onBack}
-          aria-label="Back to start"
-          title="Back to start"
-        >
-          <C4Mark />
-        </button>
-      </div>
+      <WelcomeMark onBack={onBack} />
+      <main className="welcome-main welcome-main-collection">
+        <PageHead
+          title="Workspaces"
+          summary={count === 0
+            ? <><code>{currentSlug}/</code> has no workspaces yet.</>
+            : <>{plural(count, 'workspace')} in <code>{currentSlug}/</code>. Each one is a single <code>.dsl</code> file.</>}
+          actions={count > 0 && dirHandle ? (
+            <WelcomeButton variant="primary" ariaLabel="New Workspace" onClick={() => onBlankWorkspace()}>
+              <Plus size={15} />
+              New workspace
+            </WelcomeButton>
+          ) : undefined}
+        />
 
-      <div className="welcome-content welcome-content-centered">
-        <div className="welcome-return-header">
-          <div className="welcome-return-copy">
-            <h1 className="welcome-display">Workspaces<span>.</span></h1>
-            <p className="welcome-summary">
-              {count === 0
-                ? 'This collection is empty. A workspace is a single architecture model: its elements, relationships, and views, saved as one .dsl file.'
-                : `${countLabel.charAt(0).toUpperCase()}${countLabel.slice(1)} in ${collectionName}. Each workspace is one architecture model with its own elements, relationships, and views.`}
-            </p>
-          </div>
-          <div className="welcome-ctas">
-            {dirHandle && (
-              <LifecycleButton variant="primary" ariaLabel="New Workspace" onClick={onBlankWorkspace}>
-                <Plus size={14} />
-                New workspace
-              </LifecycleButton>
-            )}
-          </div>
-        </div>
-
-        <div className="collection-pills">
-          <span className="collection-pill active collection-pill-current">
-            <span className="collection-pill-label">{collectionName}</span>
-            <span>{count}</span>
-            <RowMenu
-              ariaLabel={`Collection actions for ${collectionName}`}
-              items={[
-                { label: 'Rename collection', icon: <Pencil size={13} />, onSelect: onRenameCollection },
-              ]}
-            />
+        <nav className="welcome-switcher" aria-label="Collections">
+          <span className="welcome-chip" aria-current="page">
+            <span className="welcome-chip-label">{collectionName}</span>
+            <span className="welcome-chip-count">{count}</span>
           </span>
-          {otherRecentFolders.map((folder) => (
-            <button key={folder.path} className="collection-pill" onClick={() => onOpenRecent(folder.name)}>
-              {folder.displayName || folder.name}
+          <RowMenu
+            ariaLabel={`Collection actions for ${collectionName}`}
+            items={[{ label: 'Rename collection', icon: <Pencil size={13} />, onSelect: onRenameCollection }]}
+          />
+          {others.map((folder) => (
+            <button key={folder.path} type="button" className="welcome-chip" onClick={() => onOpenRecent(folder.name)}>
+              <span className="welcome-chip-label">{folder.displayName || folder.name}</span>
             </button>
           ))}
-          <span className="collection-pills-divider" aria-hidden="true" />
-          <button
-            className="collection-pill collection-pill-action"
-            onClick={onOpenCollection}
-            title="Open collection"
-            aria-label="Open collection"
-          >
-            <FolderOpen size={13} />
-            Open
-          </button>
-          <button
-            className="collection-pill collection-pill-action"
-            onClick={onCreateCollection}
-            title="New collection"
-            aria-label="New collection"
-          >
-            <Plus size={13} />
-            New
-          </button>
-        </div>
+          <span className="welcome-switcher-actions">
+            <WelcomeButton onClick={onOpenCollection} ariaLabel="Open collection">
+              <FolderOpen size={14} />
+              Open
+            </WelcomeButton>
+            <WelcomeButton onClick={onCreateCollection} ariaLabel="New collection">
+              <Plus size={14} />
+              New
+            </WelcomeButton>
+          </span>
+        </nav>
 
-        {count > 0 && (
-          <div className="workspace-search">
-            <Search size={13} />
-            <input
-              type="text"
-              value={query}
-              onChange={(e) => setQuery(e.target.value)}
-              placeholder="Search workspaces…"
-              aria-label="Search workspaces"
-            />
-            {query && (
-              <button aria-label="Clear search" onClick={() => setQuery('')}>
-                <X size={12} />
-              </button>
-            )}
-          </div>
-        )}
+        {count > 0 && <SearchField label="Search workspaces" value={query} onChange={setQuery} />}
 
         {count === 0 ? (
-          <div className="workspace-empty-zone">
-            <EmptyWorkspaceArtwork />
-            <div className="workspace-empty-badge">No workspaces yet. 0 of infinity</div>
-            <h2>Map your first system.</h2>
-            <p>
-              Workspaces are where a system map lives. Start with a software-system workspace for one product, a landscape workspace for multiple systems, or import an existing <code>.dsl</code> file.
-            </p>
-            <div className="welcome-ctas">
-              <LifecycleButton variant="primary" ariaLabel="New Workspace" onClick={onBlankWorkspace}>
-                <Plus size={14} />
-                New workspace
-              </LifecycleButton>
-              <LifecycleButton onClick={onImportDSL}>Import .dsl file</LifecycleButton>
-              <LifecycleButton onClick={onTemplate}>Start from a template</LifecycleButton>
-            </div>
-          </div>
+          <EmptyCollection onBlankWorkspace={onBlankWorkspace} onTemplate={onTemplate} onImportDSL={onImportDSL} />
         ) : filtered.length === 0 ? (
-          <p className="workspace-no-results">No workspaces match “{query}”.</p>
+          <p className="welcome-no-results">No workspaces match “{query.trim()}”.</p>
         ) : (
-          <div className="workspace-list">
+          <ul className="welcome-list">
             {filtered.map((ws) => (
               <WorkspaceRow
                 key={ws.name}
@@ -187,9 +125,9 @@ export default function CollectionView({
                 onDelete={() => onDeleteWorkspace(ws.name)}
               />
             ))}
-          </div>
+          </ul>
         )}
-      </div>
+      </main>
 
       {editingWorkspace && (
         <WorkspaceEditDialog
@@ -225,75 +163,71 @@ function WorkspaceRow({
   const label = workspaceLabel(workspace.name)
   const elementCount = workspace.elementCount ?? 0
   const viewCount = workspace.viewCount ?? 0
-  const scopeText = scopeLabel(workspace.scope) || 'Workspace'
-  const typeColor = scopeAccent(workspace.scope)
+  const kind = scopeKind(workspace.scope)
   const modified = workspace.modifiedAt ? `edited ${relativeTime(workspace.modifiedAt)}` : 'ready to edit'
 
   return (
-    <div
-      role="button"
-      tabIndex={0}
-      className="workspace-row"
-      onClick={onOpen}
-      onKeyDown={(e) => {
-        if (e.key === 'Enter' || e.key === ' ') {
-          e.preventDefault()
-          onOpen()
-        }
-      }}
-    >
-      <span
-        className="workspace-scope-icon"
-        style={{
-          color: typeColor,
-          borderColor: `${typeColor}55`,
-          background: `${typeColor}14`,
-        }}
-        aria-hidden="true"
-      >
-        <Boxes size={15} />
-      </span>
-      <span className="workspace-main">
-        <span className="workspace-name">{label}</span>
-        <span className="workspace-meta">
-          <span className="workspace-scope" style={{ color: typeColor }}>{scopeText}</span>
-          <span className="workspace-meta-dot" aria-hidden="true">·</span>
-          <span>{modified}</span>
+    <li className="welcome-row">
+      <button type="button" className="welcome-row-open" onClick={onOpen}>
+        <TypeIcon kind={kind}>{workspace.scope === 'landscape' ? <MapIcon size={15} /> : <Box size={15} />}</TypeIcon>
+        <span className="welcome-row-text">
+          <span className="welcome-row-name">{label}</span>
+          <span className="welcome-row-meta">
+            <TypeChip kind={kind}>{scopeLabel(workspace.scope) || 'Workspace'}</TypeChip>
+            <span> · {modified}</span>
+            <span className="welcome-narrow"> · {plural(elementCount, 'element')}</span>
+          </span>
         </span>
+      </button>
+      <span className="welcome-row-tags" aria-label={`${elementCount} elements and ${viewCount} views`}>
+        <Tag>{plural(elementCount, 'element')}</Tag>
+        <Tag>{plural(viewCount, 'view')}</Tag>
       </span>
-      <span className="workspace-stats" aria-label={`${elementCount} elements and ${viewCount} views`}>
-        <span><strong>{elementCount}</strong> elements</span>
-        <span className="workspace-meta-dot" aria-hidden="true">·</span>
-        <span><strong>{viewCount}</strong> views</span>
-      </span>
-      <span className="workspace-row-actions">
-        <RowMenu
-          ariaLabel={`More actions for ${label}`}
-          items={[
-            { label: 'Rename', icon: <Pencil size={13} />, onSelect: onEdit },
-            { label: 'Delete', icon: <Trash2 size={13} />, onSelect: onDelete, danger: true },
-          ]}
-        />
-      </span>
-      <span className="workspace-arrow"><ChevronRight size={16} /></span>
-    </div>
+      <RowMenu
+        ariaLabel={`More actions for ${label}`}
+        items={[
+          { label: 'Rename', icon: <Pencil size={13} />, onSelect: onEdit },
+          { label: 'Delete', icon: <Trash2 size={13} />, onSelect: onDelete, danger: true },
+        ]}
+      />
+      <span className="welcome-chev" aria-hidden="true"><ChevronRight size={16} /></span>
+    </li>
   )
 }
 
-function workspaceLabel(name: string): string {
-  return name.replace(/\.dsl$/i, '').replace(/[-_]+/g, ' ')
-}
-
-function relativeTime(timestamp: number): string {
-  const diff = Date.now() - timestamp
-  const minute = 60 * 1000
-  const hour = 60 * minute
-  const day = 24 * hour
-  if (diff < hour) return 'just now'
-  if (diff < day) {
-    const hours = Math.max(1, Math.round(diff / hour))
-    return `${hours}h ago`
-  }
-  const days = Math.max(1, Math.round(diff / day))
-  return `${days}d ago`
+function EmptyCollection({
+  onBlankWorkspace,
+  onTemplate,
+  onImportDSL,
+}: {
+  onBlankWorkspace: (scope?: BlankScope) => void
+  onTemplate: () => void
+  onImportDSL: () => void
+}) {
+  const options: { kind: ElementKind; icon: React.ReactNode; title: string; text: string; onClick: () => void }[] = [
+    { kind: 'system', icon: <Box size={15} />, title: 'System workspace', text: 'One product, drawn at context, container and component level.', onClick: () => onBlankWorkspace('softwaresystem') },
+    { kind: 'infra', icon: <MapIcon size={15} />, title: 'Landscape workspace', text: 'Several systems and the people who use them.', onClick: () => onBlankWorkspace('landscape') },
+    { kind: 'container', icon: <LayoutTemplate size={15} />, title: 'From a template', text: 'Big Bank, Microservices, Monolith or Event-Driven.', onClick: onTemplate },
+    { kind: 'external', icon: <FileText size={15} />, title: 'Open a .dsl file', text: 'A Structurizr file you already have.', onClick: onImportDSL },
+  ]
+  return (
+    <section className="welcome-empty" aria-labelledby="welcome-first-workspace">
+      <h2 id="welcome-first-workspace">Create the first workspace</h2>
+      <p>
+        A workspace is one architecture model: its elements, relationships and views, saved as
+        one <code>.dsl</code> file in this folder.
+      </p>
+      <div className="welcome-options">
+        {options.map((o) => (
+          <button key={o.title} type="button" className="welcome-option" onClick={o.onClick}>
+            <TypeIcon kind={o.kind}>{o.icon}</TypeIcon>
+            <span className="welcome-option-text">
+              <span className="welcome-option-title">{o.title}</span>
+              <span className="welcome-option-sub">{o.text}</span>
+            </span>
+          </button>
+        ))}
+      </div>
+    </section>
+  )
 }

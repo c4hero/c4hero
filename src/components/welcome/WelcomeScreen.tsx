@@ -19,11 +19,12 @@ import {
   slugifyName,
   folderExists,
 } from '@/lib/folderIO'
-import { getRecentFolders, addRecentFolder, pruneRecentFolders, removeRecentFolder } from '@/lib/fileIO'
+import { getRecentFolders, addRecentFolder, pruneRecentFolders, removeRecentFolder, updateRecentFolderStats } from '@/lib/fileIO'
 import { parseDSL, serializeDSL } from '@/lib/dsl'
 import { sidecarName } from '@/lib/sidecar'
 import { parseWorkspaceDocument, loadWorkspaceDocument } from '@/lib/workspaceDocument'
 import { AlertTriangle } from 'lucide-react'
+import { TEMPLATES } from './templateCatalog'
 import {
   TemplateDialog,
   DuplicateCollectionDialog,
@@ -101,6 +102,7 @@ export default function WelcomeScreen({ initialView }: { initialView?: 'startup'
   const [folderWorkspaces, setFolderWorkspaces] = useState<FolderWorkspace[]>([])
 
   const [showScopePicker, setShowScopePicker] = useState(false)
+  const [pickerScope, setPickerScope] = useState<'softwaresystem' | 'landscape' | undefined>(undefined)
   const [showTemplates, setShowTemplates] = useState(false)
   const [showImport, setShowImport] = useState(false)
   const [showNewCollection, setShowNewCollection] = useState(false)
@@ -169,7 +171,14 @@ export default function WelcomeScreen({ initialView }: { initialView?: 'startup'
         files.push({ name, modifiedAt, scope, elementCount, viewCount })
       }
     }
-    return files.sort((a, b) => a.name.localeCompare(b.name))
+    files.sort((a, b) => a.name.localeCompare(b.name))
+    // Remember what this collection holds, so the start screen can describe it.
+    updateRecentFolderStats(dir.name, {
+      workspaceCount: files.length,
+      lastModified: files.reduce<number | undefined>((max, f) => (f.modifiedAt !== undefined && (max === undefined || f.modifiedAt > max) ? f.modifiedAt : max), undefined),
+    })
+    setRecentFolders(getRecentFolders())
+    return files
   }
 
   // ── Open folder helper ──────────────────────────────────────────────
@@ -384,7 +393,8 @@ export default function WelcomeScreen({ initialView }: { initialView?: 'startup'
     )
   }
 
-  function handleBlankWorkspace() {
+  function handleBlankWorkspace(scope?: 'softwaresystem' | 'landscape') {
+    setPickerScope(scope)
     setShowScopePicker(true)
   }
 
@@ -414,6 +424,14 @@ export default function WelcomeScreen({ initialView }: { initialView?: 'startup'
     await writeDSLFile(filename, serializeDSL(ws))
     loadWorkspace(ws)
     useWorkspaceStore.getState().setActiveWorkspaceFilename(filename)
+  }
+
+  /** Opens a template unsaved, for someone with no collection yet. */
+  function handleOpenTemplateInMemory(name: string) {
+    const t = TEMPLATES.find((x) => x.name === name)
+    if (!t) return
+    loadWorkspace(t.fn())
+    useWorkspaceStore.getState().setActiveWorkspaceFilename(null)
   }
 
 	async function handleImportJSON(e: React.ChangeEvent<HTMLInputElement>) {
@@ -528,6 +546,7 @@ export default function WelcomeScreen({ initialView }: { initialView?: 'startup'
             onRemoveRecent={handleRemoveRecent}
             onOpenFile={handleOpenFile}
             onImportForeign={() => setShowImport(true)}
+            onOpenTemplate={handleOpenTemplateInMemory}
             recentFolders={recentFolders}
           />
         ) : (
@@ -597,6 +616,7 @@ export default function WelcomeScreen({ initialView }: { initialView?: 'startup'
       {showScopePicker && (
         <Suspense fallback={null}>
           <ScopePickerDialog
+            initialScope={pickerScope}
             onConfirm={handleBlankWorkspaceFromPicker}
             onCancel={() => setShowScopePicker(false)}
           />
