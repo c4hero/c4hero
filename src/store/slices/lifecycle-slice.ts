@@ -106,14 +106,14 @@ export const createLifecycleSlice: StateCreator<
     s.scopeViolations = s.workspace ? validateScope(s.workspace) : []
   }),
 
-  loadWorkspace: (workspace) => {
+  loadWorkspace: (workspace, options) => {
     // Files and snapshots written before dynamic/deployment views existed
     // lack those arrays; fill them before anything iterates VIEW_ARRAY_KEYS.
     normalizeWorkspaceShape(workspace)
     const firstView = getFirstViewKey(workspace)
     set({
       workspace,
-      loadedWorkspaceRef: workspace,
+      loadedWorkspaceRef: options?.fromDisk ? workspace : null,
       rendererMode: 'diagram',
       activeViewKey: firstView,
       viewHistory: [],

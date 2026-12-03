@@ -42,9 +42,9 @@ async function advance(ms: number) {
 /** The debounce (1s) plus the idle callback and the write's promises. */
 const settle = () => advance(1500)
 
-function open(text = NON_CANONICAL) {
+function open(text = NON_CANONICAL, fromDisk = true) {
   act(() => {
-    useWorkspaceStore.getState().loadWorkspace(parseDSL(text).workspace)
+    useWorkspaceStore.getState().loadWorkspace(parseDSL(text).workspace, { fromDisk })
     useWorkspaceStore.getState().setActiveWorkspaceFilename('shop.dsl')
   })
 }
@@ -102,6 +102,25 @@ describe('loading a workspace', () => {
     await settle()
     expect(rig.opened['shop.dsl']).toBe(1)
     expect(rig.content['shop.dsl']).toContain('Renamed')
+  })
+})
+
+describe('a workspace that did not come from the linked file', () => {
+  it('is still written when loaded without fromDisk (AI replace, crash recovery, template)', async () => {
+    render(<Harness />)
+    open(NON_CANONICAL, false)
+    await settle()
+    expect(rig.opened['shop.dsl']).toBe(1)
+  })
+
+  it('is written again when an AI-style replace follows a pristine disk load', async () => {
+    render(<Harness />)
+    open()
+    await settle()
+    expect(rig.opened['shop.dsl']).toBeUndefined()
+    open(NON_CANONICAL.replace('Customer', 'Client'), false)
+    await settle()
+    expect(rig.content['shop.dsl']).toContain('Client')
   })
 })
 
@@ -194,5 +213,9 @@ describe('a workspace with no sidecar', () => {
     await settle()
     expect(rig.opened['shop.dsl']).toBe(1)
     expect(rig.opened['shop.c4hero.json']).toBe(1)
+    // The sidecar holds hand-placed (pinned/locked) elements only; positions
+    // the auto-layout computed are not persisted, by design, and are derived
+    // again on every open. So the first edit adds no layout entries here.
+    expect(JSON.parse(rig.content['shop.c4hero.json'])).toEqual({ version: 1, views: {} })
   })
 })
