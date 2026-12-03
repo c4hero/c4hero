@@ -312,6 +312,62 @@ it('keeps the view navigation magnifier active during semantic Zoom', () => {
   act(() => useWorkspaceStore.setState({ rendererMode: 'diagram' }))
 })
 
+const PNG = 'data:image/png;base64,iVBORw0KGgo='
+
+describe('tag style border, stroke and icon (TEA-254)', () => {
+  it('maps border, stroke and strokeWidth onto the node border', () => {
+    const { node } = renderNode({ data: { style: { tag: 'x', border: 'Dashed', stroke: '#ff0000', strokeWidth: 4 } } })
+    expect(node.style.borderStyle).toBe('dashed')
+    expect(node.style.borderWidth).toBe('4px')
+    expect(node.style.borderColor).toBe('rgb(255, 0, 0)')
+  })
+
+  it('keeps the default border when unset and ignores a border value Structurizr does not define', () => {
+    const plain = renderNode()
+    expect(plain.node.style.borderStyle).toBe('solid')
+    expect(plain.node.style.borderWidth).toBe('2px')
+    plain.unmount()
+
+    const { node } = renderNode({ data: { style: { tag: 'x', border: 'Wavy', strokeWidth: 3 } } })
+    expect(node.style.borderStyle).toBe('solid')
+    expect(node.style.borderWidth).toBe('3px')
+  })
+
+  it('draws an embedded style icon in place of the technology logo', async () => {
+    await loadTechIconCatalog()
+    const { node } = renderNode({ data: { style: { tag: 'x', icon: PNG } }, props: { technology: 'Kotlin' } })
+    const img = node.querySelector<HTMLImageElement>('img[data-style-icon]')
+    expect(img?.getAttribute('src')).toBe(PNG)
+    expect(node.querySelector('.c4-node-tech-icon')).toBeNull()
+  })
+
+  it('falls back to the technology logo when the icon image fails to load', async () => {
+    await loadTechIconCatalog()
+    const { node } = renderNode({ data: { style: { tag: 'x', icon: PNG } }, props: { technology: 'Kotlin' } })
+    fireEvent.error(node.querySelector('img[data-style-icon]')!)
+    await waitFor(() => expect(node.querySelector('img[data-style-icon]')).toBeNull())
+    expect(node.querySelector<HTMLElement>('.c4-node-tech-icon')?.dataset.techIcon).toBe('kotlin')
+  })
+
+  it('does not fetch a URL icon (the CSP blocks remote images)', () => {
+    const { node } = renderNode({ data: { style: { tag: 'x', icon: 'https://example.com/icon.png' } } })
+    expect(node.querySelector('img')).toBeNull()
+    expect(node.querySelector('.c4-node-header .lucide-box')).not.toBeNull()
+  })
+
+  it('lets a pinned c4hero.icon win over the style icon', async () => {
+    await loadTechIconCatalog()
+    const { node } = renderNode({ element: { properties: { 'c4hero.icon': 'redis' } }, data: { style: { tag: 'x', icon: PNG } } })
+    expect(node.querySelector('img[data-style-icon]')).toBeNull()
+    expect(node.querySelector<HTMLElement>('.c4-node-tech-icon')?.dataset.techIcon).toBe('redis')
+  })
+
+  it('draws the style icon inside the Person avatar', () => {
+    const { node } = renderNode({ data: { style: { tag: 'Person', shape: 'Person', icon: PNG } } })
+    expect(node.querySelector('img[data-style-icon]')).not.toBeNull()
+  })
+})
+
 describe('technology icon (TEA-381)', () => {
   it('shows the auto-detected logo in a tile in place of the type glyph', async () => {
     const { node } = renderNode({ props: { technology: 'Kotlin, Micronaut' } })

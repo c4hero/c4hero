@@ -9,6 +9,24 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ### Added
 
+- **Style editor for relationships and every element style property.** The
+  Manage tags dialog now has two tabs. *Relationship styles* lists the built-in
+  `Relationship` tag and every relationship tag, with colour, thickness, a
+  dashed/solid line choice, label font size and opacity, and a line sample per
+  row. *Element styles* gains a per-row "More" section for stroke colour, stroke
+  width, font size and icon (an image URL kept for Structurizr, or a small image
+  file up to 64 KB embedded in the DSL). Everything you set renders on the
+  canvas and in the interactive HTML export: edges take their colour, thickness,
+  dash and opacity and colour their label to match; nodes take border style,
+  stroke and stroke width, and an embedded style icon sits in the icon slot. One
+  rule decides which icon a node shows: an element's own `c4hero.icon` choice,
+  then its tag style icon, then the technology logo. Relationship lines resolve
+  in one order too: the `Relationship` base style, then the relationship's
+  lifecycle status and interaction style, then its own tags, so a global
+  `dashed false` no longer hides a Planned dash while a style on the
+  relationship's own tag still can. Styles stay tag-scoped Structurizr `styles`
+  blocks and round-trip unchanged. Relationship opacity is now read as
+  Structurizr's 0-100 scale on the canvas (TEA-254).
 - **Interactive Flow Playback and visual parallel-step editing on dynamic views.**
   Step through any dynamic view one interaction at a time directly on the
   canvas (including in presentation mode): launch playback from the tool rail,

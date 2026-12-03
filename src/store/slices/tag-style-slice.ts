@@ -6,6 +6,7 @@ import { BUILTIN_TAGS } from '../builtin-tags'
 
 export type TagStyleSlice = Pick<WorkspaceState,
   | 'updateElementStyle' | 'removeElementStyle'
+  | 'updateRelationshipStyle' | 'removeRelationshipStyle'
   | 'renameTag' | 'removeTagGlobal'
 >
 
@@ -40,6 +41,33 @@ export const createTagStyleSlice: StateCreator<
     if (!styles.some((es) => es.tag === tag)) return
     pushUndoSnapshot(s)
     s.workspace.views.configuration.styles.elements = styles.filter((es) => es.tag !== tag)
+  }),
+
+  // Same shape as updateElementStyle: find-or-create by tag, merge the patch,
+  // one undo snapshot per call that changes something.
+  updateRelationshipStyle: (style) => set((s) => {
+    if (!s.workspace) return
+    const styles = s.workspace.views.configuration.styles.relationships
+    const idx = styles.findIndex((rs) => rs.tag === style.tag)
+    if (idx >= 0) {
+      const existing = styles[idx]
+      const keys = Object.keys(style) as (keyof typeof style)[]
+      const changed = keys.some(k => k !== 'tag' && style[k] !== existing[k])
+      if (!changed) return
+      pushUndoSnapshot(s)
+      styles[idx] = { ...existing, ...style }
+    } else {
+      pushUndoSnapshot(s)
+      styles.push(style)
+    }
+  }),
+
+  removeRelationshipStyle: (tag) => set((s) => {
+    if (!s.workspace) return
+    const styles = s.workspace.views.configuration.styles.relationships
+    if (!styles.some((rs) => rs.tag === tag)) return
+    pushUndoSnapshot(s)
+    s.workspace.views.configuration.styles.relationships = styles.filter((rs) => rs.tag !== tag)
   }),
 
   renameTag: (oldTag, newTag) => set((s) => {

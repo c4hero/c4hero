@@ -490,6 +490,41 @@ describe('exportWorkspaceAsHtml — relationship lifecycle status', () => {
   })
 })
 
+describe('exportWorkspaceAsHtml — styles match the canvas (TEA-254)', () => {
+  const PNG = 'data:image/png;base64,iVBORw0KGgo='
+
+  function edgeLine(document: Document, description: string): Element {
+    const edges = [...document.querySelectorAll('.stage[data-view="Containers"] .edge')]
+    const edge = edges.find((e) => e.textContent?.includes(description))!
+    return edge.querySelector('.e-line')!
+  }
+
+  it('resolves relationship styles with the same cascade, lifecycle defaults included', () => {
+    const ws = shop()
+    const reads = ws.model.relationships.find((r) => r.description === 'Reads from')!
+    reads.status = 'Planned'
+    reads.tags = [...reads.tags, 'Legacy']
+    ws.model.relationships.find((r) => r.description === 'Browses')!.status = 'Deprecated'
+    ws.views.configuration.styles.relationships = [
+      { tag: 'Relationship', dashed: false },
+      { tag: 'Legacy', color: '#ff0000' },
+    ]
+    const { document } = dom(exportWorkspaceAsHtml(ws))
+    const readsLine = edgeLine(document, 'Reads from')
+    expect(readsLine.getAttribute('stroke')).toBe('#ff0000')
+    expect(readsLine.getAttribute('stroke-dasharray')).not.toBeNull()
+    expect(edgeLine(document, 'Browses').getAttribute('opacity')).toBe('0.78')
+  })
+
+  it('draws a tag style icon in the icon slot', () => {
+    const ws = shop()
+    ws.views.configuration.styles.elements.push({ tag: 'Container', icon: PNG })
+    const { document } = dom(exportWorkspaceAsHtml(ws))
+    const icon = document.querySelector('.stage[data-view="Containers"] .node image.n-icon')!
+    expect(icon.getAttribute('href')).toBe(PNG)
+  })
+})
+
 describe('exportWorkspaceAsHtml — dynamic view Flow Playback', () => {
   const DYNAMIC_FLOW_DSL = `
 workspace "FlowShop" {
