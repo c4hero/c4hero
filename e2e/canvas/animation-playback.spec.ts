@@ -1,3 +1,4 @@
+import type { Page } from '@playwright/test'
 import { test, expect } from '../fixtures/workspace'
 
 // A static view's Structurizr `animation` plays through the Flow Playback bar
@@ -32,6 +33,18 @@ const ANIMATION_DSL = `workspace "BuildUp" {
   }
 }`
 
+/** The canvas pan/zoom once it has stopped moving. */
+async function settledFraming(page: Page): Promise<string> {
+  let previous: string | null = null
+  await expect.poll(async () => {
+    const now = await page.locator('.react-flow__viewport').getAttribute('style')
+    const settled = now === previous
+    previous = now
+    return settled
+  }, { intervals: [300] }).toBe(true)
+  return previous ?? ''
+}
+
 test.describe('Animation build-up playback', () => {
   test('builds a static view up step by step and shows it whole again on exit', async ({ workspace }) => {
     const page = workspace.page
@@ -44,6 +57,7 @@ test.describe('Animation build-up playback', () => {
     await workspace.setView('Containers')
     const play = page.getByRole('button', { name: 'Play animation' })
     await expect(play).toBeVisible()
+    const framing = await settledFraming(page)
     await play.click()
 
     const bar = page.getByRole('region', { name: 'Animation playback' })
@@ -81,6 +95,8 @@ test.describe('Animation build-up playback', () => {
     await expect(bar).toHaveCount(0)
     await expect(page.locator('.react-flow__node[data-id="db"]')).toBeVisible()
     await expect(page.locator('.react-flow__edge')).toHaveCount(4)
+    // ...framed as it was before playback.
+    expect(await settledFraming(page)).toBe(framing)
 
     // Done exits too.
     await play.click()

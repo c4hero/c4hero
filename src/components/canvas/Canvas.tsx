@@ -691,9 +691,10 @@ export default function Canvas() {
   // Keep the playback step in view (a flow step's ends, or everything a
   // build-up has shown so far): when any of those nodes is clipped (by the
   // window edge or the playback bar), pan to centre them and, if they still
-  // don't fit, zoom out just enough to fit them. It only zooms in when the
-  // cards are too small to read (typically a phone showing the whole
+  // don't fit, zoom out just enough to fit them. A flow only zooms in when
+  // the cards are too small to read (typically a phone showing the whole
   // diagram), so a zoom level the user chose is otherwise kept.
+  const framingBeforeBuildUp = useRef<{ viewKey: string; viewport: Viewport } | null>(null)
   useEffect(() => {
     if (!playback || !active) return
     const rf = rfInitInstance.current ?? reactFlowInstance
@@ -739,18 +740,34 @@ export default function Canvas() {
     const availH = Math.max(40, rect.height - padTop - padBottom)
     const fitZoom = Math.min(availW / Math.max(1, maxX - minX), availH / Math.max(1, maxY - minY))
     // A whole-diagram fit on a phone leaves cards too small to read, so zoom
-    // in towards a readable level when the step has room for it.
+    // in towards a readable level when the step has room for it. A build-up
+    // never zooms in: the diagram grows into a steady frame, and leaving
+    // playback finds the view framed as it was.
+    const buildUp = playback.frame.kind === 'build'
     const readableZoom = rect.width < 600 ? 0.9 : 0.6
-    const tooSmall = vp.zoom < readableZoom && fitZoom > vp.zoom * 1.15
+    const tooSmall = !buildUp && vp.zoom < readableZoom && fitZoom > vp.zoom * 1.15
     if (!anyClipped && !tooSmall) return
-    const zoom = Math.max(0.1, Math.min(fitZoom, Math.max(vp.zoom, readableZoom)))
+    const zoom = Math.max(0.1, Math.min(fitZoom, buildUp ? vp.zoom : Math.max(vp.zoom, readableZoom)))
     const cx = (minX + maxX) / 2
     const cy = (minY + maxY) / 2
     const targetX = padX + availW / 2 - cx * zoom
     const targetY = padTop + availH / 2 - cy * zoom
     const reduced = typeof window !== 'undefined' && window.matchMedia?.('(prefers-reduced-motion: reduce)').matches
+    if (buildUp && !framingBeforeBuildUp.current && activeViewKey) framingBeforeBuildUp.current = { viewKey: activeViewKey, viewport: vp }
     void rf.setViewport({ x: targetX, y: targetY, zoom }, { duration: reduced ? 0 : 280 })
-  }, [playback, active, reactFlowInstance])
+  }, [playback, active, reactFlowInstance, activeViewKey])
+
+  // A build-up ends on the whole diagram, framed as it was before the camera
+  // first moved for it (unless playback ended by leaving the view).
+  useEffect(() => {
+    if (flowPlaybackActive) return
+    const before = framingBeforeBuildUp.current
+    framingBeforeBuildUp.current = null
+    if (!before || before.viewKey !== activeViewKey || !active) return
+    const rf = rfInitInstance.current ?? reactFlowInstance
+    const reduced = typeof window !== 'undefined' && window.matchMedia?.('(prefers-reduced-motion: reduce)').matches
+    void rf.setViewport(before.viewport, { duration: reduced ? 0 : 280 })
+  }, [flowPlaybackActive, activeViewKey, active, reactFlowInstance])
 
   // Wait for the cards of an estimated layout to be measured, then lay the view
   // out again with their real sizes. If they never are, keep the estimate.
