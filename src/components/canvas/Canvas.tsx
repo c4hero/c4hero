@@ -408,10 +408,9 @@ export default function Canvas() {
   // view.elements for any element that doesn't already have a saved x/y.
   // Without this, view.elements positions stay undefined after initial layout,
   // so a subsequent add (e.g. a new Person with no edges) sees no "frozen"
-  // siblings — applyAutoLayout falls back to a full dagre run, where the
-  // disconnected new node ends up far off as its own component. Persisting
-  // the initial layout makes those siblings frozen, letting the bbox-park
-  // heuristic in applyAutoLayout drop the new node next to existing content.
+  // siblings — applyAutoLayout falls back to a full dagre run and everything
+  // moves. Persisting the initial layout makes those siblings frozen, so
+  // applyAutoLayout places only the new node, next to existing content.
   // A fit scheduled for a view whose layout was still estimated; it is fitted
   // again once the measured layout is saved.
   const refitAfterMeasure = useRef<string | null>(null)

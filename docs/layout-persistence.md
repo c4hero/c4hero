@@ -54,6 +54,23 @@ follow distinguishable siblings. Malformed
 identity is treated as absent without rejecting the layout. This change does
 not rewrite DSL view keys.
 
+## Placing elements without a position
+
+`applyAutoLayout` (`src/lib/canvasLayout.ts`) treats every element with a
+saved x/y as fixed. Positions computed when a view is first shown are written
+back by `syncAutoLayoutPositions` (a derivation, not an edit), so in a session
+every element on screen is fixed and only elements that arrive later are
+placed. One rule places them: a new element goes where a fresh dagre layout
+puts it relative to its nearest placed neighbour (or nearest placed element,
+if no neighbour is placed), shifted to the closest free spot when that one is
+taken. A spot is free when the card clears every other card and every
+boundary or group it is not in, and the boxes it is in, grown to hold it,
+clear every other box and card. Elements are placed nearest-first, so a batch
+of new ones (a rule adding members, a re-arrange around locked elements)
+grows outward from what is already there. Giving elements no position is the
+whole API for placing them. Auto-arrange clears unlocked positions, so it lays
+the view out afresh. Fixture checks live in `src/lib/layoutQuality.test.ts`.
+
 ## Boundary of this fix
 
 Keyless views still derive their keys from scope and declaration order, but

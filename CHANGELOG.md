@@ -47,6 +47,19 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
   relationship status indicators, inspectable edge details, and status
   filtering; OKF bundles include a `Status` column in relationship tables (TEA-410).
 
+### Fixed
+
+- **New elements land next to what they connect to, and boundaries stay tidy.**
+  When an element joins a view that is already laid out, everything already on
+  the canvas stays exactly where it is, and the new element goes where a fresh
+  layout would put it beside its neighbour — or the closest free spot if that
+  one is taken. It no longer lands far away, on top of another system's
+  boundary, or inside a box it does not belong to, and its own boundary grows
+  without running into others. Re-arranging around locked elements follows the
+  same rule. Deployment views now lay out nested deployment nodes as nested
+  boxes, so a region, its tiers and their nodes no longer overlap each other.
+  Auto-arrange still lays out the whole view afresh (TEA-66).
+
 ## [0.9.0] - 2026-12-02
 
 ### Added

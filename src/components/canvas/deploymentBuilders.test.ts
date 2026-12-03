@@ -143,21 +143,27 @@ describe('buildDeploymentBoundaryNodes', () => {
 })
 
 describe('buildDeploymentLayoutClusters', () => {
-  it('clusters each leaf under its innermost hosting node', () => {
+  it('gives the layout every drawn deployment-node box, nested, with its drawn padding', () => {
     const { workspace: ws } = parseDSL(DEPLOYMENT_DSL)
     const view = deploymentView(ws)
 
     const clusters = buildDeploymentLayoutClusters(ws, view)
-    // Every content leaf is claimed by exactly one cluster.
-    const claimed = clusters.flatMap(c => c.elementIds)
-    expect(new Set(claimed).size).toBe(claimed.length)
+    const boxes = buildDeploymentBoundaryNodes(ws, view, buildDeploymentNodes(ws, view, NO_FILTERS, []))
+    // One cluster per drawn box, holding the same leaves the box wraps.
+    expect(clusters.map(c => `__scope_boundary__${c.id}`).sort()).toEqual(boxes.map(b => b.id).sort())
+    for (const cluster of clusters) {
+      expect(new Set(cluster.elementIds)).toEqual(deploymentBoundaryMemberIds(ws, view, cluster.id))
+    }
 
-    // The Load Balancer infra node clusters with us-east-1 (its direct host),
-    // not with an ancestor.
-    const lbId = ws.model.deploymentEnvironments[0].deploymentNodes[0].children[0].infrastructureNodes[0].id
-    const owning = clusters.find(c => c.elementIds.includes(lbId))
-    const region = ws.model.deploymentEnvironments[0].deploymentNodes[0].children[0]
-    expect(owning?.id).toBe(region.id)
+    // Nesting follows the deployment tree: us-east-1's leaves sit inside AWS's,
+    // and the outer box is padded more so it clears the inner one.
+    const aws = ws.model.deploymentEnvironments[0].deploymentNodes[0]
+    const region = aws.children[0]
+    const awsCluster = clusters.find(c => c.id === aws.id)!
+    const regionCluster = clusters.find(c => c.id === region.id)!
+    expect(regionCluster.elementIds.every(id => awsCluster.elementIds.includes(id))).toBe(true)
+    expect(awsCluster.padding!).toBeGreaterThan(regionCluster.padding!)
+    expect(awsCluster.paddingTop!).toBeGreaterThan(regionCluster.paddingTop!)
   })
 })
 
