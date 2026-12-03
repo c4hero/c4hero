@@ -5,6 +5,7 @@ import {
   ChevronRight,
   CornerUpLeft,
   GitFork,
+  Layers,
   MoreHorizontal,
   Pause,
   Play,
@@ -139,9 +140,10 @@ export default function FlowPlaybackBar() {
 
   if (!active || !frame) return null
 
-  // A dynamic view plays its flow; a static view builds up its animation.
-  const noun = frame.kind === 'build' ? 'animation' : 'flow'
-  const Noun = frame.kind === 'build' ? 'Animation' : 'Flow'
+  // A dynamic view plays its flow; a static view builds up from its
+  // animation steps.
+  const noun = frame.kind === 'build' ? 'build-up' : 'flow'
+  const Noun = frame.kind === 'build' ? 'Build-up' : 'Flow'
   const statusText = willAdvance && countdown !== null
     ? `${atEnd ? 'Restarting' : 'Next step'} in ${(countdown / 1000).toFixed(1)}s`
     : atEnd && !playing ? `End of ${noun}` : playing ? '' : 'Paused'
@@ -210,8 +212,30 @@ export default function FlowPlaybackBar() {
         />
       )}
 
-      {/* Heading: which step, how many at once, more options */}
+      {/* Heading: which step, how many at once, more options. A build-up
+          says so up front, in the colour that rings what each step adds. */}
       <div style={{ display: 'flex', alignItems: 'center', gap: 8, padding: isMobile ? 0 : '0 12px 0 16px' }}>
+        {frame.kind === 'build' && (
+          <span
+            data-testid="flow-playback-mode"
+            style={{
+              display: 'inline-flex',
+              alignItems: 'center',
+              gap: 5,
+              height: 22,
+              padding: '0 8px',
+              borderRadius: 999,
+              background: `color-mix(in srgb, ${CURRENT_COLOR} 16%, transparent)`,
+              color: CURRENT_COLOR,
+              fontSize: 11,
+              fontWeight: 650,
+              flexShrink: 0,
+            }}
+          >
+            <Layers size={12} aria-hidden="true" />
+            Build-up
+          </span>
+        )}
         <span style={{ fontSize: isMobile ? 13 : 12, fontWeight: 700, color: 'var(--color-text-primary)', whiteSpace: 'nowrap' }}>
           <span data-testid="flow-playback-step-badge">Step {frame.order}</span>
           <span data-testid="flow-playback-counter" style={{ color: 'var(--color-text-secondary)', fontWeight: 500 }}>
@@ -576,7 +600,7 @@ function StepTrack({
   return (
     <div
       role="group"
-      aria-label={frames[0]?.kind === 'build' ? 'Animation steps' : 'Flow steps'}
+      aria-label={frames[0]?.kind === 'build' ? 'Build-up steps' : 'Flow steps'}
       style={{
         padding,
         display: 'grid',

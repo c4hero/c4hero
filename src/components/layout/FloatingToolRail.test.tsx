@@ -219,19 +219,19 @@ describe('FloatingToolRail', () => {
     expect(screen.getByTestId('canvas-settings-dialog')).toBeTruthy()
   })
 
-  it('shows Play animation only on a static view with animation steps (TEA-412)', () => {
+  it('shows Build up view only on a static view with animation steps (TEA-412)', () => {
     useWorkspaceStore.getState().loadWorkspace(makeWs())
     const { unmount } = render(<FloatingToolRail />)
-    expect(screen.queryByRole('button', { name: 'Play animation' })).toBeNull()
+    expect(screen.queryByRole('button', { name: 'Build up view' })).toBeNull()
     unmount()
 
     const ws = makeWs(3)
     ws.views.systemLandscapeViews[0].animation = [['sys0'], ['sys1', 'sys2']]
     useWorkspaceStore.getState().loadWorkspace(ws)
     render(<FloatingToolRail />)
-    fireEvent.click(screen.getByRole('button', { name: 'Play animation' }))
+    fireEvent.click(screen.getByRole('button', { name: 'Build up view' }))
     expect(useWorkspaceStore.getState().flowPlaybackActive).toBe(true)
-    fireEvent.click(screen.getByRole('button', { name: 'Exit animation playback' }))
+    fireEvent.click(screen.getByRole('button', { name: 'Exit build-up' }))
     expect(useWorkspaceStore.getState().flowPlaybackActive).toBe(false)
   })
 })

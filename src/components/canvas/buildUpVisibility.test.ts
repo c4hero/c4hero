@@ -3,7 +3,7 @@ import type { Edge, Node } from '@xyflow/react'
 import { parseDSL } from '@/lib/dsl'
 import { buildBuildUpFrames } from '@/lib/buildUpPlayback'
 import { buildBoundaryNodes, buildGroupNodes, buildBoundaryLayoutClusters } from './canvasBuilders'
-import { hideEdgesOfHiddenNodes, showBuildUpNodes, showDrawnOverlays } from './buildUpVisibility'
+import { hideEdgesOfHiddenNodes, markBuildUpEdges, showBuildUpNodes, showDrawnOverlays } from './buildUpVisibility'
 
 const { workspace } = parseDSL(`
 workspace "W" {
@@ -61,7 +61,7 @@ describe('build-up visibility on the canvas (TEA-412)', () => {
     expect(byId.get('db')!.hidden).toBe(true)
     expect(byId.get('customer')!.hidden).toBe(false)
     expect(byId.get('customer')!.className).toBeUndefined()
-    expect(byId.get('web')!.className).toBe('c4-playback-node-active')
+    expect(byId.get('web')!.className).toBe('c4-buildup-node-new')
     expect(byId.get('db')!.position).toEqual(contentNodes().find((n) => n.id === 'db')!.position)
   })
 
@@ -69,6 +69,18 @@ describe('build-up visibility on the canvas (TEA-412)', () => {
     const nodes = showBuildUpNodes(contentNodes(), frames[1])
     expect(hideEdgesOfHiddenNodes(edges, nodes).map((e) => !!e.hidden)).toEqual([false, false, true])
     expect(hideEdgesOfHiddenNodes(edges, contentNodes())).toBe(edges)
+  })
+
+  it('marks the arrows a step completes, and only those', () => {
+    const nodes = showBuildUpNodes(contentNodes(), frames[1])
+    const marked = markBuildUpEdges(hideEdgesOfHiddenNodes([{ ...edges[0], className: 'keep' }, ...edges.slice(1)], nodes), frames[1])
+    // Step 2 adds web and api: customer -> web and web -> api are new; api -> db is still hidden.
+    expect(marked.map((e) => e.className)).toEqual(['keep c4-buildup-edge-new', 'c4-buildup-edge-new', undefined])
+    expect(marked.map((e) => !!(e.data as { buildUpNew?: boolean } | undefined)?.buildUpNew)).toEqual([true, true, false])
+
+    // Step 3 adds db: only api -> db is new.
+    const step3 = markBuildUpEdges(hideEdgesOfHiddenNodes(edges, showBuildUpNodes(contentNodes(), frames[2])), frames[2])
+    expect(step3.map((e) => e.className)).toEqual([undefined, undefined, 'c4-buildup-edge-new'])
   })
 
   it('shows a boundary with its first member and a group with its second, at full size', () => {

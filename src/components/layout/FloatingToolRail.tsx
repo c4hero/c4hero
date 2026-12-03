@@ -18,6 +18,7 @@ import {
   Lock,
   LockOpen,
   Play,
+  Layers,
 } from 'lucide-react'
 import { buildPlaybackFrames } from '@/lib/flowPlayback'
 import { useAiSettingsStore, isAiReady } from '@/store/ai-settings'
@@ -287,9 +288,9 @@ export default function FloatingToolRail() {
       )}
       {hasAnimationSteps && (
         <RailBtn
-          icon={<Play size={16} />}
-          label={flowPlaybackActive ? 'Exit animation playback' : 'Play animation'}
-          title={flowPlaybackActive ? 'Exit animation playback (Esc)' : 'Build this view up step by step'}
+          icon={<Layers size={16} />}
+          label={flowPlaybackActive ? 'Exit build-up' : 'Build up view'}
+          title={flowPlaybackActive ? 'Exit build-up (Esc)' : "Build up view: add this view's elements one animation step at a time"}
           active={flowPlaybackActive}
           onClick={() => {
             if (flowPlaybackActive) stopFlowPlayback()

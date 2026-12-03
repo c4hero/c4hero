@@ -55,12 +55,18 @@ describe('exportWorkspaceAsHtml — static view animation build-up', () => {
     expect(bar.hidden).toBe(false)
     expect(document.getElementById('flow-counter')!.textContent).toBe('3 steps')
     expect(stage.querySelectorAll('.flow-hidden')).toHaveLength(0)
+    // It says it is a build-up, not a flow.
+    expect((document.getElementById('flow-mode') as HTMLElement).hidden).toBe(false)
+    expect(bar.getAttribute('aria-label')).toBe('Build-up playback')
+    expect(document.getElementById('flow-play')!.getAttribute('aria-label')).toBe('Play build-up')
 
     click(document, document.getElementById('flow-next')!)
     expect(document.getElementById('flow-badge')!.textContent).toBe('Step 1')
     expect(document.querySelector('#flow-caption .flow-desc')!.textContent).toBe('Adds Customer, Web App')
     expect(hidden('.node[data-id="cust"]')).toBe(false)
-    expect(stage.querySelector('.node[data-id="cust"]')!.classList.contains('flow-active')).toBe(true)
+    expect(stage.querySelector('.node[data-id="cust"]')!.classList.contains('build-new')).toBe(true)
+    expect(stage.querySelectorAll('.edge.build-new')).toHaveLength(1)
+    expect(stage.querySelectorAll('.flow-active, .flow-dim, .flow-visited')).toHaveLength(0)
     expect(hidden('.node[data-id="api"]')).toBe(true)
     expect(hidden('.node[data-id="admin"]')).toBe(true)
     expect(stage.querySelectorAll('.edge:not(.flow-hidden)')).toHaveLength(1)
@@ -69,9 +75,14 @@ describe('exportWorkspaceAsHtml — static view animation build-up', () => {
     click(document, document.getElementById('flow-next')!)
     expect(document.querySelector('#flow-caption .flow-desc')!.textContent).toBe('Adds API')
     expect(hidden('.node[data-id="api"]')).toBe(false)
-    expect(stage.querySelector('.node[data-id="cust"]')!.classList.contains('flow-active')).toBe(false)
+    expect(stage.querySelector('.node[data-id="cust"]')!.classList.contains('build-new')).toBe(false)
+    expect(stage.querySelector('.node[data-id="api"]')!.classList.contains('build-new')).toBe(true)
     expect(hidden('.node[data-id="db"]')).toBe(true)
     expect(stage.querySelectorAll('.edge:not(.flow-hidden)')).toHaveLength(2)
+    // Only web -> api is new; cust -> web was drawn at step 1.
+    expect([...stage.querySelectorAll('.edge.build-new')].map((e) => e.getAttribute('aria-label'))).toEqual([
+      expect.stringContaining('Calls'),
+    ])
 
     click(document, document.getElementById('flow-next')!)
     expect(document.querySelector('#flow-caption .flow-desc')!.textContent).toBe('Adds Database, Admin')
@@ -81,6 +92,7 @@ describe('exportWorkspaceAsHtml — static view animation build-up', () => {
     expect(hidden('.node[data-id="api"]')).toBe(true)
     click(document, document.getElementById('flow-reset')!)
     expect(stage.querySelectorAll('.flow-hidden')).toHaveLength(0)
+    expect(stage.querySelectorAll('.build-new')).toHaveLength(0)
   })
 
   it('hides a boundary until one of its members shows', () => {

@@ -52,7 +52,7 @@ import { buildDeploymentNodes, deploymentBoundaryMemberIds } from './deploymentB
 import { deploymentViewRelationships } from '@/lib/deployment'
 import { wildcardImpliedRelationships } from '@/lib/dsl/wildcard'
 import { buildPlaybackFrames, computePlaybackVisuals, playbackCameraNodeIds, type FlowFrame } from '@/lib/flowPlayback'
-import { hideEdgesOfHiddenNodes, showBuildUpNodes, showDrawnOverlays } from './buildUpVisibility'
+import { hideEdgesOfHiddenNodes, markBuildUpEdges, showBuildUpNodes, showDrawnOverlays } from './buildUpVisibility'
 import CanvasGuide from './CanvasGuide'
 
 const edgeTypes: EdgeTypes = {
@@ -409,7 +409,8 @@ export default function Canvas() {
     const allNodes = showDrawnOverlays(workspace, view, [...overlayNodes, ...laidOut])
 
     // 5. Build final edges using post-layout positions for handle routing
-    const edges = hideEdgesOfHiddenNodes(buildEdges(workspace, view, allNodes, filters, playbackVisuals), allNodes)
+    const shownEdges = hideEdgesOfHiddenNodes(buildEdges(workspace, view, allNodes, filters, playbackVisuals), allNodes)
+    const edges = buildUpFrame ? markBuildUpEdges(shownEdges, buildUpFrame) : shownEdges
 
     return { initialNodes: allNodes, initialEdges: edges, estimatedIds }
     // measureTick only re-reads the measured sizes.

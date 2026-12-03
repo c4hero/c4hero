@@ -42,11 +42,12 @@ export interface Command {
 
 export function getCommands(reactFlow: ReactFlowInstance | null): Command[] {
   const store = () => useWorkspaceStore.getState()
-  // A dynamic view plays its flow; a static view builds up its animation.
+  // A dynamic view plays its flow; a static view builds up from its
+  // animation steps.
   const activeKind = store().workspace && store().activeViewKey
     ? getActiveView(store().workspace!, store().activeViewKey!)?.type
     : undefined
-  const playbackNoun = activeKind && activeKind !== 'dynamic' ? 'Animation' : 'Flow'
+  const playbackNoun = activeKind && activeKind !== 'dynamic' ? 'Build-up' : 'Flow'
 
   const commands: Command[] = [
     // ─── Create ──────────────────────────────────────────
@@ -459,7 +460,7 @@ export function getCommands(reactFlow: ReactFlowInstance | null): Command[] {
       category: 'view',
       icon: SkipForward,
       shortcut: store().flowPlaybackActive ? '→' : undefined,
-      keywords: ['next', 'flow', 'step', 'playback', 'dynamic', 'forward', 'animation'],
+      keywords: ['next', 'flow', 'step', 'playback', 'dynamic', 'forward', 'animation', 'build'],
       when: () => {
         const s = store()
         if (!s.workspace || !s.activeViewKey) return false

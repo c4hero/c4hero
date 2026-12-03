@@ -46,11 +46,12 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
   and highlights matching relationships too. Interactive HTML exports show
   relationship status indicators, inspectable edge details, and status
   filtering; OKF bundles include a `Status` column in relationship tables (TEA-410).
-- **Structurizr animations play on static views.** A landscape, context,
-  container, component or deployment view with `animation` steps gets a Play
-  button in the tool rail and builds the diagram up one step at a time in the
-  Flow Playback bar: each step adds the elements it names, a relationship
-  appears once both of its ends are shown, the newest elements stand out, and
+- **Structurizr animations play on static views as a build-up.** A landscape,
+  context, container, component or deployment view with `animation` steps gets
+  a **Build up view** button in the tool rail and grows one step at a time in
+  the playback bar, tagged **Build-up**: each step adds the elements it names,
+  which pop in ringed in the current step's colour, the relationships they
+  complete fade in once both of their ends are shown, nothing is dimmed, and
   the caption says what the step adds ("Adds API Application, Database"). What
   each step shows matches Structurizr's own export. Elements no step names
   appear in a final step, as Structurizr shows them only once its animation
