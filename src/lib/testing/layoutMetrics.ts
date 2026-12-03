@@ -251,11 +251,3 @@ export function hubOf(workspace: Workspace, view: View, nodes: Node[]): string {
   for (const id of ids) if ((degree.get(id) ?? 0) > (degree.get(best) ?? 0)) best = id
   return best
 }
-
-export function centerDistance(nodes: Node[], a: string, b: string): number {
-  const na = nodes.find((n) => n.id === a)!
-  const nb = nodes.find((n) => n.id === b)!
-  const ra = rectOf(na)
-  const rb = rectOf(nb)
-  return Math.round(Math.hypot((ra.x + ra.w / 2) - (rb.x + rb.w / 2), (ra.y + ra.h / 2) - (rb.y + rb.h / 2)))
-}

@@ -112,6 +112,22 @@ describe('boundary-aware layout (TEA-66)', () => {
     expect(inside(box('RDS'), box('Data tier'))).toBe(true)
     expect(inside(box('us-west-2'), box('AWS'))).toBe(true)
   })
+
+  it('spaces boxes by the padding they are drawn with, not one stacked per nesting level', () => {
+    const { workspace, view } = CASES.find((c) => c.name === 'deployment/LiveDeployment')!.make()
+    const { overlays } = layoutView(workspace, view)
+    const box = (name: string) => {
+      const node = workspace.model.deploymentEnvironments[0].deploymentNodes.find((n) => n.name === name)!
+      return overlays.find((o) => o.id === `__scope_boundary__${node.id}`)!.rect
+    }
+    // AWS nests three levels deep. Stacking each level's padding made the
+    // layout treat it as far larger than drawn and pushed its sibling 196px
+    // away; with the drawn padding the two sit within two box gaps (72px each).
+    const aws = box('AWS')
+    const gap = box('Payments provider').y - (aws.y + aws.h)
+    expect(gap).toBeGreaterThan(0)
+    expect(gap).toBeLessThan(144)
+  })
 })
 
 describe('stable incremental layout (TEA-66)', () => {
@@ -221,5 +237,29 @@ describe('determinism and cost (TEA-66)', () => {
     // Loose bounds: this guards against a pathological search, not jitter.
     expect(fullMs).toBeLessThan(10_000)
     expect(incrementalMs).toBeLessThan(10_000)
+  })
+
+  it('relayouts a 200-node view around one locked element quickly', { timeout: 30_000 }, () => {
+    const { workspace } = parseDSL(bigContainerDsl(10, 20))
+    const view = allViewsOf(workspace)[0]
+    const full = layoutView(workspace, view)
+    savePositions(view, full.nodes)
+    const lockedId = hubOf(workspace, view, full.nodes)
+    const locked = view.elements.find((el) => el.id === lockedId)!
+    locked.locked = true
+    clearPositions(view)
+
+    const t1 = performance.now()
+    const relaid = layoutView(workspace, view)
+    const relayoutMs = performance.now() - t1
+
+    expect(relaid.nodes).toHaveLength(200)
+    expect(relaid.nodes.find((n) => n.id === lockedId)!.position).toEqual({ x: locked.x, y: locked.y })
+    expect(problems(boundaryReport(relaid))).toEqual([])
+    // Every other node goes through the free-spot search here. Measured: the
+    // search takes ~55ms of a ~400-700ms relayout (dagre is the rest), each
+    // node taking its first candidate. Loose bound, as above: it guards
+    // against a pathological search, not jitter.
+    expect(relayoutMs).toBeLessThan(10_000)
   })
 })

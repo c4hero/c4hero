@@ -11,6 +11,9 @@ export const BOUNDARY_PADDING_TOP = 64
 const BOUNDARY_SPANNING_GROUP_PADDING = GROUP_PADDING + BOUNDARY_PADDING + 16
 const BOUNDARY_SPANNING_GROUP_PADDING_TOP = GROUP_PADDING_TOP + BOUNDARY_PADDING_TOP + 16
 const OVERLAY_CLUSTER_GAP = 72
+/** Cards directly inside the same box only need the zoom layout's node
+ *  spacing between them, so a grouped arrangement keeps its size. */
+const SAME_BOX_CARD_GAP = 48
 const MAX_CLUSTER_SEPARATION_PASSES = 24
 /** Placement search: candidate spots lie on a lattice of this pitch around
  *  the preferred spot, out to PLACEMENT_RINGS steps in each direction. */
@@ -42,6 +45,10 @@ type Cluster = {
   memberIds: Set<string>
   padX: number
   padTop: number
+  /** True when the padding is measured from the box's members alone (nested
+   *  deployment boxes): inner boxes then sit inside it and add no padding.
+   *  Otherwise the box wraps its inner boxes and pads around them. */
+  padFromMembers: boolean
   index: number
   parent: Cluster | null
   children: Cluster[]
@@ -181,6 +188,7 @@ function buildClusterTree(nodeIds: string[], groups: Group[], boundaryClusters: 
       memberIds,
       padX: boundary.padding ?? BOUNDARY_PADDING,
       padTop: boundary.paddingTop ?? BOUNDARY_PADDING_TOP,
+      padFromMembers: boundary.padding !== undefined || boundary.paddingTop !== undefined,
       index: clusters.length,
       parent: null,
       children: [],
@@ -197,6 +205,7 @@ function buildClusterTree(nodeIds: string[], groups: Group[], boundaryClusters: 
       memberIds,
       padX: spans ? BOUNDARY_SPANNING_GROUP_PADDING : GROUP_PADDING,
       padTop: spans ? BOUNDARY_SPANNING_GROUP_PADDING_TOP : GROUP_PADDING_TOP,
+      padFromMembers: false,
       index: clusters.length,
       parent: null,
       children: [],
@@ -240,13 +249,13 @@ function clusterCenter(rect: LayoutRect, axis: 'x' | 'y'): number {
   return axis === 'x' ? rect.x + rect.w / 2 : rect.y + rect.h / 2
 }
 
-function collisionShift(a: LayoutRect, b: LayoutRect): { dx: number; dy: number } | null {
-  const moveRight = (a.x + a.w + OVERLAY_CLUSTER_GAP) - b.x
-  const moveLeft = (a.x - OVERLAY_CLUSTER_GAP) - (b.x + b.w)
+function collisionShift(a: LayoutRect, b: LayoutRect, gap: number): { dx: number; dy: number } | null {
+  const moveRight = (a.x + a.w + gap) - b.x
+  const moveLeft = (a.x - gap) - (b.x + b.w)
   const dx = clusterCenter(b, 'x') >= clusterCenter(a, 'x') ? moveRight : moveLeft
 
-  const moveDown = (a.y + a.h + OVERLAY_CLUSTER_GAP) - b.y
-  const moveUp = (a.y - OVERLAY_CLUSTER_GAP) - (b.y + b.h)
+  const moveDown = (a.y + a.h + gap) - b.y
+  const moveUp = (a.y - gap) - (b.y + b.h)
   const dy = clusterCenter(b, 'y') >= clusterCenter(a, 'y') ? moveDown : moveUp
 
   if (dx === 0 && dy === 0) return null
@@ -272,11 +281,21 @@ function clusterRect(
     rects.push({ x: position.x, y: position.y, w: size.width, h: size.height })
   }
   if (rects.length === 0) return null
+  const childRects: LayoutRect[] = []
   for (const child of cluster.children) {
     const rect = clusterRect(child, positions, sizeById)
-    if (rect) rects.push(rect)
+    if (rect) childRects.push(rect)
   }
-  return expandRect(unionRects(rects)!, cluster.padX, cluster.padTop)
+  return paddedClusterRect(cluster, unionRects(rects)!, childRects)
+}
+
+/** A box's drawn rectangle from the union of its member cards and the drawn
+ *  rectangles of its inner boxes. */
+function paddedClusterRect(cluster: Cluster, members: LayoutRect, childRects: LayoutRect[]): LayoutRect {
+  if (cluster.padFromMembers) {
+    return unionRects([expandRect(members, cluster.padX, cluster.padTop), ...childRects])!
+  }
+  return expandRect(unionRects([members, ...childRects])!, cluster.padX, cluster.padTop)
 }
 
 /** Push apart whatever overlaps, level by level up the cluster tree: the
@@ -346,7 +365,7 @@ function separateClusters(
     })
   }
 
-  const separateSiblings = (siblings: Item[]) => {
+  const separateSiblings = (siblings: Item[], parent: Cluster | null) => {
     if (siblings.length < 2) return
     for (let pass = 0; pass < MAX_CLUSTER_SEPARATION_PASSES; pass++) {
       let movedThisPass = false
@@ -358,11 +377,14 @@ function separateClusters(
           // A box that only partly overlaps another must cross its edge.
           if (setsOverlap(a.memberIds, b.memberIds)) continue
 
+          // Two cards of the same box sit closer than anything involving a
+          // box edge or cards of different boxes.
+          const gap = parent && !a.cluster && !b.cluster ? SAME_BOX_CARD_GAP : OVERLAY_CLUSTER_GAP
           const aRect = itemRect(a)
           const bRect = itemRect(b)
-          if (!aRect || !bRect || !rectsOverlap(aRect, bRect, OVERLAY_CLUSTER_GAP)) continue
+          if (!aRect || !bRect || !rectsOverlap(aRect, bRect, gap)) continue
 
-          const shift = collisionShift(aRect, bRect)
+          const shift = collisionShift(aRect, bRect, gap)
           if (!shift) continue
 
           if (isMovable(b)) {
@@ -383,7 +405,7 @@ function separateClusters(
     for (const item of siblingsByParent.get(parent) ?? []) {
       if (item.cluster) resolve(item.cluster)
     }
-    separateSiblings(siblingsByParent.get(parent) ?? [])
+    separateSiblings(siblingsByParent.get(parent) ?? [], parent)
   }
   resolve(null)
 
@@ -464,12 +486,25 @@ function placeUnpositioned(
     }
   }
 
-  // Drawn box geometry for the placed nodes: raw = members and inner boxes,
-  // before padding. Kept up to date as nodes are placed.
+  // Drawn box geometry for the placed nodes: raw = the union of the box's
+  // placed member cards, before padding. Kept up to date as nodes are placed.
   const raw = new Map<Cluster, LayoutRect | null>()
+  const drawnCache = new Map<Cluster, LayoutRect | null>()
   const rectOf = (cluster: Cluster): LayoutRect | null => {
+    const cached = drawnCache.get(cluster)
+    if (cached !== undefined) return cached
     const r = raw.get(cluster)
-    return r ? expandRect(r, cluster.padX, cluster.padTop) : null
+    let rect: LayoutRect | null = null
+    if (r) {
+      const childRects: LayoutRect[] = []
+      for (const child of cluster.children) {
+        const childRect = rectOf(child)
+        if (childRect) childRects.push(childRect)
+      }
+      rect = paddedClusterRect(cluster, r, childRects)
+    }
+    drawnCache.set(cluster, rect)
+    return rect
   }
   const bySizeAscending = [...tree.clusters].sort((a, b) => a.memberIds.size - b.memberIds.size || b.index - a.index)
   for (const cluster of bySizeAscending) {
@@ -478,10 +513,6 @@ function placeUnpositioned(
       const p = positions.get(id)
       if (p) rects.push(nodeRect(id, p))
     }
-    for (const child of cluster.children) {
-      const r = rectOf(child)
-      if (r) rects.push(r)
-    }
     raw.set(cluster, unionRects(rects))
   }
   const containing = new Map<string, Cluster[]>()
@@ -489,18 +520,19 @@ function placeUnpositioned(
     containing.set(node.id, bySizeAscending.filter((cluster) => cluster.memberIds.has(node.id)))
   }
 
-  /** The raw rect of each box holding `id` once the card sits at `r`. */
-  const grownRaws = (id: string, r: LayoutRect): Map<Cluster, LayoutRect> => {
-    const grown = new Map<Cluster, LayoutRect>()
+  /** The raw and drawn rect of each box holding `id` once the card sits at
+   *  `r`, innermost box first. */
+  const grownRects = (id: string, r: LayoutRect): Map<Cluster, { raw: LayoutRect; drawn: LayoutRect }> => {
+    const grown = new Map<Cluster, { raw: LayoutRect; drawn: LayoutRect }>()
     for (const cluster of containing.get(id) ?? []) {
-      const parts = [r]
       const current = raw.get(cluster)
-      if (current) parts.push(current)
+      const grownRaw = current ? unionRects([r, current])! : r
+      const childRects: LayoutRect[] = []
       for (const child of cluster.children) {
-        const g = grown.get(child)
-        if (g) parts.push(expandRect(g, child.padX, child.padTop))
+        const rect = grown.get(child)?.drawn ?? rectOf(child)
+        if (rect) childRects.push(rect)
       }
-      grown.set(cluster, unionRects(parts)!)
+      grown.set(cluster, { raw: grownRaw, drawn: paddedClusterRect(cluster, grownRaw, childRects) })
     }
     return grown
   }
@@ -515,8 +547,7 @@ function placeUnpositioned(
       const rect = rectOf(cluster)
       if (rect && rectsOverlap(r, rect, OVERLAY_CLUSTER_GAP)) return false
     }
-    for (const [cluster, grownRaw] of grownRaws(id, r)) {
-      const grown = expandRect(grownRaw, cluster.padX, cluster.padTop)
+    for (const [cluster, { drawn: grown }] of grownRects(id, r)) {
       for (const [otherId, p] of positions) {
         if (cluster.memberIds.has(otherId)) continue
         if (rectsOverlap(grown, nodeRect(otherId, p), OVERLAY_CLUSTER_GAP)) return false
@@ -580,7 +611,8 @@ function placeUnpositioned(
     }
     spot ??= preferred
 
-    for (const [cluster, grownRaw] of grownRaws(id, nodeRect(id, spot))) raw.set(cluster, grownRaw)
+    for (const [cluster, grown] of grownRects(id, nodeRect(id, spot))) raw.set(cluster, grown.raw)
+    drawnCache.clear()
     positions.set(id, spot)
     for (const other of remaining) offer(other, id)
   }

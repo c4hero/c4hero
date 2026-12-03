@@ -296,6 +296,19 @@ describe('applyAutoLayout with groups', () => {
 })
 
 describe('applyAutoLayout with boundaries', () => {
+  it('keeps cards of the same box 48px apart and cards of different boxes 72px apart', () => {
+    const at = (id: string, x: number) => ({ ...makeContainerNode(id), position: { x, y: 0 } })
+    const xOf = (nodes: Node[], id: string) => nodes.find((n) => n.id === id)!.position.x
+    const sameBox = [{ id: 'sysA', elementIds: ['a1', 'a2'] }]
+
+    // 48px apart inside one box: left alone, so a grouped arrangement keeps its size.
+    expect(xOf(spaceOverlayClusters([at('a1', 0), at('a2', 248)], [], sameBox), 'a2')).toBe(248)
+    // Closer than that: pushed out to 48px, not 72px.
+    expect(xOf(spaceOverlayClusters([at('a1', 0), at('a2', 220)], [], sameBox), 'a2')).toBe(248)
+    // Cards outside any box keep the 72px gap.
+    expect(xOf(spaceOverlayClusters([at('a1', 0), at('a2', 248), at('c1', 5000)], [], [{ id: 'sysC', elementIds: ['c1'] }]), 'a2')).toBe(272)
+  })
+
   it('moves a boundary directly outside a much larger overlapping boundary', () => {
     const nodes = [
       { ...makeContainerNode('a1'), position: { x: 0, y: 0 } },
