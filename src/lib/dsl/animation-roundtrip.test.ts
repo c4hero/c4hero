@@ -61,8 +61,8 @@ workspace "Shop" {
         deployment shop "Live" "deploy" {
             include *
             animation {
-                node
-                webInst apiInst
+                node webInst
+                apiInst
             }
         }
     }
@@ -119,6 +119,13 @@ describe('animation blocks', () => {
     v.elements = v.elements.filter(e => e.id !== '*' && e.id !== 'api' && e.id !== 'db' && e.id !== 'queue')
     const saved = serializeDSL(ws)
     expect(parseDSL(saved).workspace.views.containerViews[0].animation).toEqual([['customer', 'web']])
+  })
+
+  it('drops a deployment step left with only a deployment node', () => {
+    const ws = parseDSL(DSL).workspace
+    cascadeDeleteElements(ws, ['webInst'])
+    const saved = serializeDSL(ws)
+    expect(parseDSL(saved).workspace.views.deploymentViews?.[0].animation).toEqual([['apiInst']])
   })
 
   it('prunes steps when an element is hidden from the view', () => {

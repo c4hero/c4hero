@@ -28,6 +28,7 @@ import type {
 } from '@/types/model'
 import { IDENTIFIER_PATTERN, dslIdentifierForm } from '@/lib/identifier'
 import { normalizeElementStatus } from '@/lib/elementStatus'
+import { walkDeploymentNodes } from '@/lib/deployment'
 import { normalizeIncludePath } from './includeResolver'
 import { representable, roundTripped } from './encoding'
 import { enclosingSystems, exclusionMatches, hierarchyGuard, wildcardElements } from './wildcard'
@@ -1662,12 +1663,22 @@ class SerializerContext {
         const shown = new Set(view.elements.map(e => e.id))
         const seen = new Set<string>()
         const steps: string[][] = []
+        let nodeIds: Set<string> | undefined
+        if (view.type === 'deployment') {
+            nodeIds = new Set<string>()
+            for (const env of this.workspace.model.deploymentEnvironments ?? []) {
+                walkDeploymentNodes(env, node => { nodeIds!.add(node.id) })
+            }
+        }
         for (const step of view.animation) {
             const kept = step.filter(id => {
                 if (seen.has(id) || !this.idToVar.has(id) || !(hasWildcard || shown.has(id))) return false
                 seen.add(id)
                 return true
             })
+            // Structurizr rejects a deployment step that names only
+            // deployment nodes: it needs an instance or infrastructure node.
+            if (nodeIds && kept.every(id => nodeIds.has(id))) continue
             if (kept.length > 0) steps.push(kept)
         }
         if (steps.length === 0) return
