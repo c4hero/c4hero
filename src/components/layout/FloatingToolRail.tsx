@@ -18,7 +18,7 @@ import {
   Lock,
   LockOpen,
   Play,
-  Layers,
+  Blocks,
 } from 'lucide-react'
 import { buildPlaybackFrames } from '@/lib/flowPlayback'
 import { buildUpElementNames, starterAnimationSteps } from '@/lib/buildUpPlayback'
@@ -320,7 +320,7 @@ export default function FloatingToolRail() {
         <div style={{ position: 'relative' }}>
           <RailBtn
             ref={buildUpBtnRef}
-            icon={<Layers size={16} />}
+            icon={<Blocks size={16} />}
             label={flowPlaybackActive ? 'Exit build-up' : 'Build up view'}
             title={buildUpTitle}
             disabled={!flowPlaybackActive && !hasAnimationSteps && !canAddStarter}

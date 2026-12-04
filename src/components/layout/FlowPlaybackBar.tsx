@@ -5,7 +5,7 @@ import {
   ChevronRight,
   CornerUpLeft,
   GitFork,
-  Layers,
+  Blocks,
   MoreHorizontal,
   Pause,
   Play,
@@ -232,7 +232,7 @@ export default function FlowPlaybackBar() {
               flexShrink: 0,
             }}
           >
-            <Layers size={12} aria-hidden="true" />
+            <Blocks size={12} aria-hidden="true" />
             Build-up
           </span>
         )}
