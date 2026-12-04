@@ -7,6 +7,7 @@
  * bytes) is what proves no write happened at all, the in-test equivalent of
  * an unchanged mtime.
  */
+import { useEffect, useRef } from 'react'
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest'
 import { act, cleanup, render } from '@testing-library/react'
 import { setDirHandle } from '@/lib/folderIO'
@@ -34,6 +35,24 @@ const NON_CANONICAL = `workspace   "Shop"   {
 let rig: ReturnType<typeof makeCountingDirHandle>
 
 function Harness() { useAutoSave(); return null }
+
+/** Stands in for the canvas: saves the opened view's computed layout from a
+ *  child effect, which React runs before the autosave hook's own effect in
+ *  the same commit as the load. */
+function LayoutSyncOnOpen() {
+  const workspace = useWorkspaceStore((s) => s.workspace)
+  const synced = useRef(false)
+  useEffect(() => {
+    if (!workspace || synced.current) return
+    synced.current = true
+    const view = workspace.views.systemContextViews[0]
+    const updates = new Map(view.elements.map((e, i) => [e.id, { x: i * 100, y: 0 }]))
+    useWorkspaceStore.getState().syncAutoLayoutPositions(view.key, updates)
+  }, [workspace])
+  return null
+}
+
+function HarnessWithCanvas() { useAutoSave(); return <LayoutSyncOnOpen /> }
 
 async function advance(ms: number) {
   await act(async () => { await vi.advanceTimersByTimeAsync(ms) })
@@ -217,5 +236,16 @@ describe('a workspace with no sidecar', () => {
     // the auto-layout computed are not persisted, by design, and are derived
     // again on every open. So the first edit adds no layout entries here.
     expect(JSON.parse(rig.content['shop.c4hero.json'])).toEqual({ version: 1, views: {} })
+  })
+
+  it('does not count a layout the canvas saves in the same commit as the load', async () => {
+    rig = makeCountingDirHandle({ 'shop.dsl': NON_CANONICAL })
+    await setDirHandle(rig.dir)
+    render(<HarnessWithCanvas />)
+    open()
+    expect(useWorkspaceStore.getState().workspace!.views.systemContextViews[0].elements[1].x).toBe(100)
+    await settle()
+    expect(rig.opened['shop.dsl']).toBeUndefined()
+    expect(rig.opened['shop.c4hero.json']).toBeUndefined()
   })
 })

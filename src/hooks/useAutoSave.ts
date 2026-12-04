@@ -28,7 +28,12 @@ export function useAutoSave() {
     // good. Undo can later hand back the very object that was loaded, while the
     // DSL on disk already holds the edit, so identity alone would then wrongly
     // skip the write that reverts it (TEA-355).
-    if (useWorkspaceStore.getState().loadedWorkspaceRef !== workspace) {
+    // Compare against the store's current workspace, not this render's closure:
+    // a child effect (the canvas layout sync) can run first in the same commit
+    // and move both the workspace and the loaded reference to a new object,
+    // which a stale `workspace` would wrongly read as an edit.
+    const latest = useWorkspaceStore.getState()
+    if (latest.loadedWorkspaceRef && latest.loadedWorkspaceRef !== latest.workspace) {
       useWorkspaceStore.setState({ loadedWorkspaceRef: null })
     }
 
