@@ -142,7 +142,9 @@ function expandWildcard(model: Model, view: View): ElementInView[] {
 export function isRelationshipRule(raw: string): boolean {
     let text = raw.trim()
     if (text.length >= 2 && text.startsWith('"') && text.endsWith('"')) text = text.slice(1, -1).trim()
-    if (text.toLowerCase().startsWith('relationship')) return true
+    // `relationship.tag==x`, `relationship==*`: not an element identifier
+    // that merely starts with the word (`relationshipApi->`).
+    if (/^relationship(?:\.|[=!]=)/i.test(text)) return true
     if (text.toLowerCase().startsWith('element==')) text = text.slice(9).trim()
     if (text.startsWith('->')) text = text.slice(2)
     if (text.endsWith('->')) text = text.slice(0, -2)

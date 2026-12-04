@@ -224,6 +224,47 @@ describe('include expressions through parse and save', () => {
     expect(viewBody(serializeDSL(ws))).toEqual(['include element.tag==Database', 'animation {', 'db'])
   })
 
+  it('reads the plural type names c4hero always accepted, and no inherited key as a type', () => {
+    const ws = parsed()
+    const view = ws.views.containerViews[0]
+    expect(evaluateRule(ws.model, view, 'element.type==containers')).toEqual(evaluateRule(ws.model, view, 'element.type==Container'))
+    expect(evaluateRule(ws.model, view, 'element.type==people')).toEqual(evaluateRule(ws.model, view, 'element.type==Person'))
+    expect(evaluateRule(ws.model, view, 'element.type==constructor')).toBeNull()
+  })
+
+  it('reads owner and status properties, and an identifier that starts with "relationship"', () => {
+    const { workspace: ws, errors } = parseDSL(`workspace {
+    model {
+        shop = softwareSystem "Shop" {
+            relationshipApi = container "Rel API" {
+                properties {
+                    owner "Team A"
+                    c4hero.status live
+                }
+            }
+            db = container "DB"
+        }
+        relationshipApi -> db "Reads"
+    }
+    views {
+        container shop "owned" {
+            include "element.properties[owner]==Team A"
+        }
+        container shop "live" {
+            include element.properties[c4hero.status]==live
+        }
+        container shop "out" {
+            include relationshipApi->
+        }
+    }
+}`)
+    expect(errors).toEqual([])
+    const shown = (key: string) => ws.views.containerViews.find(v => v.key === key)!.elements.map(e => e.id).sort()
+    expect(shown('owned')).toEqual(['relationshipApi'])
+    expect(shown('live')).toEqual(['relationshipApi'])
+    expect(shown('out')).toEqual(['db', 'relationshipApi'])
+  })
+
   it('renames a tag in a rule to a name with a dollar sign, as typed', () => {
     expect(renameTagInRule('element.tag==Zed', 'Zed', 'Data$&Store')).toBe('element.tag==Data$&Store')
     expect(renameTagInRule('element.tag==Zed,Core', 'Zed', "$'x")).toBe("element.tag==$'x,Core")

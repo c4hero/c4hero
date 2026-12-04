@@ -1858,6 +1858,27 @@ class SerializerContext {
         this.emit(parts.join(' '))
     }
 
+    /** The view's rule lines, in the order they were written: `include *`
+     *  and each include rule, with each exclude rule before the ones it
+     *  precedes. A relationship exclude after every include is `trailing`, for
+     *  the very end of the view. A rule names elements by their DSL
+     *  identifier, as every other line does. */
+    private ruleLines(view: View): { inOrder: string[]; trailing: string[] } {
+        const word = (raw: string) => mapRuleIdentifiers(raw, ref => this.idToVar.get(ref))
+        const statements = ruleStatements(view)
+        // After the last include, nothing is left for an exclude to hide.
+        const lastInclude = statements.reduce((last, statement, at) => (statement.kind === 'exclude' ? last : at), -1)
+        const inOrder: string[] = []
+        const trailing: string[] = []
+        statements.forEach((statement, at) => {
+            if (statement.kind === 'all') inOrder.push('include *')
+            else if (statement.kind === 'include') inOrder.push(`include ${word(statement.raw)}`)
+            else if (at > lastInclude && isRelationshipRule(statement.raw)) trailing.push(`exclude ${word(statement.raw)}`)
+            else inOrder.push(`exclude ${word(statement.raw)}`)
+        })
+        return { inOrder, trailing }
+    }
+
     /** The include and exclude lines of a view with rules: `include *` and
      *  include expressions. Each rule is written back as written (the
      *  wildcard as `*`), so elements added to the model later still reach
@@ -1883,27 +1904,6 @@ class SerializerContext {
      *  Statements apply in order, so the excludes come before the includes
      *  after the wildcard: hiding a container makes room for one of its
      *  components. */
-    /** The view's rule lines, in the order they were written: `include *`
-     *  and each include rule, with each exclude rule before the ones it
-     *  precedes. A relationship exclude after every include is `trailing`, for
-     *  the very end of the view. A rule names elements by their DSL
-     *  identifier, as every other line does. */
-    private ruleLines(view: View): { inOrder: string[]; trailing: string[] } {
-        const word = (raw: string) => mapRuleIdentifiers(raw, ref => this.idToVar.get(ref))
-        const statements = ruleStatements(view)
-        // After the last include, nothing is left for an exclude to hide.
-        const lastInclude = statements.reduce((last, statement, at) => (statement.kind === 'exclude' ? last : at), -1)
-        const inOrder: string[] = []
-        const trailing: string[] = []
-        statements.forEach((statement, at) => {
-            if (statement.kind === 'all') inOrder.push('include *')
-            else if (statement.kind === 'include') inOrder.push(`include ${word(statement.raw)}`)
-            else if (at > lastInclude && isRelationshipRule(statement.raw)) trailing.push(`exclude ${word(statement.raw)}`)
-            else inOrder.push(`exclude ${word(statement.raw)}`)
-        })
-        return { inOrder, trailing }
-    }
-
     private serializeRuleIncludes(view: View, ruleLines: string[]): void {
         const expanded = ruleElements(this.wildcardModel, view)
         const expandedIds = new Set(expanded)

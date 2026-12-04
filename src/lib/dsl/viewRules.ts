@@ -144,7 +144,7 @@ export function ruleIdentifiers(text: string): { ref: string; start: number }[] 
         // `relationship.source==api`: that element.
         const ref = text.slice(lead + endpoint.length).trim()
         if (ref && ref !== '*' && !/\s/.test(ref)) out.push({ ref, start: lead + endpoint.length })
-    } else if (lower.startsWith('relationship')) {
+    } else if (/^relationship(?:\.|[=!]=)/.test(lower)) {
         // `relationship.tag==x` and the like name no element.
     } else if (isRelationshipRule(text)) {
         // `source -> destination`: each end an identifier, `*` or an
@@ -228,14 +228,19 @@ function couplings(ctx: RuleContext, id: string, direction: 'in' | 'out'): strin
     return out
 }
 
-const TYPE_NAMES: Record<string, ModelElement['type'] | null> = {
-    person: 'person',
-    softwaresystem: 'softwareSystem',
-    container: 'container',
-    component: 'component',
+const TYPE_NAMES = new Map<string, ModelElement['type'] | null>([
+    ['person', 'person'],
+    ['softwaresystem', 'softwareSystem'],
+    ['container', 'container'],
+    ['component', 'component'],
+    // Not Structurizr's names, but c4hero has always read them.
+    ['people', 'person'],
+    ['softwaresystems', 'softwareSystem'],
+    ['containers', 'container'],
+    ['components', 'component'],
     // Valid in Structurizr, but c4hero models no custom elements.
-    custom: null,
-}
+    ['custom', null],
+])
 
 /** The tags Structurizr reads for an element from the file c4hero writes:
  *  a person or software system keeps externality in `location`, which a
@@ -252,6 +257,15 @@ const tagList = (list: string) => list.split(',').map((t) => t.trim()).filter(Bo
 function hasAllTags(element: ModelElement, tags: string[]): boolean {
     const own = tagsOf(element)
     return tags.every((t) => own.includes(t))
+}
+
+/** An element's property as Structurizr reads it from the saved file: `owner`
+ *  and `c4hero.status` are hoisted into fields on parse (and written back as
+ *  properties on save), so they are not in `properties` here. */
+function propertyOf(element: ModelElement, name: string): string | undefined {
+    if (name === 'owner' && element.owner !== undefined) return element.owner
+    if (name === 'c4hero.status' && element.status !== undefined) return element.status
+    return element.properties[name]
 }
 
 const technologyOf = (e: ModelElement): string | undefined | null =>
@@ -290,7 +304,7 @@ function evaluateSimple(ctx: RuleContext, expr: string): string[] | null {
         return [...new Set(out)]
     }
     if (lower.startsWith('element.type==')) {
-        const type = TYPE_NAMES[e.slice(14).trim().toLowerCase()]
+        const type = TYPE_NAMES.get(e.slice(14).trim().toLowerCase())
         if (type === undefined) return null
         return type === null ? [] : elements.filter((x) => x.type === type).map((x) => x.id)
     }
@@ -317,7 +331,7 @@ function evaluateSimple(ctx: RuleContext, expr: string): string[] | null {
     const property = /^element\.properties\[(.*)]==(.*)$/i.exec(e)
     if (property) {
         const [, name, value] = property
-        return elements.filter((x) => x.properties[name] === value).map((x) => x.id)
+        return elements.filter((x) => propertyOf(x, name) === value).map((x) => x.id)
     }
     // `element!=`, relationship expressions and anything else.
     return null

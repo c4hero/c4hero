@@ -2,7 +2,7 @@ import { useMemo, useState } from 'react'
 import { Plus, Snowflake, X } from 'lucide-react'
 import { useWorkspaceStore } from '@/store/workspace'
 import type { View, Workspace } from '@/types/model'
-import { evaluateRule, hasViewRules, isExpression, ruleText } from '@/lib/dsl/viewRules'
+import { evaluateRule, hasViewRules, isExpression, ruleContext, ruleText } from '@/lib/dsl/viewRules'
 import { wildcardElements } from '@/lib/dsl/wildcard'
 
 /** A rule that would bring in more elements than this asks first. */
@@ -18,9 +18,11 @@ interface RuleChip {
 
 function ruleChips(ws: Workspace, view: View): RuleChip[] {
   const chips: RuleChip[] = []
+  // One context serves every rule of the view.
+  const ctx = ruleContext(ws.model)
   if (view.includeAll) chips.push({ raw: '*', exclude: false, count: wildcardElements(ws.model, view).length })
-  for (const raw of view.includeRules ?? []) chips.push({ raw, exclude: false, count: evaluateRule(ws.model, view, raw)?.length ?? null })
-  for (const raw of view.excludeRules ?? []) chips.push({ raw, exclude: true, count: evaluateRule(ws.model, view, raw)?.length ?? null })
+  for (const raw of view.includeRules ?? []) chips.push({ raw, exclude: false, count: evaluateRule(ws.model, view, raw, ctx)?.length ?? null })
+  for (const raw of view.excludeRules ?? []) chips.push({ raw, exclude: true, count: evaluateRule(ws.model, view, raw, ctx)?.length ?? null })
   return chips
 }
 
