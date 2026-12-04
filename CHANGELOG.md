@@ -20,6 +20,17 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
   after you change something, and the sidecar appears on your first edit or node
   move (TEA-355).
 
+- **New elements land next to what they connect to, and boundaries stay tidy.**
+  When an element joins a view that is already laid out, everything already on
+  the canvas stays exactly where it is, and the new element goes where a fresh
+  layout would put it beside its neighbour — or the closest free spot if that
+  one is taken. It no longer lands far away, on top of another system's
+  boundary, or inside a box it does not belong to, and its own boundary grows
+  without running into others. Re-arranging around locked elements follows the
+  same rule. Deployment views now lay out nested deployment nodes as nested
+  boxes, so a region, its tiers and their nodes no longer overlap each other.
+  Auto-arrange still lays out the whole view afresh (TEA-66).
+
 ## [0.10.0] - 2026-12-04
 
 ### Added
@@ -93,19 +104,6 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 - **Escape closes the Auto-arrange menu and nothing else.** With the tool
   rail's Auto-arrange menu open, Escape also went back to the previous view,
   or cleared the selection. It now only closes the menu (TEA-412).
-
-### Fixed
-
-- **New elements land next to what they connect to, and boundaries stay tidy.**
-  When an element joins a view that is already laid out, everything already on
-  the canvas stays exactly where it is, and the new element goes where a fresh
-  layout would put it beside its neighbour — or the closest free spot if that
-  one is taken. It no longer lands far away, on top of another system's
-  boundary, or inside a box it does not belong to, and its own boundary grows
-  without running into others. Re-arranging around locked elements follows the
-  same rule. Deployment views now lay out nested deployment nodes as nested
-  boxes, so a region, its tiers and their nodes no longer overlap each other.
-  Auto-arrange still lays out the whole view afresh (TEA-66).
 
 ## [0.9.0] - 2026-12-02
 
