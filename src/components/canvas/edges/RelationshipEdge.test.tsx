@@ -3,6 +3,8 @@ import { Position } from '@xyflow/react'
 import RelationshipEdge from './RelationshipEdge'
 import { markerIdSuffix } from './edgeMarkers'
 import { getEdgeLabelDensity, truncateEdgeLabel } from './relationshipEdgeLabels'
+import { resolveRelationshipStyle } from '@/lib/relationshipStyles'
+import type { RelationshipStyle } from '@/types/model'
 
 vi.mock('@xyflow/react', async () => {
   const actual = await vi.importActual<typeof import('@xyflow/react')>('@xyflow/react')
@@ -160,9 +162,12 @@ describe('RelationshipEdge markers', () => {
 
 describe('RelationshipEdge lifecycle status', () => {
   function renderStatusEdge(
-    relPatch: Partial<typeof relationship> & { status?: string; description?: string; technology?: string } = {},
-    relStyle?: { tag: string; dashed?: boolean; opacity?: number },
+    relPatch: Partial<Omit<typeof relationship, 'tags'>> & { status?: string; description?: string; technology?: string; tags?: string[] } = {},
+    styles: RelationshipStyle[] = [],
   ) {
+    const rel = { ...relationship, description: 'Calls API', technology: 'HTTPS', ...relPatch }
+    // The builder resolves the style (resolveRelationshipStyle); mirror it.
+    const relStyle = resolveRelationshipStyle(rel, styles)
     return render(
       <svg>
         <RelationshipEdge
@@ -175,12 +180,7 @@ describe('RelationshipEdge lifecycle status', () => {
           targetPosition={Position.Left}
           selected={false}
           data={{
-            relationship: {
-              ...relationship,
-              description: 'Calls API',
-              technology: 'HTTPS',
-              ...relPatch,
-            },
+            relationship: rel,
             relationshipStyle: relStyle,
           }}
         />
@@ -218,7 +218,13 @@ describe('RelationshipEdge lifecycle status', () => {
     expect(screen.getByTestId('edge-status').style.strokeDasharray).not.toBe('')
     planned.unmount()
 
-    const plannedSolidOverride = renderStatusEdge({ status: 'Planned' }, { tag: 'Relationship', dashed: false })
+    // A workspace-wide default does not erase the Planned dash...
+    const plannedBaseSolid = renderStatusEdge({ status: 'Planned' }, [{ tag: 'Relationship', dashed: false }])
+    expect(screen.getByTestId('edge-status').style.strokeDasharray).not.toBe('')
+    plannedBaseSolid.unmount()
+
+    // ...but a style on the relationship's own tag does.
+    const plannedSolidOverride = renderStatusEdge({ status: 'Planned', tags: ['Relationship', 'Legacy'] }, [{ tag: 'Legacy', dashed: false }])
     expect(screen.getByTestId('edge-status').style.strokeDasharray).toBe('')
     plannedSolidOverride.unmount()
 
@@ -231,7 +237,8 @@ describe('RelationshipEdge lifecycle status', () => {
     expect(screen.getByText('Calls API').style.textDecoration).toBe('line-through')
     removed.unmount()
 
-    renderStatusEdge({ status: 'Removed' }, { tag: 'Relationship', opacity: 0.9 })
+    // Structurizr opacity is 0-100; a tag style replaces the status fade.
+    renderStatusEdge({ status: 'Removed', tags: ['Relationship', 'Legacy'] }, [{ tag: 'Legacy', opacity: 90 }])
     expect(Number(screen.getByTestId('edge-status').style.opacity)).toBeCloseTo(0.9)
   })
 
@@ -240,5 +247,63 @@ describe('RelationshipEdge lifecycle status', () => {
     const hoverPath = container.querySelector('path[stroke="transparent"]') as SVGPathElement
     fireEvent.mouseEnter(hoverPath)
     expect(screen.getByText('Proposed')).toBeTruthy()
+  })
+})
+
+describe('RelationshipEdge tag styles', () => {
+  function renderStyled(style: RelationshipStyle | undefined, selected = false) {
+    return render(
+      <svg>
+        <RelationshipEdge
+          id="edge-styled"
+          sourceX={0}
+          sourceY={0}
+          targetX={240}
+          targetY={0}
+          sourcePosition={Position.Right}
+          targetPosition={Position.Left}
+          selected={selected}
+          data={{
+            relationship: { ...relationship, description: 'Calls API', technology: 'HTTPS' },
+            relationshipStyle: style,
+          }}
+        />
+      </svg>,
+    )
+  }
+
+  it('draws color, thickness, dash and opacity from the resolved style', () => {
+    renderStyled({ tag: 'Sync', color: '#ff0000', thickness: 4, dashed: true, opacity: 50 })
+    const line = screen.getByTestId('edge-styled')
+    expect(line.style.stroke).toBe('rgb(255, 0, 0)')
+    expect(line.style.strokeWidth).toBe('4')
+    expect(line.style.strokeDasharray).not.toBe('')
+    expect(Number(line.style.opacity)).toBeCloseTo(0.5)
+  })
+
+  it('falls back to the default width for a thickness that is not above zero', () => {
+    renderStyled({ tag: 'Sync', thickness: 0 })
+    expect(screen.getByTestId('edge-styled').style.strokeWidth).toBe('1.5')
+  })
+
+  it('stays solid at the default width without a style', () => {
+    renderStyled(undefined)
+    const line = screen.getByTestId('edge-styled')
+    expect(line.style.strokeDasharray).toBe('')
+    expect(line.style.strokeWidth).toBe('1.5')
+    expect(Number(line.style.opacity)).toBe(1)
+  })
+
+  it('colours and sizes the description label like the line', () => {
+    renderStyled({ tag: 'Sync', color: '#00ff00', fontSize: 16 })
+    const label = screen.getByText('Calls API')
+    expect(label.style.color).toBe('rgb(0, 255, 0)')
+    expect(label.style.fontSize).toBe('16px')
+  })
+
+  it('lets the selection highlight win over the style colour', () => {
+    renderStyled({ tag: 'Sync', color: '#ff0000', thickness: 4 }, true)
+    const line = screen.getByTestId('edge-styled')
+    expect(line.style.stroke).toBe('var(--canvas-selection, var(--color-accent))')
   })
 })

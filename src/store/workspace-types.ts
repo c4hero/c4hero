@@ -344,6 +344,9 @@ export interface WorkspaceState extends UndoState {
   dismissClearedHighlightFiltersHint: () => void
   updateElementStyle: (style: import('@/types/model').ElementStyle) => void
   removeElementStyle: (tag: string) => void
+  /** Find-or-create the relationship style for `style.tag` and merge in the patch. */
+  updateRelationshipStyle: (style: import('@/types/model').RelationshipStyle) => void
+  removeRelationshipStyle: (tag: string) => void
   renameTag: (oldTag: string, newTag: string) => void
   removeTagGlobal: (tag: string) => void
   toggleMinimap: () => void
