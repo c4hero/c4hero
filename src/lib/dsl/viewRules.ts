@@ -195,7 +195,7 @@ export function renameTagInRule(raw: string, oldTag: string, newTag: string): st
     const quoted = raw !== ruleText(raw)
     const text = ruleText(raw).replace(
         /((?:element|relationship)\.tag(?:==|!=))(.*?)(?=\s&&|\s\|\||->|$)/gi,
-        (_, head: string, list: string) => head + list.split(',').map((t) => (t.trim() === oldTag ? t.replace(oldTag, newTag) : t)).join(','),
+        (_, head: string, list: string) => head + list.split(',').map((t) => (t.trim() === oldTag ? t.replace(oldTag, () => newTag) : t)).join(','),
     )
     if (text === ruleText(raw)) return raw
     return quoted ? `"${text}"` : asWord(text)

@@ -6,7 +6,7 @@ import { describe, it, expect } from 'vitest'
 import { parseDSL, serializeDSL } from '@/lib/dsl'
 import { lex } from './lexer'
 import type { View, Workspace } from '@/types/model'
-import { evaluateRule, isExpression, renameInRule, ruleElements, ruleIdentifiers, ruleText } from './viewRules'
+import { evaluateRule, isExpression, renameInRule, renameTagInRule, ruleElements, ruleIdentifiers, ruleText } from './viewRules'
 
 const DSL = `workspace {
     model {
@@ -222,5 +222,10 @@ describe('include expressions through parse and save', () => {
     expect(ws.views.containerViews[0].animation).toEqual([['db']])
     // (viewBody stops at the animation block's closing brace.)
     expect(viewBody(serializeDSL(ws))).toEqual(['include element.tag==Database', 'animation {', 'db'])
+  })
+
+  it('renames a tag in a rule to a name with a dollar sign, as typed', () => {
+    expect(renameTagInRule('element.tag==Zed', 'Zed', 'Data$&Store')).toBe('element.tag==Data$&Store')
+    expect(renameTagInRule('element.tag==Zed,Core', 'Zed', "$'x")).toBe("element.tag==$'x,Core")
   })
 })

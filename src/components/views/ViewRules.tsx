@@ -57,7 +57,7 @@ export default function ViewRules({ view, startAdding = false, onCancel }: {
   view: View
   /** Open with the field to add a rule showing. */
   startAdding?: boolean
-  /** Called when the field is closed without adding a rule. */
+  /** Called when the field is closed, with or without adding a rule. */
   onCancel?: () => void
 }) {
   const workspace = useWorkspaceStore((s) => s.workspace)
@@ -87,6 +87,8 @@ export default function ViewRules({ view, startAdding = false, onCancel }: {
     setDraft('')
     setAdding(false)
     setConfirmLarge(null)
+    // The field is closed either way: the parent must not reopen it later.
+    onCancel?.()
   }
 
   const listId = `view-rule-suggestions-${view.key}`
