@@ -123,7 +123,7 @@ export default function FloatingTopPill() {
       sidecarJson: file.sidecarJson,
       readInclude: readDSLFileAt,
     })
-    loadWorkspace(workspace)
+    loadWorkspace(workspace, { fromDisk: true })
     useWorkspaceStore.getState().setActiveWorkspaceFilename(filename)
   }, [loadWorkspace])
 

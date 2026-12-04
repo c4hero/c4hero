@@ -131,7 +131,7 @@ const GLOBAL_SHORTCUTS: Record<string, KeyHandler> = {
         sidecarJson: file.sidecarJson,
       })
       if (errors.length > 0) log.warn('DSL parse warnings', errors)
-      store.loadWorkspace(workspace)
+      store.loadWorkspace(workspace, { fromDisk: true })
     })
   },
   'p': (store) => {

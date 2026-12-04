@@ -7,6 +7,19 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ## [Unreleased]
 
+### Fixed
+
+- **Opening a workspace no longer rewrites its DSL file.** Loading a workspace,
+  or reloading it after the file changed on disk, used to trigger an autosave
+  that wrote the freshly parsed model back over the source, normalising any
+  hand-written formatting. Until you edit, the DSL file (and any `!include`d
+  fragments) is now left untouched, bytes and modification time. A node drag or
+  model edit, even one made within a second of opening, is still saved, and
+  crash recovery still updates. Opening also no longer creates a missing
+  `.c4hero.json` layout sidecar, or rewrites an existing one: c4hero only writes
+  after you change something, and the sidecar appears on your first edit or node
+  move (TEA-355).
+
 ## [0.10.0] - 2026-12-04
 
 ### Added
