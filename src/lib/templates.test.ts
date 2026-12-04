@@ -8,6 +8,7 @@ import {
 } from './templates'
 import { serializeDSL, parseDSL } from '@/lib/dsl'
 import { buildFlowFrames } from '@/lib/flowPlayback'
+import { buildBuildUpFrames } from '@/lib/buildUpPlayback'
 
 // ---------------------------------------------------------------------------
 // Helpers
@@ -232,6 +233,19 @@ describe('template dynamic views', () => {
     const pick = (v: typeof ws.views.dynamicViews[number]) =>
       v.relationships.map(r => [r.sourceId, r.destinationId, r.order, !!r.response, r.description])
     expect(pick(workspace!.views.dynamicViews[0])).toEqual(pick(ws.views.dynamicViews[0]))
+  })
+})
+
+describe('template animation build-up (TEA-412)', () => {
+  it('Microservices builds its container view up in four steps that survive a DSL round trip', () => {
+    const ws = createMicroservicesTemplate()
+    const view = ws.views.containerViews[0]
+    const frames = buildBuildUpFrames(ws, view)
+    expect(frames.map(f => f.addedNames.length)).toEqual([2, 3, 2, 1])
+    expect(frames.at(-1)!.visibleIds.size).toBe(view.elements.length)
+    const { workspace, errors } = parseDSL(serializeDSL(ws))
+    expect(errors).toEqual([])
+    expect(workspace!.views.containerViews[0].animation).toEqual(view.animation)
   })
 })
 

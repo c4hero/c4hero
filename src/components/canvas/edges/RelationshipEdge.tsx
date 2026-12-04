@@ -36,6 +36,9 @@ interface RelationshipEdgeData {
   highlighted?: boolean
   /** Dynamic view Flow Playback state when playback is active. */
   playbackState?: PlaybackElementState
+  /** Static-view build-up: the step being shown completes this arrow, so its
+   *  label fades in with it (TEA-412). */
+  buildUpNew?: boolean
   /** Dynamic views: a response step travelling back over a relationship. It
    *  gets its own curved lane, a dotted line and an open arrowhead so it never
    *  sits on top of the request it answers. */
@@ -318,6 +321,7 @@ function RelationshipEdge({
             data-relationship-technology={relationship?.technology ?? ''}
             data-relationship-status={status ?? undefined}
             data-playback-state={playbackState}
+            data-build-new={data?.buildUpNew ? '' : undefined}
             style={{
               position: 'absolute',
               transform: `translate(-50%, -50%) translate(${labelX}px, ${labelY}px) scale(${semanticScale})`,

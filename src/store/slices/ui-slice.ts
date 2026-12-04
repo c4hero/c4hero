@@ -4,7 +4,7 @@ import type { WorkspaceState } from '../workspace-types'
 import { pushUndoSnapshot } from '../internals'
 import { readString, writeString } from '@/lib/safeStorage'
 import { findViewHelper } from '../workspace-helpers'
-import { buildFlowFrames, DEFAULT_FLOW_PLAYBACK_SPEED_MS } from '@/lib/flowPlayback'
+import { buildPlaybackFrames, DEFAULT_FLOW_PLAYBACK_SPEED_MS } from '@/lib/flowPlayback'
 
 const WATCH_DISK_KEY = 'c4hero_watch_disk'
 
@@ -12,6 +12,14 @@ const WATCH_DISK_KEY = 'c4hero_watch_disk'
 let batchBaseWs: Workspace | null = null
 let batchRedo: Workspace[] = []
 let batchUndo: Workspace[] = []
+
+/** Playback draws on the Diagram, not inside Zoom's cards: starting it on a
+ *  view that has something to play leaves Zoom first. */
+function leaveZoomToPlay(get: () => WorkspaceState) {
+  const s = get()
+  if (s.rendererMode !== 'zoom' || !s.workspace || !s.activeViewKey) return
+  if (buildPlaybackFrames(s.workspace, findViewHelper(s.workspace, s.activeViewKey)).length > 0) s.setRendererMode('diagram')
+}
 
 /** Pure UI state: panel/dialog open flags, canvas-mode toggles, and the
  *  pending-delete confirmation. Holds no workspace data. */
@@ -187,10 +195,10 @@ export const createUiSlice: StateCreator<
   }),
   cancelDelete: () => set({ pendingDelete: null }),
 
-  startFlowPlayback: (frameIndex = 0, autoPlay = false) => set((s) => {
+  startFlowPlayback: (frameIndex = 0, autoPlay = false) => { leaveZoomToPlay(get); set((s) => {
     if (!s.workspace || !s.activeViewKey) return
     const view = findViewHelper(s.workspace, s.activeViewKey)
-    const frames = buildFlowFrames(s.workspace, view)
+    const frames = buildPlaybackFrames(s.workspace, view)
     if (frames.length === 0) return
     const clamped = Math.max(0, Math.min(frameIndex, frames.length - 1))
     s.flowPlaybackActive = true
@@ -198,7 +206,7 @@ export const createUiSlice: StateCreator<
     s.flowPlaybackPlaying = autoPlay && frames.length > 1
     s.highlighterOpenFacet = null
     s.commandPaletteOpen = false
-  }),
+  }) },
   stopFlowPlayback: () => set((s) => {
     s.flowPlaybackActive = false
     s.flowPlaybackPlaying = false
@@ -207,7 +215,7 @@ export const createUiSlice: StateCreator<
   setFlowPlaybackFrame: (frameIndex) => set((s) => {
     if (!s.workspace || !s.activeViewKey) return
     const view = findViewHelper(s.workspace, s.activeViewKey)
-    const frames = buildFlowFrames(s.workspace, view)
+    const frames = buildPlaybackFrames(s.workspace, view)
     if (frames.length === 0) return
     s.flowPlaybackActive = true
     s.flowPlaybackFrameIndex = Math.max(0, Math.min(frameIndex, frames.length - 1))
@@ -217,10 +225,10 @@ export const createUiSlice: StateCreator<
     if (!s.flowPlaybackActive) return
     s.flowPlaybackPlaying = playing
   }),
-  toggleFlowPlaybackPlaying: () => set((s) => {
+  toggleFlowPlaybackPlaying: () => { if (!get().flowPlaybackActive) leaveZoomToPlay(get); set((s) => {
     if (!s.workspace || !s.activeViewKey) return
     const view = findViewHelper(s.workspace, s.activeViewKey)
-    const frames = buildFlowFrames(s.workspace, view)
+    const frames = buildPlaybackFrames(s.workspace, view)
     if (frames.length === 0) return
     if (!s.flowPlaybackActive) {
       s.flowPlaybackActive = true
@@ -239,11 +247,11 @@ export const createUiSlice: StateCreator<
       }
       s.flowPlaybackPlaying = frames.length > 1
     }
-  }),
-  nextFlowPlaybackFrame: (fromTimer = false) => set((s) => {
+  }) },
+  nextFlowPlaybackFrame: (fromTimer = false) => { if (!get().flowPlaybackActive) leaveZoomToPlay(get); set((s) => {
     if (!s.workspace || !s.activeViewKey) return
     const view = findViewHelper(s.workspace, s.activeViewKey)
-    const frames = buildFlowFrames(s.workspace, view)
+    const frames = buildPlaybackFrames(s.workspace, view)
     if (frames.length === 0) return
     if (!s.flowPlaybackActive) {
       s.flowPlaybackActive = true
@@ -259,7 +267,7 @@ export const createUiSlice: StateCreator<
     } else {
       s.flowPlaybackPlaying = false
     }
-  }),
+  }) },
   prevFlowPlaybackFrame: () => set((s) => {
     if (!s.flowPlaybackActive) return
     s.flowPlaybackPlaying = false

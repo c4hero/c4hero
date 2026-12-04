@@ -295,6 +295,12 @@ export interface View {
    *  next to the wildcard. Each is written back while it is shown, even when
    *  the wildcard would add it too (#230). */
   includedElementIds?: string[]
+  /** `animation` steps of a static or deployment view, in file order. Each
+   *  step lists the element ids that appear in it; later steps add to
+   *  earlier ones. An element is named in one step only. A save writes the
+   *  block back, leaving out elements the view no longer shows, and a step
+   *  left empty is dropped (TEA-411). Not used by dynamic views. */
+  animation?: string[][]
   autoLayout?: AutoLayout
 }
 
