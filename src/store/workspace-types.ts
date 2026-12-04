@@ -309,6 +309,11 @@ export interface WorkspaceState extends UndoState {
   /** Lock or unlock a whole view's layout: Auto-arrange and direction changes
    *  become no-ops and nothing can be dragged. Element locks are unaffected. */
   setViewLocked: (viewKey: string, locked: boolean) => void
+  /** Give a static or deployment view without `animation` steps a starter
+   *  set (people, the view's subject, its data stores, the rest), so it can
+   *  be built up. One undo step. Returns false when nothing was added: the
+   *  view already has steps, is read-only, or has too few elements (TEA-412). */
+  addStarterAnimation: (viewKey: string) => boolean
 
   // Layout epoch — increments on explicit relayout/direction change so Canvas can refit
   layoutVersion: number

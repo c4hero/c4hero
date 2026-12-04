@@ -1,4 +1,4 @@
-import { render, screen, fireEvent, waitFor } from '@testing-library/react'
+import { act, render, screen, fireEvent, waitFor } from '@testing-library/react'
 import { useWorkspaceStore } from '@/store/workspace'
 import { useAiSettingsStore } from '@/store/ai-settings'
 import { fitContentNodesToViewport } from '@/lib/fitViewport'
@@ -217,5 +217,85 @@ describe('FloatingToolRail', () => {
     fireEvent.click(screen.getByRole('button', { name: 'Canvas settings' }))
     expect(useWorkspaceStore.getState().canvasSettingsOpen).toBe(true)
     expect(screen.getByTestId('canvas-settings-dialog')).toBeTruthy()
+  })
+
+  it('plays a static view\'s own animation steps straight away (TEA-412)', () => {
+    const ws = makeWs(3)
+    ws.views.systemLandscapeViews[0].animation = [['sys0'], ['sys1', 'sys2']]
+    useWorkspaceStore.getState().loadWorkspace(ws)
+    render(<FloatingToolRail />)
+    fireEvent.click(screen.getByRole('button', { name: 'Build up view' }))
+    expect(screen.queryByRole('dialog', { name: 'Build up view' })).toBeNull()
+    expect(useWorkspaceStore.getState().flowPlaybackActive).toBe(true)
+    fireEvent.click(screen.getByRole('button', { name: 'Exit build-up' }))
+    expect(useWorkspaceStore.getState().flowPlaybackActive).toBe(false)
+  })
+
+  it('offers starter steps on a static view without any, and plays them once added (TEA-412)', () => {
+    useWorkspaceStore.getState().loadWorkspace(makeWs(3))
+    render(<FloatingToolRail />)
+    const button = screen.getByRole('button', { name: 'Build up view' })
+    expect(button.getAttribute('aria-expanded')).toBe('false')
+
+    fireEvent.click(button)
+    const dialog = screen.getByRole('dialog', { name: 'Build up view' })
+    expect(dialog.textContent).toContain('no animation steps yet')
+    // Three systems in one tier: a step each.
+    expect([...screen.getByTestId('build-up-starter-steps').querySelectorAll('[data-step-names]')].map((li) => li.textContent))
+      .toEqual(['System 0', 'System 1', 'System 2'])
+    expect(useWorkspaceStore.getState().flowPlaybackActive).toBe(false)
+
+    fireEvent.click(screen.getByRole('button', { name: 'Cancel' }))
+    expect(screen.queryByRole('dialog', { name: 'Build up view' })).toBeNull()
+    expect(useWorkspaceStore.getState().workspace!.views.systemLandscapeViews[0].animation).toBeUndefined()
+
+    fireEvent.click(screen.getByRole('button', { name: 'Build up view' }))
+    fireEvent.click(screen.getByRole('button', { name: 'Add starter steps' }))
+    expect(useWorkspaceStore.getState().workspace!.views.systemLandscapeViews[0].animation).toEqual([['sys0'], ['sys1'], ['sys2']])
+    expect(useWorkspaceStore.getState().flowPlaybackActive).toBe(true)
+    expect(screen.queryByRole('dialog', { name: 'Build up view' })).toBeNull()
+  })
+
+  it('closes the starter steps on Escape without passing the key on (TEA-412)', () => {
+    useWorkspaceStore.getState().loadWorkspace(makeWs(3))
+    render(<FloatingToolRail />)
+    const onWindow = vi.fn()
+    window.addEventListener('keydown', onWindow)
+    try {
+      fireEvent.click(screen.getByRole('button', { name: 'Build up view' }))
+      fireEvent.keyDown(screen.getByRole('dialog', { name: 'Build up view' }), { key: 'Escape' })
+      expect(screen.queryByRole('dialog', { name: 'Build up view' })).toBeNull()
+      // The app's Escape shortcut listens on window and would leave the view.
+      expect(onWindow).not.toHaveBeenCalled()
+    } finally {
+      window.removeEventListener('keydown', onWindow)
+    }
+  })
+
+  it('closes the starter steps for good once the view has steps of its own (TEA-412)', () => {
+    useWorkspaceStore.getState().loadWorkspace(makeWs(3))
+    render(<FloatingToolRail />)
+    fireEvent.click(screen.getByRole('button', { name: 'Build up view' }))
+    expect(screen.getByRole('dialog', { name: 'Build up view' })).toBeTruthy()
+
+    const withSteps = structuredClone(useWorkspaceStore.getState().workspace!)
+    withSteps.views.systemLandscapeViews[0].animation = [['sys0'], ['sys1', 'sys2']]
+    act(() => useWorkspaceStore.setState({ workspace: withSteps }))
+    expect(screen.queryByRole('dialog', { name: 'Build up view' })).toBeNull()
+    expect(screen.getByRole('button', { name: 'Build up view' }).getAttribute('aria-expanded')).toBeNull()
+
+    const withoutSteps = structuredClone(withSteps)
+    withoutSteps.views.systemLandscapeViews[0].animation = undefined
+    act(() => useWorkspaceStore.setState({ workspace: withoutSteps }))
+    expect(screen.queryByRole('dialog', { name: 'Build up view' })).toBeNull()
+    expect(screen.getByRole('button', { name: 'Build up view' }).getAttribute('aria-expanded')).toBe('false')
+  })
+
+  it('shows Build up view disabled when a view has too little to build up (TEA-412)', () => {
+    useWorkspaceStore.getState().loadWorkspace(makeWs(1))
+    render(<FloatingToolRail />)
+    const button = screen.getByRole('button', { name: 'Build up view' }) as HTMLButtonElement
+    expect(button.disabled).toBe(true)
+    expect(button.title).toMatch(/at least two elements/)
   })
 })

@@ -80,6 +80,14 @@ export function forgetWildcardLines(view: View, ids: ReadonlySet<string>): void 
   }
 }
 
+/** Drop `ids` from the view's animation steps; a step left empty goes too. */
+export function pruneAnimation(view: View, ids: ReadonlySet<string>): void {
+  if (!view.animation) return
+  const steps = view.animation.map((step) => step.filter((id) => !ids.has(id))).filter((step) => step.length > 0)
+  if (steps.length > 0) view.animation = steps
+  else delete view.animation
+}
+
 /** An element shown in a view again is no longer hidden from it on purpose. */
 export function noteShownInView(view: View, id: string): void {
   if (!view.excludedElementIds?.includes(id)) return
@@ -113,8 +121,9 @@ export function idsEnteringView(ws: Workspace, view: View, id: string): string[]
  *  wildcard adds is saved as `exclude`, and one shown only by its own
  *  `include` line loses that line. */
 export function noteHiddenFromView(ws: Workspace, view: View, ids: Iterable<string>): void {
-  if (!view.includeAll) return
   const hidden = new Set(ids)
+  pruneAnimation(view, hidden)
+  if (!view.includeAll) return
   forgetWildcardLines(view, hidden)
   const expanded = new Set(wildcardElements(ws.model, view).map((e) => e.id))
   for (const id of hidden) {
@@ -544,6 +553,7 @@ export function renameElementId(ws: Workspace, oldId: string, newId: string): { 
     }
     if (v.includedElementIds) v.includedElementIds = v.includedElementIds.map(id => (id === oldId ? newId : id))
     if (v.excludedElementIds) v.excludedElementIds = v.excludedElementIds.map(id => (id === oldId ? newId : id))
+    if (v.animation) v.animation = v.animation.map(step => step.map(id => (id === oldId ? newId : id)))
     for (const x of v.excludedRelationshipExpressions ?? []) {
       if (x.sourceId === oldId) x.sourceId = newId
       if (x.destinationId === oldId) x.destinationId = newId
@@ -1197,6 +1207,7 @@ export function cascadeDeleteElements(ws: Workspace, ids: Iterable<string>): Cas
     // element minted with the same id would inherit it.
     forgetWildcardLines(v, allDeletedIds)
     forgetExclusionsOf(v, allDeletedIds)
+    pruneAnimation(v, allDeletedIds)
     if (v.type === 'dynamic') {
       // Dynamic membership is derived from interaction steps; drop elements
       // whose every step died so they don't linger as orphan nodes (the next
