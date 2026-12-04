@@ -19,7 +19,7 @@ import { findPerspective, perspectiveColor } from '@/lib/perspectives'
 import { SHAPE_ICON_MAP } from '@/lib/nodeIcons'
 import { summaryOpacity, headerScale, OPEN_HEADER, LABEL_BELOW } from '@/lib/zoom/motion'
 import { useViewportStore } from '@xyflow/react'
-import { resolveTechIcon } from '@/lib/techIcons/registry'
+import { resolveNodeIcon } from '@/lib/nodeIcon'
 import TechIcon from '@/components/shared/TechIcon'
 import TechIconTile from './TechIconTile'
 import { useNodeTechIcon } from './useNodeTechIcon'
@@ -83,18 +83,43 @@ export default function BaseC4Node({
   // fighting the hardcoded type color. Explicit tag-style `stroke` still wins.
   const borderParts = borderStyle.split(' ')
   const borderWidth = style?.strokeWidth ?? (parseInt(borderParts[0]) || 2)
-  const borderLine = style?.border?.toLowerCase() ?? borderParts[1] ?? (isExternal ? 'dashed' : 'solid')
+  // Structurizr `border` is Solid | Dashed | Dotted; anything else is ignored
+  // rather than handed to CSS, where it would drop the whole border.
+  const styleBorder = style?.border?.trim().toLowerCase()
+  const borderLine = (styleBorder === 'solid' || styleBorder === 'dashed' || styleBorder === 'dotted' ? styleBorder : undefined)
+    ?? borderParts[1] ?? (isExternal ? 'dashed' : 'solid')
   const borderColor = style?.stroke
     ?? (style?.background ? `color-mix(in srgb, ${style.background}, white 32%)` : borderParts.slice(2).join(' '))
   const resolvedBorder = selected
     ? `2px solid ${borderColor}`
     : `${borderWidth}px ${borderLine} ${borderColor}`
 
-  // Technology icon (TEA-381): pinned via `c4hero.icon`, else auto-detected
-  // from the technology string. Until the lazy catalog arrives (or when
-  // nothing matches) the node keeps its type glyph.
-  const techIconSlug = resolveTechIcon(element.properties, technology)
+  // Icon slot (TEA-254): the element's own `c4hero.icon` choice, then the
+  // tag style `icon` (embedded images only), then the technology logo
+  // auto-detected from the technology string (TEA-381). See lib/nodeIcon.
+  // Until the lazy catalog arrives (or when nothing matches) the node keeps
+  // its type glyph.
+  const [failedStyleIcon, setFailedStyleIcon] = useState<string | undefined>(undefined)
+  const nodeIcon = resolveNodeIcon({
+    properties: element.properties,
+    technology,
+    styleIcon: style?.icon,
+    styleIconFailed: failedStyleIcon !== undefined && failedStyleIcon === style?.icon,
+  })
+  const styleIconSrc = nodeIcon.kind === 'style' ? nodeIcon.src : undefined
+  const techIconSlug = nodeIcon.kind === 'tech' ? nodeIcon.slug : undefined
   const { icon: techIcon, fill: techIconFill, pendingProps: techIconPending } = useNodeTechIcon(techIconSlug, resolvedTypeColor)
+  const styleIconImg = styleIconSrc ? (
+    <img
+      src={styleIconSrc}
+      alt=""
+      aria-hidden="true"
+      data-style-icon=""
+      draggable={false}
+      onError={() => setFailedStyleIcon(style?.icon)}
+      style={{ width: isPerson ? 16 : 20, height: isPerson ? 16 : 20, objectFit: 'contain', display: 'block' }}
+    />
+  ) : null
 
   // Opacity: Structurizr uses 0–100, CSS uses 0–1
   const resolvedOpacity = style?.opacity != null ? style.opacity / 100 : undefined
@@ -199,7 +224,24 @@ export default function BaseC4Node({
               color: resolvedTypeColor,
             }}
           >
-            {techIcon && techIconFill ? <TechIcon icon={techIcon} size={14} color={techIconFill} /> : <ResolvedIcon size={14} />}
+            {styleIconImg ?? (techIcon && techIconFill ? <TechIcon icon={techIcon} size={14} color={techIconFill} /> : <ResolvedIcon size={14} />)}
+          </span>
+        ) : styleIconImg ? (
+          <span
+            className="c4-node-style-icon"
+            style={{
+              flexShrink: 0,
+              display: 'inline-flex',
+              alignItems: 'center',
+              justifyContent: 'center',
+              width: 28,
+              height: 28,
+              borderRadius: 7,
+              background: 'color-mix(in srgb, var(--canvas-bg, var(--color-bg-primary)) 62%, transparent)',
+              border: `1px solid color-mix(in srgb, ${borderColor} 35%, transparent)`,
+            }}
+          >
+            {styleIconImg}
           </span>
         ) : techIconSlug ? (
           <TechIconTile

@@ -490,6 +490,67 @@ describe('exportWorkspaceAsHtml — relationship lifecycle status', () => {
   })
 })
 
+describe('exportWorkspaceAsHtml — styles match the canvas (TEA-254)', () => {
+  const PNG = 'data:image/png;base64,iVBORw0KGgo='
+
+  function edgeLine(document: Document, description: string): Element {
+    const edges = [...document.querySelectorAll('.stage[data-view="Containers"] .edge')]
+    const edge = edges.find((e) => e.textContent?.includes(description))!
+    return edge.querySelector('.e-line')!
+  }
+
+  it('resolves relationship styles with the same cascade, lifecycle defaults included', () => {
+    const ws = shop()
+    const reads = ws.model.relationships.find((r) => r.description === 'Reads from')!
+    reads.status = 'Planned'
+    reads.tags = [...reads.tags, 'Legacy']
+    ws.model.relationships.find((r) => r.description === 'Browses')!.status = 'Deprecated'
+    ws.views.configuration.styles.relationships = [
+      { tag: 'Relationship', dashed: false },
+      { tag: 'Legacy', color: '#ff0000' },
+    ]
+    const { document } = dom(exportWorkspaceAsHtml(ws))
+    const readsLine = edgeLine(document, 'Reads from')
+    expect(readsLine.getAttribute('stroke')).toBe('#ff0000')
+    expect(readsLine.getAttribute('stroke-dasharray')).not.toBeNull()
+    expect(edgeLine(document, 'Browses').getAttribute('opacity')).toBe('0.78')
+  })
+
+  it('draws relationship thickness, label colour and label font size', () => {
+    const ws = shop()
+    const reads = ws.model.relationships.find((r) => r.description === 'Reads from')!
+    reads.tags = [...reads.tags, 'Legacy']
+    ws.views.configuration.styles.relationships = [
+      { tag: 'Legacy', color: '#ff0000', thickness: 6, fontSize: 16 },
+    ]
+    const { document } = dom(exportWorkspaceAsHtml(ws))
+    const line = edgeLine(document, 'Reads from')
+    expect(line.getAttribute('stroke-width')).toBe('6')
+    const label = line.parentElement!.querySelector('.e-label')!
+    expect(label.getAttribute('style')).toBe('--e-label:#ff0000;--e-label-size:16px')
+    const plain = edgeLine(document, 'Browses')
+    expect(plain.getAttribute('stroke-width')).toBe('1.6')
+    expect(plain.parentElement!.querySelector('.e-label')!.getAttribute('style')).toBeNull()
+  })
+
+  it('keeps a relationship colour that is not a hex value out of the label style', () => {
+    const ws = shop()
+    ws.views.configuration.styles.relationships = [
+      { tag: 'Relationship', color: 'red;background:url(https://evil.example/x)' },
+    ]
+    const html = exportWorkspaceAsHtml(ws)
+    expect(html).not.toContain('--e-label:')
+  })
+
+  it('draws a tag style icon in the icon slot', () => {
+    const ws = shop()
+    ws.views.configuration.styles.elements.push({ tag: 'Container', icon: PNG })
+    const { document } = dom(exportWorkspaceAsHtml(ws))
+    const icon = document.querySelector('.stage[data-view="Containers"] .node image.n-icon')!
+    expect(icon.getAttribute('href')).toBe(PNG)
+  })
+})
+
 describe('exportWorkspaceAsHtml — dynamic view Flow Playback', () => {
   const DYNAMIC_FLOW_DSL = `
 workspace "FlowShop" {
