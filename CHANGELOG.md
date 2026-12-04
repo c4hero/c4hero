@@ -7,6 +7,8 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ## [Unreleased]
 
+## [0.10.0] - 2026-12-04
+
 ### Added
 
 - **Interactive Flow Playback and visual parallel-step editing on dynamic views.**
@@ -742,6 +744,7 @@ Initial public release. c4hero is a local-first browser-based visual editor for 
 - Canvas interactions no longer trigger browser-back navigation on Backspace in non-text contexts.
 - Boundary-node E2E selectors now match the per-scope ID format.
 
+[0.10.0]: https://github.com/c4hero/c4hero/releases/tag/v0.10.0
 [0.9.0]: https://github.com/c4hero/c4hero/releases/tag/v0.9.0
 [0.8.0]: https://github.com/c4hero/c4hero/releases/tag/v0.8.0
 [0.7.0]: https://github.com/c4hero/c4hero/releases/tag/v0.7.0

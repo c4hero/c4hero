@@ -28,20 +28,20 @@ export interface WhatsNewRelease {
 }
 
 export const WHATS_NEW: WhatsNewRelease | null = {
-  id: '2026-12-logos-perspectives',
+  id: '2026-12-flow-playback-build-ups',
   date: 'December 2026',
   items: [
     {
-      title: 'Technology logos on your diagram',
-      body: 'A container or component whose technology names a well-known tool, such as React, PostgreSQL or Kafka, now shows that tool\'s logo. Nothing to set up. The Icon field in the inspector picks a different logo or turns it off, and exports include the logos.',
+      title: 'Play a flow step by step',
+      body: 'On a dynamic view, press Play flow in the tool rail and the diagram walks through the flow one interaction at a time, with steps that happen at once shown together. The bar at the bottom has autoplay, speed and loop. It works in presentation mode and in the offline HTML export, and a dynamic view can also be copied as a Mermaid or PlantUML sequence diagram.',
     },
     {
-      title: 'Perspectives and the lens',
-      body: 'Structurizr perspectives, such as Security or Cost, are now kept when you save, and the inspector has a Perspectives section to edit them. Turn on a lens to follow one perspective across a view: what has it stands out, and the rest fades back.',
+      title: 'Build a view up on screen',
+      body: 'Other views now have a Build up view button that grows the diagram one step at a time, for walking people through it. Structurizr animation steps are now kept when you save, and play here. A view without any is offered starter steps, written to its DSL for you to change.',
     },
     {
-      title: 'Right-click to pan, and a canvas menu',
-      body: 'Hold the right mouse button and drag to move around the diagram. A right click that doesn\'t move opens a menu for what is under the pointer, with the same actions as the keyboard shortcuts.',
+      title: 'Status on relationships',
+      body: 'Relationships can be Live, Planned, Deprecated, Removed or a status of your own, just like elements. Set it in the inspector: planned relationships are dashed, retired ones fade, and the Status filter finds them too.',
     },
   ],
   link: { label: 'Full release notes', url: 'https://c4hero.com/changelog' },
