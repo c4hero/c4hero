@@ -19,6 +19,11 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
   `.c4hero.json` layout sidecar, or rewrites an existing one: c4hero only writes
   after you change something, and the sidecar appears on your first edit or node
   move (TEA-355).
+- **Deployment views with animation steps save as valid Structurizr again.**
+  Deleting or hiding the instance a deployment step named could leave a step
+  with only a deployment node in it, which the Structurizr CLI rejects. That
+  step is now dropped on save, so the file still opens in Structurizr
+  (TEA-411).
 
 ## [0.10.0] - 2026-12-04
 
