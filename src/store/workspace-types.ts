@@ -150,7 +150,15 @@ export interface WorkspaceState extends UndoState {
   revalidateScope: () => void
 
   // Workspace lifecycle
-  loadWorkspace: (workspace: Workspace) => void
+  /** The workspace object most recently set by loadWorkspace or
+   *  reloadWorkspaceFromDisk. While `workspace` is still this exact reference
+   *  nothing has edited it, so autosave must not rewrite the DSL file (TEA-355). */
+  loadedWorkspaceRef: Workspace | null
+  /** `fromDisk` marks a workspace just parsed from the file it is linked to:
+   *  only then is it "untouched", so autosave leaves the files alone. Every
+   *  other source (templates, AI output, crash recovery, imports) is not on
+   *  disk yet and keeps being written (TEA-355). */
+  loadWorkspace: (workspace: Workspace, options?: { fromDisk?: boolean }) => void
   /** Swap in a workspace re-read from disk (watch mode). Unlike loadWorkspace
    *  this keeps the active view when its key survives (else the nearest view
    *  of the same type, else the first), prunes view history, re-selects the
