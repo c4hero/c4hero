@@ -108,6 +108,12 @@ describe('StartupView home', () => {
     expect(screen.getByText('opened 3h ago')).toBeTruthy()
   })
 
+  it('lists every recent collection it counts', () => {
+    renderView(Array.from({ length: 10 }, (_, i) => ({ name: `c${i}`, path: `c${i}` })))
+    expect(screen.getByText('10 collections')).toBeTruthy()
+    expect(screen.getAllByRole('listitem')).toHaveLength(10)
+  })
+
   it('opens a collection from its row', () => {
     const cb = renderView(folders)
     fireEvent.click(screen.getByRole('button', { name: /^Platform Architecture/ }))

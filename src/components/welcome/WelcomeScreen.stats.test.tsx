@@ -1,5 +1,5 @@
 import { render, waitFor } from '@testing-library/react'
-import { addRecentFolder, getRecentFolders, updateRecentFolderStats } from '@/lib/fileIO'
+import { addRecentFolder, getRecentFolders, readTextFileWithLimit, updateRecentFolderStats } from '@/lib/fileIO'
 import WelcomeScreen from './WelcomeScreen'
 
 const NOW = Date.now()
@@ -10,18 +10,15 @@ const dir = {
   name: 'platform',
   kind: 'directory',
   async *entries() {
-    yield ['a.dsl', { kind: 'file' }]
-    yield ['b.dsl', { kind: 'file' }]
-    yield ['notes.md', { kind: 'file' }]
+    yield ['a.dsl', { kind: 'file', getFile: async () => ({ lastModified: NOW }) }]
+    yield ['b.dsl', { kind: 'file', getFile: async () => ({ lastModified: FIVE_DAYS_AGO }) }]
+    yield ['notes.md', { kind: 'file', getFile: async () => ({ lastModified: NOW + 1 }) }]
   },
-  getFileHandle: async (name: string) => ({
-    getFile: async () => ({ lastModified: name === 'a.dsl' ? NOW : FIVE_DAYS_AGO }),
-  }),
 }
 
 vi.mock('@/lib/fileIO', async (importOriginal) => {
   const mod = await importOriginal<typeof import('@/lib/fileIO')>()
-  return { ...mod, readTextFileWithLimit: vi.fn().mockResolvedValue('workspace {\n}\n') }
+  return { ...mod, readTextFileWithLimit: vi.fn() }
 })
 
 vi.mock('@/lib/folderIO', async (importOriginal) => {
@@ -50,5 +47,7 @@ describe('WelcomeScreen recent collection stats', () => {
       expect(folder.workspaceCount).toBe(2)
       expect(folder.lastModified).toBe(NOW)
     })
+    // The count and the time come from the directory listing alone.
+    expect(readTextFileWithLimit).not.toHaveBeenCalled()
   })
 })

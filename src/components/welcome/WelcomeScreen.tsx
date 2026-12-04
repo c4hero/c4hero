@@ -136,12 +136,29 @@ export default function WelcomeScreen({ initialView }: { initialView?: 'startup'
   }, [view])
 
   // The start screen describes each recent collection from a snapshot taken
-  // when it was last listed. Re-list the open collection on arrival, so the
-  // one just edited doesn't read "edited 5d ago" (TEA-413).
+  // when it was last listed. Refresh the open collection's on arrival, so the
+  // one just edited doesn't read "edited 5d ago" (TEA-413). Only the count and
+  // the newest modified time are needed, so no file is read or parsed.
   useEffect(() => {
-    if (view !== 'startup' || !getCurrentDirHandle()) return
-    listCurrentDSLFiles().catch(err => log.warn('Failed to refresh collection stats', err))
-  // eslint-disable-next-line react-hooks/exhaustive-deps
+    const dir = getCurrentDirHandle()
+    if (view !== 'startup' || !dir) return
+    let cancelled = false
+    void (async () => {
+      let workspaceCount = 0
+      let lastModified: number | undefined
+      for await (const [name, entry] of dir.entries()) {
+        if (entry.kind !== 'file' || !name.toLowerCase().endsWith('.dsl')) continue
+        workspaceCount += 1
+        try {
+          const modifiedAt = (await (entry as FileSystemFileHandle).getFile()).lastModified
+          if (lastModified === undefined || modifiedAt > lastModified) lastModified = modifiedAt
+        } catch (err) { log.warn('Failed to read a workspace modified time', err) }
+      }
+      if (cancelled) return
+      updateRecentFolderStats(dir.name, { workspaceCount, lastModified })
+      setRecentFolders(getRecentFolders())
+    })().catch(err => log.warn('Failed to refresh collection stats', err))
+    return () => { cancelled = true }
   }, [view])
 
   async function listCurrentDSLFiles(): Promise<FolderWorkspace[]> {
@@ -513,10 +530,10 @@ export default function WelcomeScreen({ initialView }: { initialView?: 'startup'
       const all = getRecentFolders()
       filterValidRecentFolders(all.map(f => f.name)).then(validNames => {
         const validSet = new Set(validNames)
-        const filtered = all.filter(f => validSet.has(f.name))
-        if (filtered.length !== all.length) {
+        if (all.some(f => !validSet.has(f.name))) {
+          // Re-read after pruning: the stats may have been refreshed since `all`.
           pruneRecentFolders(validNames)
-          setRecentFolders(filtered)
+          setRecentFolders(getRecentFolders())
         }
       })
     })

@@ -84,7 +84,7 @@ function Home({
             <span>{plural(recentFolders.length, 'collection')}</span>
           </div>
           <ul className="welcome-list">
-            {recentFolders.slice(0, 8).map((folder) => (
+            {recentFolders.map((folder) => (
               <CollectionRow
                 key={folder.path}
                 folder={folder}
