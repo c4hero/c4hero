@@ -33,7 +33,9 @@ import { createBigBankSample } from '@/lib/templates/bigBank'
 import { createMicroservicesTemplate } from '@/lib/templates/microservices'
 import { createMonolithTemplate } from '@/lib/templates/monolith'
 import { createEventDrivenTemplate } from '@/lib/templates/eventDriven'
-import type { Workspace } from '@/types/model'
+import type { DeploymentNode, Workspace } from '@/types/model'
+import { buildBuildUpFrames, buildUpRelationshipIds } from '@/lib/buildUpPlayback'
+import { deploymentViewRelationships } from '@/lib/deployment'
 import { generateWorkspace, type RelaxOptions } from './fuzz/generateWorkspace'
 import { representable } from './encoding'
 import { validateForStructurizr } from '@/lib/structurizrValidation'
@@ -2206,5 +2208,195 @@ describe.skipIf(!CLI_AVAILABLE)('Structurizr CLI include expression conformance 
         expect(structurizr.tagCont).toEqual(['Archive'])
         expect(structurizr.tech).toContain('Batch')
         expect(shownViews(ws)).toEqual(structurizr)
+    })
+})
+
+describe.skipIf(!CLI_AVAILABLE)('Structurizr CLI animation playback conformance (TEA-412)', () => {
+    // What each build-up frame shows must be what Structurizr's own export
+    // says each animation step shows: the elements named so far (plus, on a
+    // deployment view, the deployment nodes that hold them) and the
+    // relationships whose ends are both shown. Ids differ between the two
+    // models, so both sides are compared by name.
+    const DSL = `
+        workspace "Animation" {
+            model {
+                customer = person "Customer"
+                admin = person "Admin"
+                shop = softwareSystem "Shop" {
+                    web = container "Web" {
+                        controller = component "Controller"
+                        service = component "Service"
+                        repo = component "Repository"
+                    }
+                    api = container "API"
+                    db = container "DB"
+                    queue = container "Queue"
+                }
+                other = softwareSystem "Other"
+                customer -> web "Uses"
+                admin -> web "Administers"
+                web -> api "Calls"
+                api -> db "Reads"
+                api -> queue "Publishes"
+                api -> other "Notifies"
+                controller -> service "Delegates"
+                service -> repo "Loads"
+                // Declared before the component one that would imply it: c4hero
+                // derives deployment instance relationships from container
+                // relationships only, not from ones implied by components.
+                web -> db "Queries"
+                repo -> db "Queries"
+                deploymentEnvironment "Live" {
+                    server = deploymentNode "Server" {
+                        inner = deploymentNode "Inner" {
+                            webInst = containerInstance web
+                        }
+                        apiInst = containerInstance api
+                        lb = infrastructureNode "Load Balancer"
+                    }
+                    dbServer = deploymentNode "DB Server" {
+                        dbInst = containerInstance db
+                    }
+                }
+            }
+            views {
+                systemContext shop "context" {
+                    include *
+                    animation {
+                        shop
+                        customer admin
+                    }
+                }
+                container shop "containers" {
+                    include *
+                    animation {
+                        customer web
+                        api db
+                        queue
+                    }
+                }
+                component web "components" {
+                    include *
+                    animation {
+                        controller
+                        service repo
+                    }
+                }
+                deployment shop "Live" "deploy" {
+                    include *
+                    animation {
+                        apiInst
+                        webInst lb
+                        dbInst
+                    }
+                }
+            }
+        }
+    `
+
+    interface ExportedElement {
+        id: string
+        name?: string
+        containerId?: string
+        softwareSystemId?: string
+        relationships?: { id: string; sourceId: string; destinationId: string; description?: string }[]
+    }
+    interface ExportedView {
+        key: string
+        elements: { id: string }[]
+        animations?: { order: number; elements?: string[]; relationships?: string[] }[]
+    }
+
+    it('shows at each step the elements and relationships the Structurizr export lists for it', () => {
+        const { workspace, errors } = parseDSL(DSL)
+        expect(errors).toEqual([])
+        const exported = exportModel(DSL) as { model: unknown; views: Record<string, unknown> }
+
+        // Structurizr side: id -> name, relationship id -> "from->to:description".
+        const exportedElements = new Map<string, ExportedElement>()
+        const walk = (value: unknown) => {
+            if (Array.isArray(value)) { value.forEach(walk); return }
+            if (!value || typeof value !== 'object') return
+            const obj = value as Record<string, unknown>
+            if (typeof obj.id === 'string' && !('sourceId' in obj)) exportedElements.set(obj.id, obj as unknown as ExportedElement)
+            Object.values(obj).forEach(walk)
+        }
+        walk(exported.model)
+        const exportedName = (id: string): string => {
+            const el = exportedElements.get(id)!
+            if (el.containerId) return `instance of ${exportedElements.get(el.containerId)!.name}`
+            if (el.softwareSystemId) return `instance of ${exportedElements.get(el.softwareSystemId)!.name}`
+            return el.name!
+        }
+        const exportedRel = new Map<string, string>()
+        for (const el of exportedElements.values()) {
+            for (const r of el.relationships ?? []) {
+                exportedRel.set(r.id, `${exportedName(r.sourceId)}->${exportedName(r.destinationId)}:${r.description ?? ''}`)
+            }
+        }
+
+        // c4hero side.
+        const c4Names = new Map<string, string>()
+        for (const p of workspace.model.people) c4Names.set(p.id, p.name)
+        for (const s of workspace.model.softwareSystems) {
+            c4Names.set(s.id, s.name)
+            for (const c of s.containers) {
+                c4Names.set(c.id, c.name)
+                for (const comp of c.components) c4Names.set(comp.id, comp.name)
+            }
+        }
+        const containerName = new Map(workspace.model.softwareSystems.flatMap(s => s.containers.map(c => [c.id, c.name] as const)))
+        const visitNode = (node: DeploymentNode) => {
+            c4Names.set(node.id, node.name)
+            for (const i of node.containerInstances) c4Names.set(i.id, `instance of ${containerName.get(i.containerId)}`)
+            for (const n of node.infrastructureNodes) c4Names.set(n.id, n.name)
+            node.children.forEach(visitNode)
+        }
+        for (const env of workspace.model.deploymentEnvironments) env.deploymentNodes.forEach(visitNode)
+
+        const c4Views = [
+            ...workspace.views.systemContextViews,
+            ...workspace.views.containerViews,
+            ...workspace.views.componentViews,
+            ...workspace.views.deploymentViews,
+        ]
+        const exportedViews = Object.values(exported.views).flatMap(v => (Array.isArray(v) ? v as ExportedView[] : []))
+        let compared = 0
+        for (const view of c4Views) {
+            const exportedView = exportedViews.find(v => v.key === view.key)!
+            const steps = [...(exportedView.animations ?? [])].sort((a, b) => a.order - b.order)
+            const frames = buildBuildUpFrames(workspace, view)
+            expect(frames.length, view.key).toBeGreaterThanOrEqual(steps.length)
+
+            const relKeys = new Map<string, string>()
+            const drawnRels = [
+                ...workspace.model.relationships,
+                ...(view.type === 'deployment' ? deploymentViewRelationships(workspace.model, view) : []),
+            ]
+            for (const r of drawnRels) relKeys.set(r.id, `${c4Names.get(r.sourceId)}->${c4Names.get(r.destinationId)}:${r.description ?? ''}`)
+            for (const r of wildcardImpliedRelationships(workspace.model, view)) {
+                relKeys.set(r.id, `${c4Names.get(r.sourceId)}->${c4Names.get(r.destinationId)}:${r.relationship.description ?? ''}`)
+            }
+
+            const shownElements = new Set<string>()
+            const shownRels = new Set<string>()
+            steps.forEach((step, i) => {
+                for (const id of step.elements ?? []) shownElements.add(exportedName(id))
+                for (const id of step.relationships ?? []) shownRels.add(exportedRel.get(id)!)
+                expect([...frames[i].visibleIds].map(id => c4Names.get(id)).sort(), `${view.key} step ${i + 1} elements`)
+                    .toEqual([...shownElements].sort())
+                expect([...buildUpRelationshipIds(workspace, view, frames[i])].map(id => relKeys.get(id)).sort(), `${view.key} step ${i + 1} relationships`)
+                    .toEqual([...shownRels].sort())
+                compared++
+            })
+
+            // Elements no step names are in the view's element list but in no
+            // step: the last frame adds them, so it shows the whole view.
+            const last = frames[frames.length - 1]
+            expect([...last.visibleIds].map(id => c4Names.get(id)).sort(), `${view.key} whole view`)
+                .toEqual(exportedView.elements.map(e => exportedName(e.id)).sort())
+            expect(last.implicit, view.key).toBe(frames.length > steps.length)
+        }
+        expect(compared).toBe(10)
     })
 })

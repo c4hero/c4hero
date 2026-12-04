@@ -84,6 +84,14 @@ describe('animation blocks', () => {
     expect(stepsOf(ws, 'deploy')?.length).toBe(2)
   })
 
+  it('reports a step naming an unknown element and leaves the name out', () => {
+    const typo = DSL.replace('customer web\n                api\n', 'customer wbe\n                api\n')
+    expect(typo).not.toBe(DSL)
+    const { workspace: ws, errors } = parseDSL(typo)
+    expect(errors.map((e) => e.message)).toEqual(["Unresolved reference in animation: 'wbe'"])
+    expect(stepsOf(ws, 'containers')).toEqual([['customer'], ['api'], ['db', 'queue']])
+  })
+
   it('round-trips on every static view type', () => {
     const first = parseDSL(DSL).workspace
     const saved = serializeDSL(first)
