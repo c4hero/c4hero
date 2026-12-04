@@ -190,7 +190,7 @@ export function useRefreshRedirect() {
       if (cancelled) return
       if (errors.length > 0) log.warn('DSL parse warnings', errors)
 
-      useWorkspaceStore.getState().loadWorkspace(parsed)
+      useWorkspaceStore.getState().loadWorkspace(parsed, { fromDisk: true })
       useWorkspaceStore.getState().setActiveWorkspaceFilename(filename)
 
       // 4. Restore the active view from the URL (loadWorkspace picks the first
