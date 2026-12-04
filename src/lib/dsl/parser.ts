@@ -870,6 +870,7 @@ export function parse(input: string): ParseResult {
         // can take it out again once no rule selects it.
         const wildcardAt = view.elements.findIndex(e => e.id === '*')
         if (wildcardAt >= 0) view.includeAll = true
+        else delete view.includeAllAt
         const firstRuleAt = view.elements.findIndex(e => e.id === '*' || placeholderRuleIndex(e.id) !== undefined)
         const ruleView = hasViewRules(view)
         // Structurizr ignores an `include` of the view's own scope (a

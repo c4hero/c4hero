@@ -31,7 +31,7 @@ import { normalizeElementStatus } from '@/lib/elementStatus'
 import { normalizeIncludePath } from './includeResolver'
 import { representable, roundTripped } from './encoding'
 import { enclosingSystems, exclusionMatches, hierarchyGuard } from './wildcard'
-import { excludeRulePosition, hasViewRules, isRelationshipRule, mapRuleIdentifiers, ruleElements } from './viewRules'
+import { hasViewRules, isRelationshipRule, mapRuleIdentifiers, ruleElements, ruleStatements } from './viewRules'
 import { shouldWriteViewKey } from './viewKey'
 
 const INDENT = '    ' // 4 spaces
@@ -1883,26 +1883,24 @@ class SerializerContext {
      *  Statements apply in order, so the excludes come before the includes
      *  after the wildcard: hiding a container makes room for one of its
      *  components. */
-    /** The view's rule lines, in the order they were written: each include
-     *  rule, with each exclude rule before the include rules it precedes.
-     *  A relationship exclude after every include rule is `trailing`, for
+    /** The view's rule lines, in the order they were written: `include *`
+     *  and each include rule, with each exclude rule before the ones it
+     *  precedes. A relationship exclude after every include is `trailing`, for
      *  the very end of the view. A rule names elements by their DSL
      *  identifier, as every other line does. */
     private ruleLines(view: View): { inOrder: string[]; trailing: string[] } {
-        const includes = view.includeRules ?? []
-        const excludes = view.excludeRules ?? []
         const word = (raw: string) => mapRuleIdentifiers(raw, ref => this.idToVar.get(ref))
+        const statements = ruleStatements(view)
+        // After the last include, nothing is left for an exclude to hide.
+        const lastInclude = statements.reduce((last, statement, at) => (statement.kind === 'exclude' ? last : at), -1)
         const inOrder: string[] = []
         const trailing: string[] = []
-        for (let i = 0; i <= includes.length; i++) {
-            excludes.forEach((raw, j) => {
-                if (excludeRulePosition(view, j) !== i) return
-                const line = `exclude ${word(raw)}`
-                if (i === includes.length && isRelationshipRule(raw)) trailing.push(line)
-                else inOrder.push(line)
-            })
-            if (i < includes.length) inOrder.push(`include ${word(includes[i])}`)
-        }
+        statements.forEach((statement, at) => {
+            if (statement.kind === 'all') inOrder.push('include *')
+            else if (statement.kind === 'include') inOrder.push(`include ${word(statement.raw)}`)
+            else if (at > lastInclude && isRelationshipRule(statement.raw)) trailing.push(`exclude ${word(statement.raw)}`)
+            else inOrder.push(`exclude ${word(statement.raw)}`)
+        })
         return { inOrder, trailing }
     }
 
@@ -1921,7 +1919,6 @@ class SerializerContext {
             else after.push(id)
         }
         for (const id of before) this.emit(`include ${this.idToVar.get(id) ?? id}`)
-        if (view.includeAll) this.emit('include *')
         for (const line of ruleLines) this.emit(line)
         const displacedBy = hierarchyGuard(this.wildcardModel, view, after)
         const excluded = new Set<string>()

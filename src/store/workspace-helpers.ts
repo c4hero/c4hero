@@ -219,7 +219,7 @@ export function syncRuleViews(ws: Workspace, views: View[] = allViewsOf(ws)): vo
  *  (`exclude relationship.tag==Async`) stay: they do not decide which
  *  elements the view shows. */
 export function freezeRules(view: View): void {
-  delete view.includeAll
+  dropRules(view, 'all')
   dropRules(view, (raw) => !isRelationshipRule(raw))
   delete view.includedElementIds
   delete view.excludedElementIds

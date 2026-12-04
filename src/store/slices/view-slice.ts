@@ -10,7 +10,7 @@ import {
   dropCoveringExclusions, freezeRules,
 } from '../workspace-helpers'
 import { viewExpressionsExclude } from '@/lib/dsl/wildcard'
-import { canHaveRules, dropRules, hasViewRules, isExpression } from '@/lib/dsl/viewRules'
+import { addIncludeRule, canHaveRules, dropRules, hasViewRules, isExpression } from '@/lib/dsl/viewRules'
 import { getFirstViewKey, getFocalScopeId } from '../workspace-selectors'
 import { getActiveCamera } from '@/lib/activeCamera'
 import { isReadOnlySource } from '@/lib/includeWriteback'
@@ -332,7 +332,7 @@ export const createViewSlice: StateCreator<
       const written = /\s/.test(text) ? `"${text}"` : text
       if (view.includeRules?.includes(written)) return
       pushUndoSnapshot(s)
-      ;(view.includeRules ??= []).push(written)
+      addIncludeRule(view, written)
     }
     // A generated view becomes authored, or the save would leave it out.
     materializeAutoViews(s.workspace)
@@ -347,7 +347,7 @@ export const createViewSlice: StateCreator<
     const list = kind === 'include' ? view.includeRules : view.excludeRules
     if (isWildcard ? !view.includeAll : !list?.includes(rule)) return
     pushUndoSnapshot(s)
-    if (isWildcard) delete view.includeAll
+    if (isWildcard) dropRules(view, 'all')
     else dropRules(view, (raw, k) => k === kind && raw === rule)
     syncRuleViews(s.workspace, [view])
     // Without rules the view is a plain list: nothing is added to it or

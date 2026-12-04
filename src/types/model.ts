@@ -289,6 +289,11 @@ export interface View {
    *  back, so a save keeps the wildcard live instead of freezing it into an
    *  id list (#230). */
   includeAll?: boolean
+  /** Where `include *` sits among the view's other rule statements: how
+   *  many include and exclude expressions are written before it. An exclude
+   *  written before the wildcard does not hide what the wildcard adds, and a
+   *  save writes the lines back in this order. Absent: `include *` is first. */
+  includeAllAt?: number
   /** Each `include` expression of the view (`element.tag==Database`,
    *  `->api->`), as written, quotes included, in file order. Like
    *  `include *`, a rule rather than the list it selects: `elements` holds

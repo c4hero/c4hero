@@ -2057,6 +2057,12 @@ describe.skipIf(!CLI_AVAILABLE)('Structurizr CLI include expression conformance 
             exclude element.tag==Database
             include element.type==Container
         }
+        container shop "excludeBeforeWildcard" {
+            include element.tag==Frontend
+            exclude element.technology==Java
+            include *
+            exclude element.tag==Database
+        }
         systemContext shop "starAndRule" {
             include * element.type==Person
         }

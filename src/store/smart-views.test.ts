@@ -197,4 +197,38 @@ describe('smart views in the store (TEA-326)', () => {
     expect(viewOf('around').excludeRules).toEqual(['relationship.tag==Async'])
     expect(lines(save(), 'around')).toEqual(['include web', 'include api', 'include db', 'exclude relationship.tag==Async'])
   })
+
+  it('keeps `include *` where it was written among the rules, through an edit and a save', () => {
+    const written = ['include element.tag==Zed', 'exclude element.technology==React', 'include *']
+    const { workspace, errors } = parseDSL(DSL.replace('include ->api->', written.join('\n            ')))
+    expect(errors).toEqual([])
+    store().loadWorkspace(workspace)
+    // The exclude is written before the wildcard, so it hides nothing of it.
+    expect(shown('around')).toEqual(['api', 'db', 'u', 'web'])
+    expect(lines(save(), 'around')).toEqual(written)
+    // An unrelated edit re-evaluates the rules: Web must stay.
+    store().addContainer('shop', 'Cache')
+    expect(shown('around')).toEqual(['api', 'cache', 'db', 'u', 'web'])
+    expect(lines(save(), 'around')).toEqual(written)
+    expect(shown('around', reopened())).toEqual(shown('around'))
+    // A rule added from the list goes after the wildcard, which keeps its place.
+    store().addViewRule('around', 'element.tag==Database')
+    expect(lines(save(), 'around')).toEqual([...written, 'include element.tag==Database'])
+    // Dropping a rule before the wildcard keeps the rest in order.
+    store().removeViewRule('around', 'element.tag==Zed')
+    expect(lines(save(), 'around')).toEqual(['exclude element.technology==React', 'include *', 'include element.tag==Database'])
+    expect(shown('around')).toContain('web')
+    store().removeViewRule('around', '*')
+    expect(viewOf('around').includeAllAt).toBeUndefined()
+    expect(lines(save(), 'around')).toEqual(['exclude element.technology==React', 'include element.tag==Database'])
+  })
+
+  it('applies an exclude written after `include *`, and only that one', () => {
+    const written = ['exclude element.tag==Database', 'include *', 'exclude element.technology==React']
+    store().loadWorkspace(parseDSL(DSL.replace('include ->api->', written.join('\n            '))).workspace)
+    expect(shown('around')).toEqual(['api', 'db', 'u'])
+    store().updateElement('u', { description: 'hello' })
+    expect(shown('around')).toEqual(['api', 'db', 'u'])
+    expect(lines(save(), 'around')).toEqual(written)
+  })
 })

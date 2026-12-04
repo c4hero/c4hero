@@ -371,45 +371,95 @@ export function excludeRulePosition(view: View, index: number): number {
     return Math.min(view.excludeRuleAt?.[index] ?? Infinity, view.includeRules?.length ?? 0)
 }
 
+/** One rule statement of a view: `include *`, an include expression or an
+ *  exclude expression. `index` is its place in View.includeRules or
+ *  View.excludeRules. */
+export type RuleStatement =
+    | { kind: 'all' }
+    | { kind: 'include' | 'exclude'; raw: string; index: number }
+
+/** `view`'s rule statements in the order they were written, which is the
+ *  order they apply in and the order a save writes them. */
+export function ruleStatements(view: View): RuleStatement[] {
+    const includes = view.includeRules ?? []
+    const excludes = view.excludeRules ?? []
+    const out: RuleStatement[] = []
+    for (let i = 0; i <= includes.length; i++) {
+        excludes.forEach((raw, index) => {
+            if (excludeRulePosition(view, index) === i) out.push({ kind: 'exclude', raw, index })
+        })
+        if (i < includes.length) out.push({ kind: 'include', raw: includes[i], index: i })
+    }
+    if (view.includeAll) out.splice(Math.min(view.includeAllAt ?? 0, out.length), 0, { kind: 'all' })
+    return out
+}
+
 /**
- * The elements `view`'s rules add, in the order a save writes them:
- * `include *` first, then each include expression, less what an exclude
- * expression after it removes (statements apply in order). Shown elements
+ * The elements `view`'s rules add: each `include *` or include expression
+ * adds what it selects, and an exclude expression removes what the rules
+ * written before it added (statements apply in order). Shown elements
  * outside it are there by an `include` of their own; elements in it the
  * view does not show are hidden on purpose (View.excludedElementIds) or
  * would sit next to their own parent or child, which Structurizr never
  * draws.
  */
 export function ruleElements(model: Model, view: View, ctx: RuleContext = ruleContext(model)): string[] {
-    const ids = new Set<string>(view.includeAll ? wildcardElements(model, view).map((e) => e.id) : [])
-    const includes = view.includeRules ?? []
-    const excludes = view.excludeRules ?? []
-    for (let i = 0; i <= includes.length; i++) {
-        excludes.forEach((raw, j) => {
-            if (excludeRulePosition(view, j) !== i) return
-            for (const id of evaluateRule(model, view, raw, ctx) ?? []) ids.delete(id)
-        })
-        if (i < includes.length) for (const id of evaluateRule(model, view, includes[i], ctx) ?? []) ids.add(id)
+    const ids = new Set<string>()
+    for (const statement of ruleStatements(view)) {
+        if (statement.kind === 'all') for (const e of wildcardElements(model, view)) ids.add(e.id)
+        else if (statement.kind === 'include') for (const id of evaluateRule(model, view, statement.raw, ctx) ?? []) ids.add(id)
+        else for (const id of evaluateRule(model, view, statement.raw, ctx) ?? []) ids.delete(id)
     }
     return [...ids]
 }
 
-/** Drop the rules of `view` that `drop` picks, keeping each remaining
- *  exclude rule where it sits among the include rules. */
-export function dropRules(view: View, drop: (raw: string, kind: 'include' | 'exclude') => boolean): void {
-    const includes = view.includeRules ?? []
-    const keptIncludes = includes.map((raw) => !drop(raw, 'include'))
-    const excludes = (view.excludeRules ?? []).map((raw, j) => ({
-        raw,
-        // Include rules dropped before it no longer count.
-        at: keptIncludes.slice(0, excludeRulePosition(view, j)).filter(Boolean).length,
-    })).filter(({ raw }) => !drop(raw, 'exclude'))
-    const remaining = includes.filter((_, i) => keptIncludes[i])
-    if (remaining.length > 0) view.includeRules = remaining
+/** Write `statements` back as `view`'s rules, each where it now sits. */
+function setRuleStatements(view: View, statements: RuleStatement[]): void {
+    const includes: string[] = []
+    const excludes: string[] = []
+    const positions: number[] = []
+    let allAt: number | undefined
+    statements.forEach((statement, at) => {
+        if (statement.kind === 'all') allAt = at
+        else if (statement.kind === 'include') includes.push(statement.raw)
+        else { excludes.push(statement.raw); positions.push(includes.length) }
+    })
+    if (includes.length > 0) view.includeRules = includes
     else delete view.includeRules
-    if (excludes.length > 0) view.excludeRules = excludes.map((x) => x.raw)
+    if (excludes.length > 0) view.excludeRules = excludes
     else delete view.excludeRules
-    setExcludeRulePositions(view, excludes.map((x) => x.at))
+    setExcludeRulePositions(view, positions)
+    setIncludeAllPosition(view, allAt ?? 0)
+}
+
+/** Drop the rules of `view` that `drop` picks, keeping the remaining ones
+ *  in the order they were written. `include *` is not one of them: pass
+ *  `'all'` as `drop` to take that out. */
+export function dropRules(view: View, drop: 'all' | ((raw: string, kind: 'include' | 'exclude') => boolean)): void {
+    const statements = ruleStatements(view)
+    if (drop === 'all') delete view.includeAll
+    setRuleStatements(view, statements.filter((statement) => (
+        statement.kind === 'all' ? drop !== 'all' : drop === 'all' || !drop(statement.raw, statement.kind)
+    )))
+}
+
+/** Add include expression `raw` to `view`, after its other include rules.
+ *  The exclude rules that applied to every include apply to it too, and
+ *  `include *` stays where it was written. */
+export function addIncludeRule(view: View, raw: string): void {
+    const statements = ruleStatements(view)
+    let at = statements.length
+    // Exclude rules at the end with no recorded place follow every include.
+    if (!view.excludeRuleAt) while (at > 0 && statements[at - 1].kind === 'exclude') at--
+    statements.splice(at, 0, { kind: 'include', raw, index: view.includeRules?.length ?? 0 })
+    setRuleStatements(view, statements)
+}
+
+/** Record where `include *` sits among the other rule statements, leaving
+ *  the field out when it comes first or the view has no `include *`. */
+export function setIncludeAllPosition(view: View, at: number): void {
+    if (view.includeAll && at > 0) view.includeAllAt = at
+    else delete view.includeAllAt
 }
 
 /** Record where each exclude rule sits, leaving the field out when every

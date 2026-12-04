@@ -681,7 +681,13 @@ function parseViewBody(p: ContextAwareParser, view: View, model: Model): void {
                 // expanded once the whole model is known (TEA-326).
                 while (p.check('STAR') || p.check('IDENTIFIER') || p.check('STRING') || p.check('KEYWORD') || p.check('EXPRESSION')) {
                     if (p.match('STAR')) {
-                        if (!view.elements.some(e => e.id === '*')) view.elements.push({ id: '*' })
+                        if (!view.elements.some(e => e.id === '*')) {
+                            view.elements.push({ id: '*' })
+                            // Statements apply in order: the rules written
+                            // before it keep their place (View.includeAllAt).
+                            const before = (view.includeRules?.length ?? 0) + (view.excludeRules?.length ?? 0)
+                            if (before > 0) view.includeAllAt = before
+                        }
                         continue
                     }
                     const rule = readRule(p)
