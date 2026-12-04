@@ -109,6 +109,10 @@ describe('TagManagerDialog relationship styles', () => {
     fireEvent.keyDown(screen.getByLabelText('New relationship tag name'), { key: 'Enter' })
     expect(styles().relationships.map((s) => s.tag)).toContain('Batch')
     expect(styles().elements.map((s) => s.tag)).not.toContain('Batch')
+    // No relationship carries it, so the empty row has to be removable.
+    fireEvent.click(screen.getByLabelText('Clear style for Batch'))
+    expect(styles().relationships.map((s) => s.tag)).not.toContain('Batch')
+    expect(document.querySelector('[data-relationship-style-row="Batch"]')).toBeNull()
   })
 })
 

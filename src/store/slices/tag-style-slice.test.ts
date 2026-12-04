@@ -93,6 +93,12 @@ describe('relationship styles with duplicate blocks for one tag', () => {
     expect(relationshipStyles()[0].thickness).toBe(2)
   })
 
+  it('renames every block for the tag', () => {
+    store().renameTag('Async', 'Queued')
+    expect(relationshipStyles().map((s) => s.tag)).toEqual(['Queued', 'Relationship', 'Queued'])
+    expect(store().workspace!.model.relationships[0].tags).toContain('Queued')
+  })
+
   it('clears every block for the tag', () => {
     store().removeRelationshipStyle('Async')
     expect(relationshipStyles()).toEqual([{ tag: 'Relationship', dashed: false }])

@@ -83,6 +83,19 @@ export default function TagManagerDialog({ onClose }: { onClose: () => void }) {
     return map
   }, [workspace])
 
+  // Per-row facts that walk every relationship: worked out once per workspace
+  // change, not on every render (each keystroke in the new-tag box renders).
+  const relationshipRowFacts = useMemo(() => {
+    const relationships = workspace?.model.relationships ?? []
+    const relStyles = workspace?.views.configuration.styles.relationships ?? []
+    const carried = new Set<string>()
+    for (const rel of relationships) for (const tag of rel.tags) carried.add(tag)
+    return new Map(relationshipTags.map((tag) => [tag, {
+      removable: tag !== RELATIONSHIP_BASE_TAG && !carried.has(tag),
+      explicitFullOpacity: inheritsLowerRelationshipOpacity(tag, relationships, relStyles),
+    }]))
+  }, [workspace, relationshipTags])
+
   const [newTagDraft, setNewTagDraft] = useState('')
   const newTagInputRef = useRef<HTMLInputElement>(null)
   const activeTags = tab === 'elements' ? tags : relationshipTags
@@ -267,11 +280,8 @@ export default function TagManagerDialog({ onClose }: { onClose: () => void }) {
                 key={tag}
                 tag={tag}
                 style={relationshipStyleByTag.get(tag)}
-                explicitFullOpacity={inheritsLowerRelationshipOpacity(
-                  tag,
-                  workspace?.model.relationships ?? [],
-                  workspace?.views.configuration.styles.relationships ?? [],
-                )}
+                removable={relationshipRowFacts.get(tag)?.removable ?? false}
+                explicitFullOpacity={relationshipRowFacts.get(tag)?.explicitFullOpacity ?? false}
                 onUpdate={(patch) => updateRelationshipStyle({ tag, ...patch })}
                 onClear={() => removeRelationshipStyle(tag)}
               />
@@ -596,9 +606,12 @@ function MoreField({ label, children }: { label: string; children: React.ReactNo
 
 // ─── Relationship row ──────────────────────────────────────────────────
 
-function RelationshipTagRow({ tag, style, explicitFullOpacity, onUpdate, onClear }: {
+function RelationshipTagRow({ tag, style, removable, explicitFullOpacity, onUpdate, onClear }: {
   tag: string
   style: RelationshipStyle | undefined
+  /** No relationship carries the tag, so the row exists only for its style
+   *  entry (a tag added here): clearing it is the only way to drop the row. */
+  removable: boolean
   /** The tag would inherit a lower opacity, so 100 has to be stored to win. */
   explicitFullOpacity: boolean
   onUpdate: (patch: Partial<RelationshipStyle>) => void
@@ -663,7 +676,7 @@ function RelationshipTagRow({ tag, style, explicitFullOpacity, onUpdate, onClear
       <OpacityField value={style?.opacity} onChange={(opacity) => onUpdate({ opacity })} label={`Opacity for relationship tag ${tag}`} explicitFull={explicitFullOpacity} />
 
       <div style={{ display: 'flex', justifyContent: 'flex-end' }}>
-        {hasStyle ? (
+        {hasStyle || removable ? (
           <button
             type="button"
             onClick={onClear}

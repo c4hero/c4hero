@@ -151,7 +151,10 @@ function RelationshipEdge({
   const markerSuffix = markerIdSuffix(id)
   const arrowId = `c4-arrow-${markerSuffix}`
   const dotId = `c4-dot-${markerSuffix}`
-  const strokeWidth = (isPlaybackActive ? Math.max(2.6, (relStyle?.thickness ?? 1.5) + 1) : emphasized ? 2 : (relStyle?.thickness ?? 1.5)) * semanticScale
+  const baseThickness = relStyle?.thickness !== undefined && Number.isFinite(relStyle.thickness) && relStyle.thickness > 0
+    ? relStyle.thickness
+    : 1.5
+  const strokeWidth = (isPlaybackActive ? Math.max(2.6, baseThickness + 1) : emphasized ? 2 : baseThickness) * semanticScale
   // Dash and opacity come resolved from the style cascade, which already
   // folds in lifecycle status and interaction style (resolveRelationshipStyle).
   // Selection, playback and the highlighter recolour the line on top.

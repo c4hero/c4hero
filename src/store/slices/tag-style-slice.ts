@@ -97,10 +97,10 @@ export const createTagStyleSlice: StateCreator<
     pushUndoSnapshot(s)
     forEachElementHelper(ws, (el) => { el.tags = el.tags.map(t => t === oldTag ? newTag : t) })
     for (const rel of ws.model.relationships) { rel.tags = rel.tags.map(t => t === oldTag ? newTag : t) }
-    const elStyle = ws.views.configuration.styles.elements.find(es => es.tag === oldTag)
-    if (elStyle) elStyle.tag = newTag
-    const relStyle = ws.views.configuration.styles.relationships.find(rs => rs.tag === oldTag)
-    if (relStyle) relStyle.tag = newTag
+    // A DSL can hold several style blocks for one tag; rename every one, or the
+    // blocks left behind (the later ones win the cascade) stop applying.
+    for (const es of ws.views.configuration.styles.elements) { if (es.tag === oldTag) es.tag = newTag }
+    for (const rs of ws.views.configuration.styles.relationships) { if (rs.tag === oldTag) rs.tag = newTag }
     s.activeTagFilter = s.activeTagFilter.map((t) => (t === oldTag ? newTag : t))
   }),
 

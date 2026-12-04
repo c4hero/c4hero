@@ -281,6 +281,11 @@ describe('RelationshipEdge tag styles', () => {
     expect(Number(line.style.opacity)).toBeCloseTo(0.5)
   })
 
+  it('falls back to the default width for a thickness that is not above zero', () => {
+    renderStyled({ tag: 'Sync', thickness: 0 })
+    expect(screen.getByTestId('edge-styled').style.strokeWidth).toBe('1.5')
+  })
+
   it('stays solid at the default width without a style', () => {
     renderStyled(undefined)
     const line = screen.getByTestId('edge-styled')
