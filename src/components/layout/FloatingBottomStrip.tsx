@@ -346,6 +346,7 @@ function TagRow({
 }
 
 // ─── Tag Style Editor (inline in manager) ────────────────────────────
+// Legacy: kept working but frozen. New style properties go in TagManagerDialog only (TEA-254).
 
 function TagStyleEditor({ tag, style, onClose }: {
   tag: string; style: ElementStyle | undefined; onClose: () => void

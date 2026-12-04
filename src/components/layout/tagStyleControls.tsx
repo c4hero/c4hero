@@ -6,8 +6,10 @@ import { useAnchoredPopover } from '@/hooks/useAnchoredPopover'
  *  live in `tagStyleConstants.ts` so this file exports only components and
  *  keeps React Fast Refresh boundaries clean. */
 
-export function ColorPicker({ value, onChange, presets }: {
+export function ColorPicker({ value, onChange, presets, label }: {
   value: string; onChange: (value: string) => void; presets: string[]
+  /** Accessible name for the text box; the swatch becomes "<label> presets". */
+  label?: string
 }) {
   // Popup dimensions: 6 items per row × 22px + gaps + padding
   const POPUP_W = 158
@@ -27,11 +29,13 @@ export function ColorPicker({ value, onChange, presets }: {
         value={value}
         onChange={(e) => onChange(e.target.value)}
         placeholder="#hex or name"
+        aria-label={label}
         style={{ flex: 1, height: 26, padding: '0 8px', paddingLeft: 26, borderRadius: 'var(--radius-sm)', border: '1px solid var(--color-border)', background: 'var(--color-surface-2)', color: 'var(--color-text-primary)', fontSize: 'var(--text-xs)', outline: 'none' }}
       />
       <button
         ref={triggerRef}
         onClick={toggle}
+        aria-label={label ? `${label} presets` : undefined}
         style={{ position: 'absolute', left: 5, top: '50%', transform: 'translateY(-50%)', width: 14, height: 14, borderRadius: 3, border: '1px solid var(--color-border)', background: value || 'transparent', cursor: 'pointer', padding: 0 }}
       />
       {showPresets && coords && createPortal(

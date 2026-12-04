@@ -14,21 +14,9 @@ import { laneLetter, type PlaybackVisuals } from '@/lib/flowPlayback'
 import type { ModelElement, ElementStyle, RelationshipStyle, View, Workspace } from '@/types/model'
 
 import { buildDiagramStyleIndex, getElementStyle } from '@/lib/elementStyles'
+import { resolveRelationshipStyle } from '@/lib/relationshipStyles'
 export { buildStyleIndex, getElementStyle } from '@/lib/elementStyles'
-
-/** Get the best matching relationship style based on tags */
-function getRelationshipStyle(
-  tags: string[],
-  styles: RelationshipStyle[],
-): RelationshipStyle | undefined {
-  let matched: RelationshipStyle | undefined
-  for (const style of styles) {
-    if (tags.includes(style.tag)) {
-      matched = { ...matched, ...style }
-    }
-  }
-  return matched
-}
+export { getRelationshipStyle } from '@/lib/relationshipStyles'
 
 /** Get child count for drill-down hint. External systems are opaque and excluded. */
 function getChildCount(element: ModelElement): number | undefined {
@@ -492,7 +480,7 @@ export function buildEdges(
     targetId: string
     sourceSide: string
     targetSide: string
-    relStyle: ReturnType<typeof getRelationshipStyle>
+    relStyle: RelationshipStyle | undefined
     rel: NonNullable<ReturnType<typeof relationshipMap.get>>
     order?: string
     stepDescription?: string
@@ -573,7 +561,7 @@ export function buildEdges(
 
   const edgeInfos: EdgeInfo[] = []
   for (const d of drawn) {
-    const relStyle = getRelationshipStyle(d.rel.tags, relationshipStyles)
+    const relStyle = resolveRelationshipStyle(d.rel, relationshipStyles)
     const srcPos = posMap.get(d.sourceId)
     const dstPos = posMap.get(d.targetId)
     const handles = srcPos && dstPos
