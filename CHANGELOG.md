@@ -59,7 +59,8 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
   the first instance it holds. Autoplay, speed, loop, the step track, keyboard
   shortcuts, the phone bottom sheet and presentation mode work as they do for
   flows, Done or `Esc` shows the full diagram again, and the offline HTML
-  export plays the steps too (TEA-412).
+  export plays the steps too. The Microservices template's container view
+  ships with steps to try it on (TEA-412).
 
 ### Fixed
 
