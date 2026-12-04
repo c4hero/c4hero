@@ -64,6 +64,33 @@ describe('animation playback state', () => {
     expect(useWorkspaceStore.getState().flowPlaybackActive).toBe(false)
   })
 
+  it('never keeps an element or relationship the build-up hides selected', () => {
+    const store = useWorkspaceStore.getState
+    const calls = store().workspace!.model.relationships.find((r) => r.description === 'Calls')!.id
+    store().selectElements(['web', 'api'])
+    store().startFlowPlayback(0, false)
+    // Step 1 shows only the user: a selection made before playback goes.
+    expect(store().selectedElementIds).toEqual([])
+
+    store().nextFlowPlaybackFrame()
+    store().selectElements(['user', 'web', 'api'])
+    expect(store().selectedElementIds).toEqual(['user', 'web'])
+    // Delete acts on what is left, so the hidden API stays in the view.
+    store().removeElementsFromView('Containers', store().selectedElementIds)
+    expect(store().workspace!.views.containerViews[0].elements.map((e) => e.id)).toContain('api')
+
+    store().undo()
+    store().startFlowPlayback(2, false)
+    store().selectRelationship(calls)
+    expect(store().selectedRelationshipId).toBe(calls)
+    store().prevFlowPlaybackFrame()
+    expect(store().selectedRelationshipId).toBeNull()
+
+    store().stopFlowPlayback()
+    store().selectElements(['user', 'web', 'api'])
+    expect(store().selectedElementIds).toEqual(['user', 'web', 'api'])
+  })
+
   it('gives a view without steps starter steps as one undo step, and leaves a view with steps alone', () => {
     const store = useWorkspaceStore.getState
     const context = () => store().workspace!.views.systemContextViews[0]

@@ -182,8 +182,19 @@ export type PlaybackFrame = FlowFrame | BuildUpFrame
  *  nothing to play, which hides the Play button. */
 export function buildPlaybackFrames(workspace: Workspace | null | undefined, view: View | undefined): PlaybackFrame[] {
   if (!view) return []
-  return view.type === 'dynamic' ? buildFlowFrames(workspace, view) : buildBuildUpFrames(workspace, view)
+  const cached = framesCache.get(view)
+  if (cached && cached.workspace === workspace) return cached.frames
+  const frames = view.type === 'dynamic' ? buildFlowFrames(workspace, view) : buildBuildUpFrames(workspace, view)
+  framesCache.set(view, { workspace, frames })
+  return frames
 }
+
+// The rail, the bar, the palette and the store's playback guards all ask for
+// the active view's frames, some on every render or store update. Frames
+// depend only on the workspace and the view, and both are replaced rather
+// than changed, so the last answer per view object stays good while its
+// workspace does.
+const framesCache = new WeakMap<View, { workspace: Workspace | null | undefined; frames: PlaybackFrame[] }>()
 
 /** Nodes the playback camera keeps in view: the active step's ends on a flow,
  *  everything shown so far on a build-up. */

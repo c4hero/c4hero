@@ -1,4 +1,4 @@
-import { render, screen, fireEvent, waitFor } from '@testing-library/react'
+import { act, render, screen, fireEvent, waitFor } from '@testing-library/react'
 import { useWorkspaceStore } from '@/store/workspace'
 import { useAiSettingsStore } from '@/store/ai-settings'
 import { fitContentNodesToViewport } from '@/lib/fitViewport'
@@ -254,6 +254,41 @@ describe('FloatingToolRail', () => {
     expect(useWorkspaceStore.getState().workspace!.views.systemLandscapeViews[0].animation).toEqual([['sys0'], ['sys1'], ['sys2']])
     expect(useWorkspaceStore.getState().flowPlaybackActive).toBe(true)
     expect(screen.queryByRole('dialog', { name: 'Build up view' })).toBeNull()
+  })
+
+  it('closes the starter steps on Escape without passing the key on (TEA-412)', () => {
+    useWorkspaceStore.getState().loadWorkspace(makeWs(3))
+    render(<FloatingToolRail />)
+    const onWindow = vi.fn()
+    window.addEventListener('keydown', onWindow)
+    try {
+      fireEvent.click(screen.getByRole('button', { name: 'Build up view' }))
+      fireEvent.keyDown(screen.getByRole('dialog', { name: 'Build up view' }), { key: 'Escape' })
+      expect(screen.queryByRole('dialog', { name: 'Build up view' })).toBeNull()
+      // The app's Escape shortcut listens on window and would leave the view.
+      expect(onWindow).not.toHaveBeenCalled()
+    } finally {
+      window.removeEventListener('keydown', onWindow)
+    }
+  })
+
+  it('closes the starter steps for good once the view has steps of its own (TEA-412)', () => {
+    useWorkspaceStore.getState().loadWorkspace(makeWs(3))
+    render(<FloatingToolRail />)
+    fireEvent.click(screen.getByRole('button', { name: 'Build up view' }))
+    expect(screen.getByRole('dialog', { name: 'Build up view' })).toBeTruthy()
+
+    const withSteps = structuredClone(useWorkspaceStore.getState().workspace!)
+    withSteps.views.systemLandscapeViews[0].animation = [['sys0'], ['sys1', 'sys2']]
+    act(() => useWorkspaceStore.setState({ workspace: withSteps }))
+    expect(screen.queryByRole('dialog', { name: 'Build up view' })).toBeNull()
+    expect(screen.getByRole('button', { name: 'Build up view' }).getAttribute('aria-expanded')).toBeNull()
+
+    const withoutSteps = structuredClone(withSteps)
+    withoutSteps.views.systemLandscapeViews[0].animation = undefined
+    act(() => useWorkspaceStore.setState({ workspace: withoutSteps }))
+    expect(screen.queryByRole('dialog', { name: 'Build up view' })).toBeNull()
+    expect(screen.getByRole('button', { name: 'Build up view' }).getAttribute('aria-expanded')).toBe('false')
   })
 
   it('shows Build up view disabled when a view has too little to build up (TEA-412)', () => {

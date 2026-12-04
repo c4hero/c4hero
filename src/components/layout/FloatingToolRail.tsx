@@ -2,7 +2,7 @@ import { forwardRef, useEffect, useMemo, useRef, useState } from 'react'
 import { useEscapeKey } from '@/hooks/useEscapeKey'
 import { useReactFlow } from '@xyflow/react'
 import { useWorkspaceStore, getActiveView } from '@/store/workspace'
-import type { LayoutDirection } from '@/types/model'
+import type { LayoutDirection, Workspace } from '@/types/model'
 import {
   Plus,
   ArrowDown,
@@ -96,10 +96,14 @@ export default function FloatingToolRail() {
   const startFlowPlayback = useWorkspaceStore((s) => s.startFlowPlayback)
   const stopFlowPlayback = useWorkspaceStore((s) => s.stopFlowPlayback)
   const addStarterAnimation = useWorkspaceStore((s) => s.addStarterAnimation)
+  const buildUp = useMemo(() => buildUpState(workspace, activeViewKey), [workspace, activeViewKey])
   // A static view with no animation steps opens this instead of playing. It
-  // belongs to the view it was opened on, so switching views closes it.
+  // belongs to the view it was opened on and lasts only while that view can
+  // take starter steps: switching views, or the view gaining steps or losing
+  // elements, closes it for good rather than hiding it until it comes back.
   const [buildUpPanelView, setBuildUpPanelView] = useState<string | null>(null)
-  const buildUpPanelOpen = buildUpPanelView !== null && buildUpPanelView === activeViewKey
+  const buildUpPanelOpen = buildUpPanelView !== null && buildUpPanelView === activeViewKey && buildUp.canAddStarter
+  if (buildUpPanelView !== null && !buildUpPanelOpen) setBuildUpPanelView(null)
   const buildUpFlyoutRef = useRef<HTMLDivElement>(null)
   const buildUpBtnRef = useRef<HTMLButtonElement>(null)
 
@@ -113,8 +117,11 @@ export default function FloatingToolRail() {
   // Track which trigger to return focus to on close
   const lastOpenPanel = useRef<'add' | 'arrange' | 'align' | 'build-up' | null>(null)
 
-  // Escape key closes any open flyout (active only while one is open).
-  useEscapeKey(addPanelOpen || arrangePanelOpen || buildUpPanelOpen, () => {
+  // Escape key closes any open flyout (active only while one is open), and
+  // only that: the window-level Escape shortcut would otherwise go on to
+  // clear the selection or go back to the previous view.
+  useEscapeKey(addPanelOpen || arrangePanelOpen || buildUpPanelOpen, (e) => {
+    e.stopPropagation()
     setAddPanelOpen(false)
     setArrangePanelOpen(false)
     setBuildUpPanelView(null)
@@ -166,18 +173,7 @@ export default function FloatingToolRail() {
   const viewLocked = view?.locked === true
   const isDynamicView = view?.type === 'dynamic'
   const hasFlowSteps = isDynamicView && buildPlaybackFrames(workspace, view).length > 0
-  // A static view with Structurizr animation steps plays them as a build-up.
-  // Zoom draws a different view, so read the steps off the active one. Every
-  // static view shows the button: one without steps offers starter steps.
-  const activeView = activeViewKey ? getActiveView(workspace, activeViewKey) : undefined
-  const isStaticView = !!activeView && activeView.type !== 'dynamic'
-  const hasAnimationSteps = isStaticView && buildPlaybackFrames(workspace, activeView).length > 0
-  const hasOwnSteps = (activeView?.animation?.length ?? 0) > 0
-  const viewReadOnly = isReadOnlySource(workspace, activeView?.sourcePath)
-  const starterSteps = isStaticView && !hasAnimationSteps && !hasOwnSteps && !viewReadOnly
-    ? starterAnimationSteps(workspace, activeView)
-    : []
-  const canAddStarter = starterSteps.length >= 2
+  const { activeView, isStaticView, hasAnimationSteps, hasOwnSteps, viewReadOnly, starterSteps, canAddStarter } = buildUp
   const buildUpTitle = flowPlaybackActive ? 'Exit build-up (Esc)'
     : hasAnimationSteps ? "Build up view: add this view's elements one animation step at a time"
     : canAddStarter ? 'Build up view: this view has no animation steps yet'
@@ -506,6 +502,22 @@ function RailSep() {
       }}
     />
   )
+}
+
+/** What Build up view can do on the active view. A static view with
+ *  Structurizr animation steps plays them as a build-up. Zoom draws a
+ *  different view, so the steps are read off the active one. Every static
+ *  view shows the button: one without steps offers starter steps. */
+function buildUpState(workspace: Workspace | null, activeViewKey: string | null) {
+  const activeView = workspace && activeViewKey ? getActiveView(workspace, activeViewKey) : undefined
+  const isStaticView = !!activeView && activeView.type !== 'dynamic'
+  const hasAnimationSteps = isStaticView && buildPlaybackFrames(workspace, activeView).length > 0
+  const hasOwnSteps = (activeView?.animation?.length ?? 0) > 0
+  const viewReadOnly = !!workspace && isReadOnlySource(workspace, activeView?.sourcePath)
+  const starterSteps = isStaticView && !hasAnimationSteps && !hasOwnSteps && !viewReadOnly
+    ? starterAnimationSteps(workspace, activeView)
+    : []
+  return { activeView, isStaticView, hasAnimationSteps, hasOwnSteps, viewReadOnly, starterSteps, canAddStarter: starterSteps.length >= 2 }
 }
 
 function starterStepNames(steps: string[][], names: Map<string, string>): string[][] {

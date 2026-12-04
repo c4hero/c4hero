@@ -65,6 +65,11 @@ describe('build-up visibility on the canvas (TEA-412)', () => {
     expect(byId.get('db')!.position).toEqual(contentNodes().find((n) => n.id === 'db')!.position)
   })
 
+  it('hides an element whose identifier starts like a group overlay\'s id', () => {
+    const chat: Node = { id: 'group-chat', type: 'container', position: { x: 0, y: 0 }, data: {} }
+    expect(showBuildUpNodes([chat], frames[0])[0].hidden).toBe(true)
+  })
+
   it('shows a relationship once both of its ends show', () => {
     const nodes = showBuildUpNodes(contentNodes(), frames[1])
     expect(hideEdgesOfHiddenNodes(edges, nodes).map((e) => !!e.hidden)).toEqual([false, false, true])

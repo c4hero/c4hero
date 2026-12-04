@@ -24,8 +24,6 @@ export interface BuildUpFrame {
   /** Elements this step adds, the ones the bar names and the canvas marks. */
   addedIds: string[]
   addedNames: string[]
-  /** Drawn relationships with both ends shown by now. */
-  relationshipIds: Set<string>
   /** The last frame that shows the elements no step names. */
   implicit: boolean
   /** "Adds API Application, Database". */
@@ -120,7 +118,6 @@ export function buildBuildUpFrames(workspace: Workspace | null | undefined, view
 
   const unnamed = content.filter(id => !seen.has(id))
   const stepsToPlay = unnamed.length > 0 ? [...steps, unnamed] : steps
-  const relationships = drawnRelationships(workspace, view)
 
   const frames: BuildUpFrame[] = []
   const shownContent = new Set<string>()
@@ -131,11 +128,6 @@ export function buildBuildUpFrames(workspace: Workspace | null | undefined, view
     if (env) {
       for (const spec of buildDeploymentBoundarySpecs(env, shownContent)) visibleIds.add(spec.id)
     }
-    const relationshipIds = new Set(
-      relationships
-        .filter(r => visibleIds.has(r.sourceId) && visibleIds.has(r.destinationId))
-        .map(r => r.id),
-    )
     const addedNames = ids.map(id => names.get(id) ?? id)
     frames.push({
       kind: 'build',
@@ -144,13 +136,30 @@ export function buildBuildUpFrames(workspace: Workspace | null | undefined, view
       visibleIds,
       addedIds: [...visibleIds].filter(id => !shownBefore.has(id)),
       addedNames,
-      relationshipIds,
       implicit: index >= steps.length,
       caption: captionFor(addedNames),
     })
     shownBefore = visibleIds
   })
   return frames
+}
+
+function drawnAt(frame: BuildUpFrame, r: DrawnRelationship): boolean {
+  return frame.visibleIds.has(r.sourceId) && frame.visibleIds.has(r.destinationId)
+}
+
+/** The relationships a build-up frame draws: the view's, once both ends are
+ *  shown. Worked out on demand rather than per frame, because the canvas
+ *  hides an arrow with a hidden end by itself. */
+export function buildUpRelationshipIds(workspace: Workspace, view: View, frame: BuildUpFrame): Set<string> {
+  return new Set(drawnRelationships(workspace, view).filter(r => drawnAt(frame, r)).map(r => r.id))
+}
+
+/** True when the view draws this relationship but the frame does not yet,
+ *  because one of its ends is still hidden. */
+export function buildUpHidesRelationship(workspace: Workspace, view: View, frame: BuildUpFrame, id: string): boolean {
+  const relationship = drawnRelationships(workspace, view).find(r => r.id === id)
+  return relationship !== undefined && !drawnAt(frame, relationship)
 }
 
 const STORE_TAGS = new Set(['Database', 'Queue'])

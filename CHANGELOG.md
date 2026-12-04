@@ -57,9 +57,10 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
   appear in a final step, as Structurizr shows them only once its animation
   ends; a boundary appears with its first member, and a deployment node with
   the first instance it holds. Autoplay, speed, loop, the step track, keyboard
-  shortcuts, the phone bottom sheet and presentation mode work as they do for
-  flows, Done or `Esc` shows the full diagram again, and the offline HTML
-  export plays the steps too. Every static view shows the button: on a view
+  shortcuts and the phone bottom sheet work as they do for flows, a build-up
+  keeps playing when you switch to presentation mode, starting one from Zoom
+  switches to the Diagram, Done or `Esc` shows the full diagram again, and the
+  offline HTML export plays the steps too. Every static view shows the button: on a view
   without steps it offers starter steps (people, then what the view is about,
   then its data stores, then everything else), lists them, and writes them to
   the view's DSL as an `animation` block you can change. The command palette

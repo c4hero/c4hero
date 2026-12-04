@@ -82,7 +82,7 @@ export default function FlowPlaybackBar() {
   const setLoop = useWorkspaceStore((s) => s.setFlowPlaybackLoop)
 
   const view = workspace && activeViewKey ? getActiveView(workspace, activeViewKey) : undefined
-  const frames = useMemo(() => buildPlaybackFrames(workspace, view), [workspace, view])
+  const frames = useMemo(() => (active ? buildPlaybackFrames(workspace, view) : []), [active, workspace, view])
 
   const clampedIndex = frames.length > 0 ? Math.max(0, Math.min(frameIndex, frames.length - 1)) : 0
   const frame = frames[clampedIndex]

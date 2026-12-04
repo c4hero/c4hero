@@ -1,6 +1,6 @@
 import { describe, it, expect } from 'vitest'
 import { parseDSL } from '@/lib/dsl'
-import { buildBuildUpFrames, starterAnimationSteps } from './buildUpPlayback'
+import { buildBuildUpFrames, buildUpRelationshipIds, starterAnimationSteps } from './buildUpPlayback'
 import { buildPlaybackFrames, playbackCameraNodeIds } from './flowPlayback'
 import type { View, Workspace } from '@/types/model'
 
@@ -107,8 +107,8 @@ describe('buildBuildUpFrames (TEA-412)', () => {
     expect(names(ws, frames[1].visibleIds)).toEqual(['API Application', 'Customer', 'Database', 'Web'])
     const relDescriptions = (ids: Set<string>) =>
       ws.model.relationships.filter((r) => ids.has(r.id)).map((r) => r.description).sort()
-    expect(relDescriptions(frames[0].relationshipIds)).toEqual(['Uses'])
-    expect(relDescriptions(frames[1].relationshipIds)).toEqual(['Calls', 'Reads', 'Uses'])
+    expect(relDescriptions(buildUpRelationshipIds(ws, viewOf(ws, 'containers'), frames[0]))).toEqual(['Uses'])
+    expect(relDescriptions(buildUpRelationshipIds(ws, viewOf(ws, 'containers'), frames[1]))).toEqual(['Calls', 'Reads', 'Uses'])
     expect(frames[1].caption).toBe('Adds API Application, Database')
     expect(names(ws, frames[1].addedIds)).toEqual(['API Application', 'Database'])
   })
@@ -122,7 +122,7 @@ describe('buildBuildUpFrames (TEA-412)', () => {
     expect(frames[1].implicit).toBe(false)
     expect(last.addedNames.sort()).toEqual(['Admin', 'Other', 'Queue'])
     expect([...last.visibleIds].sort()).toEqual(view.elements.map((e) => e.id).sort())
-    expect(last.relationshipIds.size).toBe(6)
+    expect(buildUpRelationshipIds(ws, view, last).size).toBe(6)
   })
 
   it('adds no extra step when every element is named', () => {
@@ -163,8 +163,8 @@ describe('buildBuildUpFrames (TEA-412)', () => {
     expect([...frames[1].visibleIds].sort()).toEqual(['apiInst', 'inner', 'server', 'webInst'])
     expect(frames[1].addedIds.sort()).toEqual(['inner', 'webInst'])
     expect(frames[1].caption).toBe('Adds Web')
-    expect(frames[0].relationshipIds.size).toBe(0)
-    expect(frames[1].relationshipIds.size).toBe(1)
+    expect(buildUpRelationshipIds(ws, viewOf(ws, 'deploy'), frames[0]).size).toBe(0)
+    expect(buildUpRelationshipIds(ws, viewOf(ws, 'deploy'), frames[1]).size).toBe(1)
   })
 
   it('shortens a long caption', () => {

@@ -34,7 +34,7 @@ import { createMicroservicesTemplate } from '@/lib/templates/microservices'
 import { createMonolithTemplate } from '@/lib/templates/monolith'
 import { createEventDrivenTemplate } from '@/lib/templates/eventDriven'
 import type { DeploymentNode, Workspace } from '@/types/model'
-import { buildBuildUpFrames } from '@/lib/buildUpPlayback'
+import { buildBuildUpFrames, buildUpRelationshipIds } from '@/lib/buildUpPlayback'
 import { deploymentViewRelationships } from '@/lib/deployment'
 import { generateWorkspace, type RelaxOptions } from './fuzz/generateWorkspace'
 import { representable } from './encoding'
@@ -2047,7 +2047,7 @@ describe.skipIf(!CLI_AVAILABLE)('Structurizr CLI animation playback conformance 
                 for (const id of step.relationships ?? []) shownRels.add(exportedRel.get(id)!)
                 expect([...frames[i].visibleIds].map(id => c4Names.get(id)).sort(), `${view.key} step ${i + 1} elements`)
                     .toEqual([...shownElements].sort())
-                expect([...frames[i].relationshipIds].map(id => relKeys.get(id)).sort(), `${view.key} step ${i + 1} relationships`)
+                expect([...buildUpRelationshipIds(workspace, view, frames[i])].map(id => relKeys.get(id)).sort(), `${view.key} step ${i + 1} relationships`)
                     .toEqual([...shownRels].sort())
                 compared++
             })

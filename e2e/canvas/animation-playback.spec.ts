@@ -34,6 +34,15 @@ const ANIMATION_DSL = `workspace "BuildUp" {
   }
 }`
 
+type StoreProbe = { activeViewKey: string | null; viewHistory: unknown[]; selectedElementIds: string[] }
+
+async function storeProbe(page: Page): Promise<StoreProbe> {
+  return page.evaluate(() => {
+    const s = ((window as unknown as Record<string, unknown>).__testStore as () => StoreProbe)()
+    return { activeViewKey: s.activeViewKey, viewHistory: [...s.viewHistory], selectedElementIds: [...s.selectedElementIds] }
+  })
+}
+
 /** The canvas pan/zoom once it has stopped moving. */
 async function settledFraming(page: Page): Promise<string> {
   let previous: string | null = null
@@ -109,6 +118,49 @@ test.describe('Animation build-up playback', () => {
     await bar.getByRole('button', { name: 'Exit build-up playback' }).click()
     await expect(bar).toHaveCount(0)
     await expect(page.locator('.react-flow__node[data-id="admin"]')).toBeVisible()
+  })
+
+  test('Select All during a build-up selects only what is shown, so Backspace leaves hidden elements alone', async ({ workspace }) => {
+    const page = workspace.page
+    await workspace.parseAndLoad(ANIMATION_DSL)
+    await workspace.setView('Containers')
+    await page.getByRole('button', { name: 'Build up view' }).click()
+    const bar = page.getByRole('region', { name: 'Build-up playback' })
+    await expect(bar.getByTestId('flow-playback-step-badge')).toHaveText('Step 1')
+
+    await page.keyboard.press('Control+a')
+    await expect.poll(async () => (await storeProbe(page)).selectedElementIds.sort()).toEqual(['customer', 'web'])
+    await page.keyboard.press('Backspace')
+
+    // Customer and Storefront leave the view. One step is too few to play, so
+    // the build-up ends, and the elements it was hiding are all still there.
+    await expect(bar).toHaveCount(0)
+    await expect(page.locator('.react-flow__node[data-id="customer"]')).toHaveCount(0)
+    for (const id of ['api', 'db', 'admin']) {
+      await expect(page.locator(`.react-flow__node[data-id="${id}"]`)).toBeVisible()
+    }
+  })
+
+  test('Escape closes the starter steps and nothing else', async ({ workspace }) => {
+    const page = workspace.page
+    await workspace.parseAndLoad(ANIMATION_DSL.replace(/animation \{[^}]*\}/, ''))
+    await workspace.setView('landscape')
+    // Drill in first, so the app's own Escape would have somewhere to go back to.
+    await workspace.doubleClickNode('Web Shop')
+    await expect(page.locator('.react-flow__node[data-id="api"]')).toBeVisible()
+    const drilled = await storeProbe(page)
+    expect(drilled.viewHistory).toHaveLength(1)
+
+    await page.getByRole('button', { name: 'Build up view' }).click()
+    const offer = page.getByRole('dialog', { name: 'Build up view' })
+    await expect(offer).toBeVisible()
+    await page.keyboard.press('Escape')
+    await expect(offer).toHaveCount(0)
+    await expect(page.getByRole('button', { name: 'Build up view' })).toBeFocused()
+    const after = await storeProbe(page)
+    expect(after.activeViewKey).toBe(drilled.activeViewKey)
+    expect(after.viewHistory).toHaveLength(1)
+    await expect(page.locator('.react-flow__node[data-id="api"]')).toBeVisible()
   })
 
   test('offers starter steps on a view without any, and saves them to the DSL', async ({ workspace }) => {

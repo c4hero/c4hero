@@ -11,8 +11,11 @@ import { buildBoundaryLayoutClusters, buildBoundaryNodes, buildGroupNodes } from
 export const BUILD_UP_NEW_NODE_CLASS = 'c4-buildup-node-new'
 export const BUILD_UP_NEW_EDGE_CLASS = 'c4-buildup-edge-new'
 
+// By node type, not an id prefix: an element's id is its DSL identifier, and
+// `group-chat` is a valid one. Deployment nodes are boundaries too, but they
+// are content here, shown with their first instance like any element.
 function isOverlay(node: Node): boolean {
-  return node.id.startsWith('group-') || node.id.startsWith('__scope_boundary__')
+  return node.type === 'group' || node.id.startsWith('__scope_boundary__')
 }
 
 /** Hide the content nodes this frame does not show yet and mark the ones its

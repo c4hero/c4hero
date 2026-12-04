@@ -630,7 +630,7 @@ function openViewBody(p: ContextAwareParser): boolean {
 }
 
 /** `animation { a b \n c }` of a static or deployment view: one step per
- *  line, each naming the elements that appear in it. Kept as written on
+ *  line, each naming the elements that appear in it. Kept on
  *  `View.animation` so a save writes the block back (TEA-411). */
 function parseAnimationBlock(p: ContextAwareParser, view: View): void {
     p.skipNewlines()
@@ -645,7 +645,14 @@ function parseAnimationBlock(p: ContextAwareParser, view: View): void {
             ? p.readQualifiedRef({ allowString: true })
             : undefined
         if (!ref) { p.advance(); continue }
-        step.push(p.resolveRef(ref.ref) ?? ref.ref)
+        // Structurizr rejects a step naming an unknown element. Kept as
+        // written, the name would play as nothing and then vanish on save.
+        const id = p.resolveRef(ref.ref)
+        if (id === undefined) {
+            p.addError(`Unresolved reference in animation: '${ref.ref}'`, ref.token)
+            continue
+        }
+        step.push(id)
     }
     endStep()
     p.expect('RBRACE')
