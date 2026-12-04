@@ -179,7 +179,7 @@ function WorkspaceRow({
           </span>
         </span>
       </button>
-      <span className="welcome-row-tags" aria-label={`${elementCount} elements and ${viewCount} views`}>
+      <span className="welcome-row-tags" role="group" aria-label={`${elementCount} elements and ${viewCount} views`}>
         <Tag>{plural(elementCount, 'element')}</Tag>
         <Tag>{plural(viewCount, 'view')}</Tag>
       </span>

@@ -135,6 +135,15 @@ export default function WelcomeScreen({ initialView }: { initialView?: 'startup'
     }
   }, [view])
 
+  // The start screen describes each recent collection from a snapshot taken
+  // when it was last listed. Re-list the open collection on arrival, so the
+  // one just edited doesn't read "edited 5d ago" (TEA-413).
+  useEffect(() => {
+    if (view !== 'startup' || !getCurrentDirHandle()) return
+    listCurrentDSLFiles().catch(err => log.warn('Failed to refresh collection stats', err))
+  // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, [view])
+
   async function listCurrentDSLFiles(): Promise<FolderWorkspace[]> {
     const dir = getCurrentDirHandle()
     if (!dir) return []

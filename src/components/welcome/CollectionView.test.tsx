@@ -103,6 +103,17 @@ describe('CollectionView', () => {
     expect(cb.onOpenWorkspace).not.toHaveBeenCalled()
   })
 
+  it('renames a workspace through the row menu and edit dialog', () => {
+    const cb = renderView()
+    fireEvent.click(screen.getByRole('button', { name: 'More actions for api gateway' }))
+    fireEvent.click(screen.getByRole('menuitem', { name: 'Rename' }))
+    fireEvent.change(screen.getByDisplayValue('api gateway'), { target: { value: 'edge proxy' } })
+    fireEvent.click(screen.getByText('Save'))
+    expect(cb.onRenameWorkspace).toHaveBeenCalledWith('api-gateway.dsl', 'edge proxy')
+    expect(screen.queryByText('Edit Workspace')).toBeNull()
+    expect(cb.onOpenWorkspace).not.toHaveBeenCalled()
+  })
+
   it('switches between recent collections and opens or creates others', () => {
     const cb = renderView()
     const nav = screen.getByRole('navigation', { name: 'Collections' })

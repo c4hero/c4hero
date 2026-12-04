@@ -103,9 +103,10 @@ function Home({
 function CollectionRow({ folder, onOpen, onRemove }: { folder: RecentFolder; onOpen: () => void; onRemove: () => void }) {
   const label = folder.displayName || folder.name
   const count = folder.workspaceCount
+  const openedAt = folder.openedAt ? Date.parse(folder.openedAt) : NaN
   const when = folder.lastModified !== undefined
     ? `edited ${relativeTime(folder.lastModified)}`
-    : folder.openedAt ? `opened ${relativeTime(Date.parse(folder.openedAt))}` : null
+    : Number.isNaN(openedAt) ? null : `opened ${relativeTime(openedAt)}`
 
   return (
     <li className="welcome-row">
