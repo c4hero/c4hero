@@ -75,6 +75,9 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
   that is deleted or removed from the view drops out of its step, and a step
   left empty is dropped, so the saved file stays valid in Structurizr
   (TEA-411).
+- **Escape closes the Auto-arrange menu and nothing else.** With the tool
+  rail's Auto-arrange menu open, Escape also went back to the previous view,
+  or cleared the selection. It now only closes the menu (TEA-412).
 
 ## [0.9.0] - 2026-12-02
 
