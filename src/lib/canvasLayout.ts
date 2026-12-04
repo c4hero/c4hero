@@ -46,7 +46,8 @@ type Cluster = {
   padX: number
   padTop: number
   /** True when the padding is measured from the box's members alone (nested
-   *  deployment boxes): inner boxes then sit inside it and add no padding.
+   *  deployment boxes, groups spanning boundaries): inner boxes then sit
+   *  inside it and add no padding.
    *  Otherwise the box wraps its inner boxes and pads around them. */
   padFromMembers: boolean
   index: number
@@ -205,7 +206,8 @@ function buildClusterTree(nodeIds: string[], groups: Group[], boundaryClusters: 
       memberIds,
       padX: spans ? BOUNDARY_SPANNING_GROUP_PADDING : GROUP_PADDING,
       padTop: spans ? BOUNDARY_SPANNING_GROUP_PADDING_TOP : GROUP_PADDING_TOP,
-      padFromMembers: false,
+      // The spanning padding already allows for the boundaries inside.
+      padFromMembers: spans,
       index: clusters.length,
       parent: null,
       children: [],
@@ -243,6 +245,17 @@ function rectsOverlap(a: LayoutRect, b: LayoutRect, gap = 0): boolean {
     && a.x + a.w + gap > b.x
     && a.y < b.y + b.h + gap
     && a.y + a.h + gap > b.y
+}
+
+/** The gap a box that grows must keep from `other`: the usual box gap, or
+ *  the clearance it has now when that is already smaller. */
+function growthGap(current: LayoutRect | null, other: LayoutRect): number {
+  if (!current) return OVERLAY_CLUSTER_GAP
+  const clearance = Math.max(
+    other.x - (current.x + current.w), current.x - (other.x + other.w),
+    other.y - (current.y + current.h), current.y - (other.y + other.h),
+  )
+  return Math.min(OVERLAY_CLUSTER_GAP, clearance)
 }
 
 function clusterCenter(rect: LayoutRect, axis: 'x' | 'y'): number {
@@ -548,14 +561,19 @@ function placeUnpositioned(
       if (rect && rectsOverlap(r, rect, OVERLAY_CLUSTER_GAP)) return false
     }
     for (const [cluster, { drawn: grown }] of grownRects(id, r)) {
+      // Growing must not squeeze a box closer to a neighbour than it already
+      // is: a neighbour already nearer than the gap (arranged by hand) only
+      // rules out spots that would make it worse, not every spot.
+      const current = rectOf(cluster)
       for (const [otherId, p] of positions) {
         if (cluster.memberIds.has(otherId)) continue
-        if (rectsOverlap(grown, nodeRect(otherId, p), OVERLAY_CLUSTER_GAP)) return false
+        const other = nodeRect(otherId, p)
+        if (rectsOverlap(grown, other, growthGap(current, other))) return false
       }
       for (const other of tree.clusters) {
         if (setsOverlap(other.memberIds, cluster.memberIds)) continue
         const rect = rectOf(other)
-        if (rect && rectsOverlap(grown, rect, OVERLAY_CLUSTER_GAP)) return false
+        if (rect && rectsOverlap(grown, rect, growthGap(current, rect))) return false
       }
     }
     return true
