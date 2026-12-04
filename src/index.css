@@ -1274,19 +1274,19 @@ body {
   }
   [data-canvas-chrome="tool-rail"] {
     flex-direction: row !important;
-    padding: 0 8px !important;
+    padding: 0 4px !important;
   }
-  /* Rail separators flip from horizontal lines (between stacked buttons)
-     to vertical lines (between row buttons) when the rail is horizontal. */
+  /* No separators in the row: with Build up view on every static view the
+     rail holds seven buttons plus the AI button, and their separators would
+     push it past a 390px screen. */
   [data-canvas-chrome="tool-rail"] .rail-sep {
-    width: 1px !important;
-    height: 20px !important;
-    margin: 0 6px !important;
+    display: none !important;
   }
   /* Flyouts opened from the bottom-row tool rail must open UPWARD; the
      desktop default places them to the right of a vertical-rail button,
      which would push them off the bottom of the viewport here. */
   [data-canvas-chrome="tool-rail"] [data-flyout="arrange"],
+  [data-canvas-chrome="tool-rail"] [data-flyout="build-up"],
   [data-canvas-chrome="tool-rail"] [data-flyout="add-element"] {
     top: auto !important;
     bottom: calc(100% + 8px) !important;
@@ -2075,6 +2075,34 @@ body {
   stroke-dasharray: 3 4 !important;
   opacity: 0.4 !important;
   transition: opacity 0.2s ease;
+}
+
+/* Static-view build-up (TEA-412): the diagram grows one animation step at a
+   time. What a step adds pops in and keeps a ring in the playback bar's
+   current-step colour until the next step; the arrows it completes fade in.
+   Nothing is dimmed, so a build-up never reads as a flow being traced. */
+.react-flow__node.c4-buildup-node-new > .c4-node {
+  box-shadow:
+    0 0 0 2.5px var(--canvas-selection, var(--color-accent)),
+    0 0 0 7px color-mix(in srgb, var(--canvas-selection, var(--color-accent)) 22%, transparent),
+    0 0 28px color-mix(in srgb, var(--canvas-selection, var(--color-accent)) 40%, transparent);
+}
+@keyframes c4-build-pop {
+  from { opacity: 0; scale: 0.82; }
+  60% { opacity: 1; scale: 1.04; }
+  to { opacity: 1; scale: 1; }
+}
+@keyframes c4-build-fade {
+  from { opacity: 0; }
+}
+@media (prefers-reduced-motion: no-preference) {
+  .react-flow__node.c4-buildup-node-new > .c4-node {
+    animation: c4-build-pop 460ms cubic-bezier(0.2, 0.8, 0.2, 1);
+  }
+  .react-flow__edge.c4-buildup-edge-new,
+  .react-flow [data-build-new] {
+    animation: c4-build-fade 420ms ease-out 160ms backwards;
+  }
 }
 
 /* Dynamic Steps editor: row actions appear on hover or keyboard focus so the

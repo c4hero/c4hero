@@ -10,12 +10,14 @@ import { useEffect } from 'react'
  *
  * The listener is installed only while `active` is true so callers can
  * cheaply guard against firing the handler when the overlay is closed.
+ * It runs before the app's window-level shortcuts, so a caller whose
+ * Escape should do nothing else can stop the event there.
  */
-export function useEscapeKey(active: boolean, onEscape: () => void): void {
+export function useEscapeKey(active: boolean, onEscape: (e: KeyboardEvent) => void): void {
   useEffect(() => {
     if (!active) return
     function onKey(e: KeyboardEvent) {
-      if (e.key === 'Escape') onEscape()
+      if (e.key === 'Escape') onEscape(e)
     }
     document.addEventListener('keydown', onKey)
     return () => document.removeEventListener('keydown', onKey)

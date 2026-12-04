@@ -316,7 +316,7 @@ export default function WelcomeScreen({ initialView }: { initialView?: 'startup'
         readInclude: readDSLFileAt,
       })
       if (errors.length > 0) log.warn("DSL parse warnings", errors)
-      loadWorkspace(workspace)
+      loadWorkspace(workspace, { fromDisk: true })
       useWorkspaceStore.getState().setActiveWorkspaceFilename(filename)
     } finally {
       setLoadingWorkspace(null)
@@ -489,7 +489,7 @@ export default function WelcomeScreen({ initialView }: { initialView?: 'startup'
         sidecarJson: file.sidecarJson,
       })
       if (errors.length > 0) log.warn("DSL parse warnings", errors)
-      loadWorkspace(workspace)
+      loadWorkspace(workspace, { fromDisk: true })
     } finally {
       setLoadingWorkspace(null)
     }
