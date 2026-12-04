@@ -629,6 +629,36 @@ function openViewBody(p: ContextAwareParser): boolean {
     return false
 }
 
+/** `animation { a b \n c }` of a static or deployment view: one step per
+ *  line, each naming the elements that appear in it. Kept on
+ *  `View.animation` so a save writes the block back (TEA-411). */
+function parseAnimationBlock(p: ContextAwareParser, view: View): void {
+    p.skipNewlines()
+    if (!p.match('LBRACE')) return
+    const steps: string[][] = []
+    let step: string[] = []
+    const endStep = () => { if (step.length > 0) steps.push(step); step = [] }
+    while (!p.check('RBRACE') && p.peekType() !== 'EOF') {
+        if (p.check('NEWLINE')) { p.advance(); endStep(); continue }
+        if (p.check('COMMENT')) { p.advance(); continue }
+        const ref = p.check('IDENTIFIER') || p.check('STRING') || p.check('KEYWORD')
+            ? p.readQualifiedRef({ allowString: true })
+            : undefined
+        if (!ref) { p.advance(); continue }
+        // Structurizr rejects a step naming an unknown element. Kept as
+        // written, the name would play as nothing and then vanish on save.
+        const id = p.resolveRef(ref.ref)
+        if (id === undefined) {
+            p.addError(`Unresolved reference in animation: '${ref.ref}'`, ref.token)
+            continue
+        }
+        step.push(id)
+    }
+    endStep()
+    p.expect('RBRACE')
+    if (steps.length > 0) view.animation = steps
+}
+
 function parseViewBody(p: ContextAwareParser, view: View, model: Model): void {
     while (!p.check('RBRACE') && p.peekType() !== 'EOF') {
         p.skipNewlines()
@@ -722,8 +752,7 @@ function parseViewBody(p: ContextAwareParser, view: View, model: Model): void {
 
             if (kw === 'animation') {
                 p.advance()
-                p.skipNewlines()
-                p.skipBraceBlock()
+                parseAnimationBlock(p, view)
                 continue
             }
 

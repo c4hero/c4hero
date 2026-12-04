@@ -2,7 +2,7 @@ import { forwardRef, useEffect, useMemo, useRef, useState } from 'react'
 import { useEscapeKey } from '@/hooks/useEscapeKey'
 import { useReactFlow } from '@xyflow/react'
 import { useWorkspaceStore, getActiveView } from '@/store/workspace'
-import type { LayoutDirection } from '@/types/model'
+import type { LayoutDirection, Workspace } from '@/types/model'
 import {
   Plus,
   ArrowDown,
@@ -18,8 +18,11 @@ import {
   Lock,
   LockOpen,
   Play,
+  Blocks,
 } from 'lucide-react'
-import { buildFlowFrames } from '@/lib/flowPlayback'
+import { buildPlaybackFrames } from '@/lib/flowPlayback'
+import { buildUpElementNames, starterAnimationSteps } from '@/lib/buildUpPlayback'
+import { isReadOnlySource } from '@/lib/includeWriteback'
 import { useAiSettingsStore, isAiReady } from '@/store/ai-settings'
 import { missingInfoGaps } from '@/lib/ai'
 import { viewScopeIds } from '@/components/ai/sweepModel'
@@ -92,6 +95,17 @@ export default function FloatingToolRail() {
   const flowPlaybackActive = useWorkspaceStore((s) => s.flowPlaybackActive)
   const startFlowPlayback = useWorkspaceStore((s) => s.startFlowPlayback)
   const stopFlowPlayback = useWorkspaceStore((s) => s.stopFlowPlayback)
+  const addStarterAnimation = useWorkspaceStore((s) => s.addStarterAnimation)
+  const buildUp = useMemo(() => buildUpState(workspace, activeViewKey), [workspace, activeViewKey])
+  // A static view with no animation steps opens this instead of playing. It
+  // belongs to the view it was opened on and lasts only while that view can
+  // take starter steps: switching views, or the view gaining steps or losing
+  // elements, closes it for good rather than hiding it until it comes back.
+  const [buildUpPanelView, setBuildUpPanelView] = useState<string | null>(null)
+  const buildUpPanelOpen = buildUpPanelView !== null && buildUpPanelView === activeViewKey && buildUp.canAddStarter
+  if (buildUpPanelView !== null && !buildUpPanelOpen) setBuildUpPanelView(null)
+  const buildUpFlyoutRef = useRef<HTMLDivElement>(null)
+  const buildUpBtnRef = useRef<HTMLButtonElement>(null)
 
   const arrangeFlyoutRef = useRef<HTMLDivElement>(null)
 
@@ -101,19 +115,23 @@ export default function FloatingToolRail() {
   useArrowNav(arrangeFlyoutRef)
 
   // Track which trigger to return focus to on close
-  const lastOpenPanel = useRef<'add' | 'arrange' | 'align' | null>(null)
+  const lastOpenPanel = useRef<'add' | 'arrange' | 'align' | 'build-up' | null>(null)
 
-  // Escape key closes any open flyout (active only while one is open).
-  useEscapeKey(addPanelOpen || arrangePanelOpen, () => {
+  // Escape key closes any open flyout (active only while one is open), and
+  // only that: the window-level Escape shortcut would otherwise go on to
+  // clear the selection or go back to the previous view.
+  useEscapeKey(addPanelOpen || arrangePanelOpen || buildUpPanelOpen, (e) => {
+    e.stopPropagation()
     setAddPanelOpen(false)
     setArrangePanelOpen(false)
+    setBuildUpPanelView(null)
   })
 
   // Outside-click closes any open flyout. Document-level listener works across
   // stacking contexts (the tool rail is z:50 like other floating UI, so a fixed
   // overlay inside it cannot catch clicks on sibling panels).
   useEffect(() => {
-    if (!addPanelOpen && !arrangePanelOpen) return
+    if (!addPanelOpen && !arrangePanelOpen && !buildUpPanelOpen) return
     function handlePointerDown(e: PointerEvent) {
       const target = e.target as Node
       if (addPanelOpen) {
@@ -126,16 +144,22 @@ export default function FloatingToolRail() {
         const onTrigger = arrangeBtnRef.current?.contains(target)
         if (!inFlyout && !onTrigger) setArrangePanelOpen(false)
       }
+      if (buildUpPanelOpen) {
+        const inFlyout = buildUpFlyoutRef.current?.contains(target)
+        const onTrigger = buildUpBtnRef.current?.contains(target)
+        if (!inFlyout && !onTrigger) setBuildUpPanelView(null)
+      }
     }
     // Use pointerdown in the capture phase so nothing else can stop propagation
     // before we see the event.
     document.addEventListener('pointerdown', handlePointerDown, true)
     return () => document.removeEventListener('pointerdown', handlePointerDown, true)
-  }, [addPanelOpen, arrangePanelOpen, setAddPanelOpen, setArrangePanelOpen])
+  }, [addPanelOpen, arrangePanelOpen, buildUpPanelOpen, setAddPanelOpen, setArrangePanelOpen])
 
   // Focus management: move focus into flyout when opened, return to trigger when closed
   useFlyoutFocus(addPanelOpen, addElementFlyoutRef, addBtnRef, lastOpenPanel, 'add')
   useFlyoutFocus(arrangePanelOpen, arrangeFlyoutRef, arrangeBtnRef, lastOpenPanel, 'arrange')
+  useFlyoutFocus(buildUpPanelOpen, buildUpFlyoutRef, buildUpBtnRef, lastOpenPanel, 'build-up')
 
 
   if (!workspace) return null
@@ -148,7 +172,14 @@ export default function FloatingToolRail() {
   const lockedCount = view?.elements.filter((el) => el.locked).length ?? 0
   const viewLocked = view?.locked === true
   const isDynamicView = view?.type === 'dynamic'
-  const hasFlowSteps = isDynamicView && buildFlowFrames(workspace, view).length > 0
+  const hasFlowSteps = isDynamicView && buildPlaybackFrames(workspace, view).length > 0
+  const { activeView, isStaticView, hasAnimationSteps, hasOwnSteps, viewReadOnly, starterSteps, canAddStarter } = buildUp
+  const buildUpTitle = flowPlaybackActive ? 'Exit build-up (Esc)'
+    : hasAnimationSteps ? "Build up view: add this view's elements one animation step at a time"
+    : canAddStarter ? 'Build up view: this view has no animation steps yet'
+    : hasOwnSteps ? 'Build up view: add a second animation step to play this view'
+    : viewReadOnly ? 'Build up view: this view is defined in a read-only file'
+    : 'Build up view: needs at least two elements in the view'
 
   function handleAutoArrange(direction?: LayoutDirection) {
     if (!activeViewKey) return
@@ -249,7 +280,7 @@ export default function FloatingToolRail() {
           label="Add element"
           active={addPanelOpen}
           expanded={addPanelOpen}
-          onClick={() => { setAddPanelOpen(!addPanelOpen); setArrangePanelOpen(false) }}
+          onClick={() => { setAddPanelOpen(!addPanelOpen); setArrangePanelOpen(false); setBuildUpPanelView(null) }}
         />
         {addPanelOpen && breakpoint !== 'mobile' && (
           <div ref={addElementFlyoutRef}>
@@ -281,6 +312,36 @@ export default function FloatingToolRail() {
           onClick={() => useWorkspaceStore.getState().setRendererMode(rendererMode === 'zoom' ? 'diagram' : 'zoom')}
         />
       )}
+      {isStaticView && (
+        <div style={{ position: 'relative' }}>
+          <RailBtn
+            ref={buildUpBtnRef}
+            icon={<Blocks size={16} />}
+            label={flowPlaybackActive ? 'Exit build-up' : 'Build up view'}
+            title={buildUpTitle}
+            disabled={!flowPlaybackActive && !hasAnimationSteps && !canAddStarter}
+            active={flowPlaybackActive || buildUpPanelOpen}
+            expanded={hasAnimationSteps ? undefined : buildUpPanelOpen}
+            onClick={() => {
+              if (flowPlaybackActive) stopFlowPlayback()
+              else if (hasAnimationSteps) startFlowPlayback(0, false)
+              else { setBuildUpPanelView(buildUpPanelOpen ? null : activeViewKey); setAddPanelOpen(false); setArrangePanelOpen(false) }
+            }}
+          />
+          {buildUpPanelOpen && canAddStarter && activeView && (
+            <BuildUpStarterFlyout
+              ref={buildUpFlyoutRef}
+              stepNames={starterStepNames(starterSteps, buildUpElementNames(workspace, activeView))}
+              onAdd={() => {
+                if (!activeViewKey || !addStarterAnimation(activeViewKey)) return
+                setBuildUpPanelView(null)
+                startFlowPlayback(0, false)
+              }}
+              onCancel={() => setBuildUpPanelView(null)}
+            />
+          )}
+        </div>
+      )}
 
       {/* Auto-arrange */}
       <RailSep />
@@ -291,7 +352,7 @@ export default function FloatingToolRail() {
           label={viewLocked ? 'Auto-arrange (view layout locked)' : 'Auto-arrange'}
           active={arrangePanelOpen}
           expanded={arrangePanelOpen}
-          onClick={() => { setArrangePanelOpen((o) => !o); setAddPanelOpen(false) }}
+          onClick={() => { setArrangePanelOpen((o) => !o); setAddPanelOpen(false); setBuildUpPanelView(null) }}
         />
         {/* Locked-view badge: the lock must be visible without opening the
             menu — invisible lock state reads as "Auto-arrange is broken". */}
@@ -442,6 +503,84 @@ function RailSep() {
     />
   )
 }
+
+/** What Build up view can do on the active view. A static view with
+ *  Structurizr animation steps plays them as a build-up. Zoom draws a
+ *  different view, so the steps are read off the active one. Every static
+ *  view shows the button: one without steps offers starter steps. */
+function buildUpState(workspace: Workspace | null, activeViewKey: string | null) {
+  const activeView = workspace && activeViewKey ? getActiveView(workspace, activeViewKey) : undefined
+  const isStaticView = !!activeView && activeView.type !== 'dynamic'
+  const hasAnimationSteps = isStaticView && buildPlaybackFrames(workspace, activeView).length > 0
+  const hasOwnSteps = (activeView?.animation?.length ?? 0) > 0
+  const viewReadOnly = !!workspace && isReadOnlySource(workspace, activeView?.sourcePath)
+  const starterSteps = isStaticView && !hasAnimationSteps && !hasOwnSteps && !viewReadOnly
+    ? starterAnimationSteps(workspace, activeView)
+    : []
+  return { activeView, isStaticView, hasAnimationSteps, hasOwnSteps, viewReadOnly, starterSteps, canAddStarter: starterSteps.length >= 2 }
+}
+
+function starterStepNames(steps: string[][], names: Map<string, string>): string[][] {
+  return steps.map((step) => step.map((id) => names.get(id) ?? id))
+}
+
+/** Offered by Build up view on a static view without `animation` steps: the
+ *  starter steps it would write, and a button to write them and play. */
+const BuildUpStarterFlyout = forwardRef<HTMLDivElement, {
+  stepNames: string[][]
+  onAdd: () => void
+  onCancel: () => void
+}>(function BuildUpStarterFlyout({ stepNames, onAdd, onCancel }, ref) {
+  return (
+    <div
+      ref={ref}
+      role="dialog"
+      aria-label="Build up view"
+      data-flyout="build-up"
+      className="glass-flyout"
+      style={{
+        position: 'absolute',
+        left: 56,
+        top: 0,
+        zIndex: 50,
+        padding: '8px 10px 10px',
+        display: 'flex',
+        flexDirection: 'column',
+        gap: 8,
+        width: 'min(300px, calc(100vw - 24px))',
+        fontSize: 'var(--text-sm)',
+        color: 'var(--color-text-primary)',
+      }}
+    >
+      <div className="flyout-label" style={{ padding: 0 }}>Build up view</div>
+      <p style={{ margin: 0, color: 'var(--color-text-muted)', lineHeight: 1.4 }}>
+        This view has no animation steps yet. Starter steps add it in this order:
+      </p>
+      <ol data-testid="build-up-starter-steps" style={{ margin: 0, padding: 0, listStyle: 'none', display: 'flex', flexDirection: 'column', gap: 3 }}>
+        {stepNames.map((names, i) => (
+          <li key={i} title={names.join(', ')} style={{ display: 'flex', gap: 8, minWidth: 0 }}>
+            <span aria-hidden="true" style={{ flex: 'none', width: 14, textAlign: 'right', color: 'var(--color-text-muted)', fontVariantNumeric: 'tabular-nums' }}>{i + 1}</span>
+            <span data-step-names style={{ whiteSpace: 'nowrap', overflow: 'hidden', textOverflow: 'ellipsis' }}>{names.join(', ')}</span>
+          </li>
+        ))}
+      </ol>
+      <p style={{ margin: 0, color: 'var(--color-text-muted)', fontSize: 'var(--text-xs)', lineHeight: 1.4 }}>
+        They're saved in the view's DSL as an <code>animation</code> block, so you can change them in the code pane.
+      </p>
+      <div style={{ display: 'flex', justifyContent: 'flex-end', gap: 6 }}>
+        <button type="button" className="rounded-lg px-3 py-1.5 text-sm transition-colors" style={{ color: 'var(--color-text-muted)' }} onClick={onCancel}>Cancel</button>
+        <button
+          type="button"
+          className="rounded-lg px-3 py-1.5 text-sm font-medium transition-colors"
+          style={{ background: 'var(--color-accent)', color: 'var(--color-bg-primary)' }}
+          onClick={onAdd}
+        >
+          Add starter steps
+        </button>
+      </div>
+    </div>
+  )
+})
 
 const RailBtn = forwardRef<HTMLButtonElement, {
   icon: React.ReactNode
