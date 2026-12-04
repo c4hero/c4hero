@@ -128,6 +128,13 @@ describe('animation blocks', () => {
     expect(parseDSL(saved).workspace.views.deploymentViews?.[0].animation).toEqual([['apiInst']])
   })
 
+  it('keeps a node for a later step when an earlier node-only step is dropped', () => {
+    const ws = parseDSL(DSL).workspace
+    ws.views.deploymentViews![0].animation = [['node'], ['node', 'webInst'], ['apiInst']]
+    const saved = serializeDSL(ws)
+    expect(parseDSL(saved).workspace.views.deploymentViews?.[0].animation).toEqual([['node', 'webInst'], ['apiInst']])
+  })
+
   it('prunes steps when an element is hidden from the view', () => {
     const ws = parseDSL(DSL).workspace
     const v = ws.views.containerViews[0]

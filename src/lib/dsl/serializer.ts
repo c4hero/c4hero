@@ -1663,23 +1663,25 @@ class SerializerContext {
         const shown = new Set(view.elements.map(e => e.id))
         const seen = new Set<string>()
         const steps: string[][] = []
-        let nodeIds: Set<string> | undefined
+        const nodeIds = new Set<string>()
         if (view.type === 'deployment') {
-            nodeIds = new Set<string>()
             for (const env of this.workspace.model.deploymentEnvironments ?? []) {
-                walkDeploymentNodes(env, node => { nodeIds!.add(node.id) })
+                walkDeploymentNodes(env, node => { nodeIds.add(node.id) })
             }
         }
         for (const step of view.animation) {
+            const stepSeen = new Set<string>()
             const kept = step.filter(id => {
-                if (seen.has(id) || !this.idToVar.has(id) || !(hasWildcard || shown.has(id))) return false
-                seen.add(id)
+                if (seen.has(id) || stepSeen.has(id) || !this.idToVar.has(id) || !(hasWildcard || shown.has(id))) return false
+                stepSeen.add(id)
                 return true
             })
             // Structurizr rejects a deployment step that names only
             // deployment nodes: it needs an instance or infrastructure node.
-            if (nodeIds && kept.every(id => nodeIds.has(id))) continue
-            if (kept.length > 0) steps.push(kept)
+            // A dropped step names nothing, so its ids stay free for later steps.
+            if (kept.length === 0 || kept.every(id => nodeIds.has(id))) continue
+            for (const id of kept) seen.add(id)
+            steps.push(kept)
         }
         if (steps.length === 0) return
         this.emit('animation {')
