@@ -28,7 +28,7 @@ import type {
 } from '@/types/model'
 import { IDENTIFIER_PATTERN, dslIdentifierForm } from '@/lib/identifier'
 import { normalizeElementStatus } from '@/lib/elementStatus'
-import { walkDeploymentNodes } from '@/lib/deployment'
+import { deploymentNodeIds, isNodeOnlyStep } from '@/lib/deployment'
 import { normalizeIncludePath } from './includeResolver'
 import { representable, roundTripped } from './encoding'
 import { enclosingSystems, exclusionMatches, hierarchyGuard, wildcardElements } from './wildcard'
@@ -237,6 +237,9 @@ class SerializerContext {
     private allElementIds = new Set<string>()
     /** Deployment nodes, infrastructure nodes and instances, from every file. */
     private deploymentIds = new Set<string>()
+    /** Deployment node ids, worked out on the first deployment view with
+     *  `animation` steps. */
+    private deploymentNodeIdSet: Set<string> | undefined
     /** Every person, software system, container and component, from every
      *  file, mapped to the top-level person or software system it sits in,
      *  and to the ids of the elements it is nested in, innermost first. */
@@ -1657,18 +1660,16 @@ class SerializerContext {
 
     /** The view's `animation` block. A step names only elements the view
      *  still shows (any known element in a wildcard view), each at most once
-     *  as Structurizr requires; a step left empty is dropped (TEA-411). */
+     *  as Structurizr requires; a step left empty, or on a deployment view left
+     *  with only deployment nodes, is dropped (TEA-411). */
     private serializeAnimation(view: View, hasWildcard: boolean): void {
         if (!view.animation) return
         const shown = new Set(view.elements.map(e => e.id))
         const seen = new Set<string>()
         const steps: string[][] = []
-        const nodeIds = new Set<string>()
-        if (view.type === 'deployment') {
-            for (const env of this.workspace.model.deploymentEnvironments ?? []) {
-                walkDeploymentNodes(env, node => { nodeIds.add(node.id) })
-            }
-        }
+        const nodeIds = view.type === 'deployment'
+            ? (this.deploymentNodeIdSet ??= deploymentNodeIds(this.workspace.model))
+            : new Set<string>()
         for (const step of view.animation) {
             const stepSeen = new Set<string>()
             const kept = step.filter(id => {
@@ -1679,7 +1680,7 @@ class SerializerContext {
             // Structurizr rejects a deployment step that names only
             // deployment nodes: it needs an instance or infrastructure node.
             // A dropped step names nothing, so its ids stay free for later steps.
-            if (kept.length === 0 || kept.every(id => nodeIds.has(id))) continue
+            if (kept.length === 0 || isNodeOnlyStep(kept, nodeIds)) continue
             for (const id of kept) seen.add(id)
             steps.push(kept)
         }

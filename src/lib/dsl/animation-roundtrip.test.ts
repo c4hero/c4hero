@@ -124,8 +124,16 @@ describe('animation blocks', () => {
   it('drops a deployment step left with only a deployment node', () => {
     const ws = parseDSL(DSL).workspace
     cascadeDeleteElements(ws, ['webInst'])
+    // The model drops it too, so the view does not count as having steps.
+    expect(stepsOf(ws, 'deploy')).toEqual([['apiInst']])
     const saved = serializeDSL(ws)
     expect(parseDSL(saved).workspace.views.deploymentViews?.[0].animation).toEqual([['apiInst']])
+  })
+
+  it('drops a deployment step left with only a deployment node when its instance is hidden', () => {
+    const ws = parseDSL(DSL).workspace
+    noteHiddenFromView(ws, ws.views.deploymentViews![0], ['webInst'])
+    expect(stepsOf(ws, 'deploy')).toEqual([['apiInst']])
   })
 
   it('keeps a node for a later step when an earlier node-only step is dropped', () => {
