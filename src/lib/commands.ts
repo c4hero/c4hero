@@ -23,6 +23,7 @@ import { useSettingsStore } from '@/store/settings'
 import { THEMES, THEME_CANVAS_BACKGROUNDS } from '@/lib/themes'
 import { workspacePerspectiveNames } from '@/lib/perspectives'
 import { buildFlowFrames, buildPlaybackFrames } from '@/lib/flowPlayback'
+import { starterAnimationSteps } from '@/lib/buildUpPlayback'
 import { exportDynamicViewAsMermaid, exportDynamicViewAsPlantUml } from '@/lib/sequenceExport'
 import type { ReactFlowInstance } from '@xyflow/react'
 
@@ -452,6 +453,24 @@ export function getCommands(reactFlow: ReactFlowInstance | null): Command[] {
         const s = store()
         if (s.flowPlaybackActive) s.toggleFlowPlaybackPlaying()
         else s.startFlowPlayback(0, true)
+      },
+    },
+    {
+      id: 'add-starter-animation',
+      label: 'Build Up View: Add Starter Steps',
+      category: 'view',
+      icon: Layers,
+      keywords: ['animation', 'build', 'build-up', 'steps', 'starter', 'animate', 'structurizr'],
+      when: () => {
+        const s = store()
+        if (!s.workspace || !s.activeViewKey || s.flowPlaybackActive) return false
+        const view = getActiveView(s.workspace, s.activeViewKey)
+        if (!view || view.type === 'dynamic' || (view.animation?.length ?? 0) > 0) return false
+        return starterAnimationSteps(s.workspace, view).length >= 2
+      },
+      execute: () => {
+        const s = store()
+        if (s.activeViewKey && s.addStarterAnimation(s.activeViewKey)) s.startFlowPlayback(0, false)
       },
     },
     {

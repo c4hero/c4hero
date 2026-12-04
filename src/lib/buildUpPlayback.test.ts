@@ -1,6 +1,6 @@
 import { describe, it, expect } from 'vitest'
 import { parseDSL } from '@/lib/dsl'
-import { buildBuildUpFrames } from './buildUpPlayback'
+import { buildBuildUpFrames, starterAnimationSteps } from './buildUpPlayback'
 import { buildPlaybackFrames, playbackCameraNodeIds } from './flowPlayback'
 import type { View, Workspace } from '@/types/model'
 
@@ -192,5 +192,89 @@ describe('buildPlaybackFrames', () => {
     expect([...playbackCameraNodeIds(flowFrame)].sort()).toEqual(['customer', 'web'])
     const build = buildPlaybackFrames(ws, viewOf(ws, 'containers'))
     expect([...playbackCameraNodeIds(build[1])].sort()).toEqual(['api', 'customer', 'db', 'web'])
+  })
+})
+
+describe('starter animation steps (TEA-412)', () => {
+  const STARTER_DSL = `
+workspace "Bank" {
+  model {
+    customer = person "Customer"
+    bank = softwareSystem "Bank" {
+      spa = container "SPA"
+      api = container "API"
+      db = container "Database" "" "" "Database"
+      events = container "Events" "" "" "Stream"
+    }
+    mail = softwareSystem "Mail" {
+      tags "External"
+    }
+    vendor = softwareSystem "Vendor"
+    customer -> spa "Uses"
+    spa -> api "Calls"
+    api -> db "Reads"
+    api -> events "Publishes"
+    api -> mail "Sends"
+    api -> vendor "Calls"
+  }
+  views {
+    systemLandscape "Landscape" {
+      include *
+    }
+    systemContext bank "Context" {
+      include *
+    }
+    container bank "Containers" {
+      include *
+    }
+    systemLandscape "Systems" {
+      include bank vendor
+    }
+    systemLandscape "Lonely" {
+      include bank
+    }
+    styles {
+      element "Stream" {
+        shape Pipe
+      }
+    }
+  }
+}`
+  const { workspace, errors } = parseDSL(STARTER_DSL)
+  const view = (key: string): View => [
+    ...workspace.views.systemLandscapeViews,
+    ...workspace.views.systemContextViews,
+    ...workspace.views.containerViews,
+  ].find(v => v.key === key)!
+
+  it('builds a container view up from people, through its containers and data stores, to the rest', () => {
+    expect(errors).toEqual([])
+    expect(starterAnimationSteps(workspace, view('Containers'))).toEqual([
+      ['customer'],
+      ['spa', 'api'],
+      // A Database tag or a store shape (Pipe here) marks a data store.
+      ['db', 'events'],
+      ['mail', 'vendor'],
+    ])
+  })
+
+  it('puts the system first on a context view, and external systems last on a landscape', () => {
+    expect(starterAnimationSteps(workspace, view('Context'))).toEqual([['customer'], ['bank'], ['mail', 'vendor']])
+    expect(starterAnimationSteps(workspace, view('Landscape'))).toEqual([['customer'], ['bank', 'vendor'], ['mail']])
+  })
+
+  it('gives each element its own step when they all land in one tier', () => {
+    expect(starterAnimationSteps(workspace, view('Systems'))).toEqual([['bank'], ['vendor']])
+  })
+
+  it('has nothing to offer for a view with one element, or a dynamic view', () => {
+    expect(starterAnimationSteps(workspace, view('Lonely'))).toEqual([])
+    expect(starterAnimationSteps(workspace, { ...view('Containers'), type: 'dynamic' } as View)).toEqual([])
+  })
+
+  it('plays as a build-up once written to the view', () => {
+    const containers = view('Containers')
+    const frames = buildBuildUpFrames(workspace, { ...containers, animation: starterAnimationSteps(workspace, containers) })
+    expect(frames.map(f => f.caption)).toEqual(['Adds Customer', 'Adds SPA, API', 'Adds Database, Events', 'Adds Mail, Vendor'])
   })
 })

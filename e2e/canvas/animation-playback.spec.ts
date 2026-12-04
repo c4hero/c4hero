@@ -51,13 +51,10 @@ test.describe('Animation build-up playback', () => {
     const page = workspace.page
     await workspace.parseAndLoad(ANIMATION_DSL)
 
-    // A view without steps has no Play button.
-    await workspace.setView('landscape')
-    await expect(page.getByRole('button', { name: 'Build up view' })).toHaveCount(0)
-
     await workspace.setView('Containers')
     const play = page.getByRole('button', { name: 'Build up view' })
     await expect(play).toBeVisible()
+    await expect(play).not.toHaveAttribute('aria-expanded')
     const framing = await settledFraming(page)
     await play.click()
 
@@ -112,5 +109,38 @@ test.describe('Animation build-up playback', () => {
     await bar.getByRole('button', { name: 'Exit build-up playback' }).click()
     await expect(bar).toHaveCount(0)
     await expect(page.locator('.react-flow__node[data-id="admin"]')).toBeVisible()
+  })
+
+  test('offers starter steps on a view without any, and saves them to the DSL', async ({ workspace }) => {
+    const page = workspace.page
+    await workspace.parseAndLoad(ANIMATION_DSL)
+    await workspace.setView('landscape')
+
+    const button = page.getByRole('button', { name: 'Build up view' })
+    await expect(button).toBeVisible()
+    await button.click()
+    const offer = page.getByRole('dialog', { name: 'Build up view' })
+    await expect(offer).toContainText('no animation steps yet')
+    await expect(offer.getByTestId('build-up-starter-steps').locator('[data-step-names]')).toHaveText(['Customer, Admin', 'Web Shop'])
+    await expect(page.getByRole('region', { name: 'Build-up playback' })).toHaveCount(0)
+
+    await page.keyboard.press('Escape')
+    await expect(offer).toHaveCount(0)
+
+    await button.click()
+    await offer.getByRole('button', { name: 'Add starter steps' }).click()
+    const bar = page.getByRole('region', { name: 'Build-up playback' })
+    await expect(bar.getByTestId('flow-playback-counter')).toContainText('of 2')
+    await expect(bar).toContainText('Adds Customer, Admin')
+    await expect(page.locator('.react-flow__node[data-id="shop"]')).toHaveCount(0)
+
+    // The steps are the view's now: they show in the DSL, and the button plays them.
+    await bar.getByRole('button', { name: 'Exit build-up playback' }).click()
+    await page.keyboard.press('Control+e')
+    await expect(page.locator('.cm-content')).toContainText('animation {')
+    await page.keyboard.press('Control+e')
+    await button.click()
+    await expect(offer).toHaveCount(0)
+    await expect(bar).toBeVisible()
   })
 })

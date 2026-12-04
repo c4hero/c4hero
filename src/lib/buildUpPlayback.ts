@@ -1,6 +1,7 @@
-import type { View, Workspace } from '@/types/model'
-import { buildElementMap } from '@/store/workspace-selectors'
+import type { ElementStyle, ModelElement, View, Workspace } from '@/types/model'
+import { buildElementMap, getFocalScopeId } from '@/store/workspace-selectors'
 import { wildcardImpliedRelationships } from '@/lib/dsl/wildcard'
+import { buildStyleIndex, getElementStyle } from '@/lib/elementStyles'
 import {
   buildDeploymentBoundarySpecs,
   buildDeploymentContentNodes,
@@ -66,6 +67,22 @@ function captionFor(names: string[]): string {
   return `Adds ${shown.join(', ')} and ${names.length - shown.length} more`
 }
 
+/** The elements a static or deployment view draws as boxes, by id, with
+ *  their names: model elements, or on a deployment view its instances and
+ *  infrastructure nodes. */
+export function buildUpElementNames(workspace: Workspace, view: View): Map<string, string> {
+  const names = new Map<string, string>()
+  const env = view.type === 'deployment' ? deploymentEnvironmentOf(workspace.model, view) : undefined
+  if (env) {
+    for (const [id, spec] of buildDeploymentContentNodes(workspace.model, env)) {
+      names.set(id, spec.element?.name ?? spec.infra?.name ?? id)
+    }
+  } else if (view.type !== 'deployment') {
+    for (const [id, el] of buildElementMap(workspace)) names.set(id, el.name)
+  }
+  return names
+}
+
 /** Build-up frames for a static or deployment view's `animation` steps.
  *
  *  Matches Structurizr: each step shows the elements it names on top of the
@@ -82,15 +99,7 @@ export function buildBuildUpFrames(workspace: Workspace | null | undefined, view
   const env = isDeployment ? deploymentEnvironmentOf(workspace.model, view) : undefined
   if (isDeployment && !env) return []
 
-  // The elements the canvas draws as boxes, and their names.
-  const names = new Map<string, string>()
-  if (env) {
-    for (const [id, spec] of buildDeploymentContentNodes(workspace.model, env)) {
-      names.set(id, spec.element?.name ?? spec.infra?.name ?? id)
-    }
-  } else {
-    for (const [id, el] of buildElementMap(workspace)) names.set(id, el.name)
-  }
+  const names = buildUpElementNames(workspace, view)
   const content = view.elements.map(e => e.id).filter(id => names.has(id))
   const contentSet = new Set(content)
 
@@ -142,4 +151,68 @@ export function buildBuildUpFrames(workspace: Workspace | null | undefined, view
     shownBefore = visibleIds
   })
   return frames
+}
+
+const STORE_TAGS = new Set(['Database', 'Queue'])
+const STORE_SHAPES = new Set(['Cylinder', 'Pipe'])
+
+function isDataStore(element: ModelElement, styles: Map<string, ElementStyle>): boolean {
+  if (element.tags.some(tag => STORE_TAGS.has(tag))) return true
+  const shape = getElementStyle(element, styles)?.shape
+  return shape !== undefined && STORE_SHAPES.has(shape)
+}
+
+/** The elements a view is about: the system on a context view, the system's
+ *  containers on a container view, the container's components on a component
+ *  view. Other views have no single subject. */
+function subjectIds(workspace: Workspace, view: View): Set<string> | undefined {
+  const scope = getFocalScopeId(view)
+  if (!scope) return undefined
+  if (view.type === 'systemContext') return new Set([scope])
+  for (const system of workspace.model.softwareSystems) {
+    if (view.type === 'container' && system.id === scope) return new Set(system.containers.map(c => c.id))
+    for (const container of system.containers) {
+      if (view.type === 'component' && container.id === scope) return new Set(container.components.map(c => c.id))
+    }
+  }
+  return new Set()
+}
+
+/** Starter `animation` steps for a static or deployment view that has none:
+ *  people first, then what the view is about, then its data stores and
+ *  queues, then everything else (external systems, other systems'
+ *  containers, infrastructure). Empty tiers are skipped; when that leaves one
+ *  tier, each element gets a step of its own. Returns [] when the view has
+ *  fewer than two elements to build up. */
+export function starterAnimationSteps(workspace: Workspace | null | undefined, view: View | undefined): string[][] {
+  if (!workspace || !view || view.type === 'dynamic') return []
+
+  const env = view.type === 'deployment' ? deploymentEnvironmentOf(workspace.model, view) : undefined
+  if (view.type === 'deployment' && !env) return []
+  // Infrastructure nodes map to undefined: they have no model element.
+  const elements = new Map<string, ModelElement | undefined>()
+  if (env) {
+    for (const [id, spec] of buildDeploymentContentNodes(workspace.model, env)) elements.set(id, spec.element)
+  } else {
+    for (const [id, el] of buildElementMap(workspace)) elements.set(id, el)
+  }
+  const content = [...new Set(view.elements.map(e => e.id))].filter(id => elements.has(id))
+  if (content.length < 2) return []
+
+  const subject = subjectIds(workspace, view)
+  const styles = buildStyleIndex(workspace.views.configuration.styles.elements)
+  const tiers: string[][] = [[], [], [], []]
+  for (const id of content) {
+    const el = elements.get(id)
+    let tier = 3
+    if (el?.type === 'person') tier = 0
+    else if (el) {
+      const location = 'location' in el ? el.location : undefined
+      const isSubject = subject ? subject.has(id) : location !== 'External'
+      if (isSubject) tier = isDataStore(el, styles) ? 2 : 1
+    }
+    tiers[tier].push(id)
+  }
+  const steps = tiers.filter(tier => tier.length > 0)
+  return steps.length >= 2 ? steps : content.map(id => [id])
 }

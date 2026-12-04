@@ -59,8 +59,12 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
   the first instance it holds. Autoplay, speed, loop, the step track, keyboard
   shortcuts, the phone bottom sheet and presentation mode work as they do for
   flows, Done or `Esc` shows the full diagram again, and the offline HTML
-  export plays the steps too. The Microservices template's container view
-  ships with steps to try it on (TEA-412).
+  export plays the steps too. Every static view shows the button: on a view
+  without steps it offers starter steps (people, then what the view is about,
+  then its data stores, then everything else), lists them, and writes them to
+  the view's DSL as an `animation` block you can change. The command palette
+  has the same action, and the Microservices template's container view ships
+  with steps (TEA-412).
 
 ### Fixed
 

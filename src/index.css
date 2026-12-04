@@ -1198,19 +1198,19 @@ body {
   }
   [data-canvas-chrome="tool-rail"] {
     flex-direction: row !important;
-    padding: 0 8px !important;
+    padding: 0 4px !important;
   }
-  /* Rail separators flip from horizontal lines (between stacked buttons)
-     to vertical lines (between row buttons) when the rail is horizontal. */
+  /* No separators in the row: with Build up view on every static view the
+     rail holds seven buttons plus the AI button, and their separators would
+     push it past a 390px screen. */
   [data-canvas-chrome="tool-rail"] .rail-sep {
-    width: 1px !important;
-    height: 20px !important;
-    margin: 0 6px !important;
+    display: none !important;
   }
   /* Flyouts opened from the bottom-row tool rail must open UPWARD; the
      desktop default places them to the right of a vertical-rail button,
      which would push them off the bottom of the viewport here. */
   [data-canvas-chrome="tool-rail"] [data-flyout="arrange"],
+  [data-canvas-chrome="tool-rail"] [data-flyout="build-up"],
   [data-canvas-chrome="tool-rail"] [data-flyout="add-element"] {
     top: auto !important;
     bottom: calc(100% + 8px) !important;

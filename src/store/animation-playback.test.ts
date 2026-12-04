@@ -1,6 +1,6 @@
 import { describe, it, expect, beforeEach } from 'vitest'
 import { useWorkspaceStore } from './workspace'
-import { parseDSL } from '@/lib/dsl'
+import { parseDSL, serializeDSL } from '@/lib/dsl'
 
 // Playback state for a static view's animation build-up (TEA-412) is the
 // same state Flow Playback uses; these cover what is new for static views.
@@ -62,5 +62,30 @@ describe('animation playback state', () => {
 
     useWorkspaceStore.getState().setRendererMode('zoom')
     expect(useWorkspaceStore.getState().flowPlaybackActive).toBe(false)
+  })
+
+  it('gives a view without steps starter steps as one undo step, and leaves a view with steps alone', () => {
+    const store = useWorkspaceStore.getState
+    const context = () => store().workspace!.views.systemContextViews[0]
+    const containers = () => store().workspace!.views.containerViews[0]
+    const undoDepth = store().undoStack.length
+
+    expect(store().addStarterAnimation('Containers')).toBe(false)
+    expect(containers().animation).toEqual([['user'], ['web'], ['api']])
+    expect(store().undoStack.length).toBe(undoDepth)
+
+    store().setActiveView('Context')
+    expect(store().addStarterAnimation('Context')).toBe(true)
+    expect(context().animation).toEqual([['user'], ['sys']])
+    expect(store().undoStack.length).toBe(undoDepth + 1)
+    // Saved as an animation block the code pane shows and Structurizr reads.
+    expect(serializeDSL(store().workspace!)).toMatch(/systemContext sys "Context" \{[\s\S]*?animation \{\s+user\s+sys\s+\}/)
+
+    store().startFlowPlayback(0, false)
+    expect(store().flowPlaybackActive).toBe(true)
+
+    store().undo()
+    expect(context().animation).toBeUndefined()
+    expect(store().flowPlaybackActive).toBe(false)
   })
 })
