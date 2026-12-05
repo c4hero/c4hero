@@ -2,28 +2,6 @@ import { render, screen, fireEvent, act } from '@testing-library/react'
 import { useWorkspaceStore } from '@/store/workspace'
 import WelcomeScreen from './WelcomeScreen'
 
-// Mock lucide-react to avoid SVG issues
-vi.mock('lucide-react', () => ({
-  FileText: () => null,
-  FileInput: () => null,
-  Play: () => null,
-  LayoutTemplate: () => null,
-  Sparkles: () => null,
-  Settings: () => null,
-  Upload: () => null,
-  Server: () => null,
-  Box: () => null,
-  Radio: () => null,
-  Clock: () => null,
-  AlertTriangle: () => null,
-  FolderOpen: () => null,
-  Plus: () => null,
-  Pencil: () => null,
-  Trash2: () => null,
-  ChevronRight: () => null,
-  X: () => null,
-}))
-
 // Mock fileIO — hasFileSystemAccess returns false so saveDSLFile won't be called on blank workspace
 vi.mock('@/lib/fileIO', async (importOriginal) => {
   const mod = await importOriginal<typeof import('@/lib/fileIO')>()
@@ -55,15 +33,16 @@ beforeEach(() => {
 })
 
 describe('WelcomeScreen', () => {
-  it('shows tagline', () => {
+  it('shows the first-run headline', () => {
     render(<WelcomeScreen />)
-    expect(screen.getByRole('heading', { name: /Diagram your architecture/ })).toBeTruthy()
+    expect(screen.getByRole('heading', { level: 1, name: /Diagram your architecture/ })).toBeTruthy()
   })
 
-  it('shows fallback action when folder access unavailable', () => {
+  it('offers single files when folder access is unavailable', () => {
     render(<WelcomeScreen />)
-    // In jsdom hasFolderAccess() = false, so fallback "Open .dsl file" shows
-    expect(screen.getByText('Open .dsl file')).toBeTruthy()
+    // In jsdom hasFolderAccess() = false: collections are disabled, files still work
+    expect((screen.getByRole('button', { name: /New collection/ }) as HTMLButtonElement).disabled).toBe(true)
+    expect((screen.getByRole('button', { name: /Open a \.dsl file/ }) as HTMLButtonElement).disabled).toBe(false)
   })
 
   it('error banner is hidden by default', () => {

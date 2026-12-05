@@ -29,6 +29,20 @@ export function walkDeploymentNodes(env: DeploymentEnvironment, visit: (node: De
     }
 }
 
+/** The ids of every deployment node in the model, nested ones included. */
+export function deploymentNodeIds(model: Model): Set<string> {
+    const ids = new Set<string>()
+    for (const env of model.deploymentEnvironments ?? []) walkDeploymentNodes(env, node => { ids.add(node.id) })
+    return ids
+}
+
+/** True when a deployment view's `animation` step names only deployment
+ *  nodes. Structurizr rejects such a step: it needs an instance or an
+ *  infrastructure node (TEA-411). */
+export function isNodeOnlyStep(step: readonly string[], nodeIds: ReadonlySet<string>): boolean {
+    return step.every(id => nodeIds.has(id))
+}
+
 /** Element IDs that belong to the scope system for deployment-view filtering:
  *  the system itself plus its containers. */
 export function deploymentScopeIds(model: Model, softwareSystemId: string): Set<string> {

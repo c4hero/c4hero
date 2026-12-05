@@ -276,7 +276,8 @@ test.describe('Collection workspace canvas DSL journey', () => {
     if (settingsText === null) throw new Error('Expected collection settings to be written')
     expect(JSON.parse(settingsText) as { name?: string }).toMatchObject({ name: collectionName })
 
-    await page.getByRole('button', { name: /New Workspace/ }).first().click()
+    // A new collection is empty, so it offers the ways to create its first workspace.
+    await page.getByRole('button', { name: /System workspace/ }).click()
     await page.locator('input:not([type="file"]):not([type="checkbox"])').first().fill(workspaceName)
     await page.getByPlaceholder('Briefly describe this workspace...').fill(workspaceDescription)
     await page.getByRole('button', { name: 'Create Workspace' }).click()
