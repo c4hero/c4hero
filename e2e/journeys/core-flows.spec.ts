@@ -35,7 +35,7 @@ test.describe('Core end-to-end journeys', () => {
   test('1. welcome screen can transition from startup into a loaded sample workspace', async ({ workspace }) => {
     await workspace.goto()
 
-    await expect(workspace.page.getByText(/Visual architecture modelling/)).toBeVisible()
+    await expect(workspace.page.getByRole('heading', { level: 1, name: /Diagram your architecture/ })).toBeVisible()
     await workspace.page.evaluate(() => (window as Record<string, unknown>).__testLoadSample?.())
 
     await workspace.page.waitForURL(/\/collection\//)

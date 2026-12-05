@@ -29,6 +29,18 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
   blocks and round-trip unchanged. Relationship opacity is now read as
   Structurizr's 0-100 scale on the canvas (TEA-254).
 
+### Changed
+
+- **The welcome screens are restyled.** The start, first-run and collection
+  screens share the canvas's colours: icons, chips and tags use each C4
+  element type's colour, lists are flat, and the logo sits at the top. A
+  first visit offers three ways to begin: start a collection, explore an
+  example (opened unsaved), or bring a .dsl, PlantUML or Mermaid file. Recent
+  collections show how many workspaces they hold and when they were last
+  edited. An empty collection offers a system or landscape workspace, a
+  template or an existing file. Animations are subtle and stop when reduced
+  motion is on (TEA-413).
+
 ### Fixed
 
 - **Opening a workspace no longer rewrites its DSL file.** Loading a workspace,
