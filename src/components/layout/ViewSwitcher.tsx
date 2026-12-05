@@ -1,7 +1,9 @@
-import { useState } from 'react'
+import { Fragment, useState } from 'react'
 import { useWorkspaceStore, getAllViews } from '@/store/workspace'
 import type { View } from '@/types/model'
 import { VIEW_TYPE_LABELS, LEVEL_BADGE } from './viewLabels'
+import ViewRules from '@/components/views/ViewRules'
+import { canHaveRules, hasViewRules } from '@/lib/dsl/viewRules'
 import {
   ChevronDown,
   Plus,
@@ -9,7 +11,24 @@ import {
   Trash2,
   Check,
   Copy,
+  Sparkles,
 } from 'lucide-react'
+
+/** Whether a view has any rule line to list, relationship rules included. */
+const hasAnyRules = (v: View) => !!v.includeAll || !!v.includeRules?.length || !!v.excludeRules?.length
+
+/** Marks a view whose rules keep it up to date as the model changes (TEA-326). */
+export function SmartViewBadge() {
+  return (
+    <span
+      title="Smart view: its rules add matching elements as the model changes"
+      aria-label="Smart view"
+      style={{ display: 'flex', alignItems: 'center', gap: 3, flexShrink: 0, marginLeft: 6, fontSize: 'var(--text-xxs)', fontWeight: 700, padding: '1px 6px', borderRadius: 999, background: 'var(--color-accent-glow)', color: 'var(--color-accent)', letterSpacing: '0.04em' }}
+    >
+      <Sparkles size={10} /> SMART
+    </span>
+  )
+}
 
 interface ViewSwitcherProps {
   isMobile: boolean
@@ -102,6 +121,8 @@ export function ViewSwitcherPanel({ onClose, onShowCreateView }: { onClose: () =
   const duplicateView = useWorkspaceStore((s) => s.duplicateView)
 
   const [renamingViewKey, setRenamingViewKey] = useState<string | null>(null)
+  // A view without rules shows its rules section only once asked to (TEA-326).
+  const [rulesFor, setRulesFor] = useState<string | null>(null)
   const [renameValue, setRenameValue] = useState('')
 
   if (!workspace) return null
@@ -143,8 +164,8 @@ export function ViewSwitcherPanel({ onClose, onShowCreateView }: { onClose: () =
                 const isActive = v.key === activeViewKey
                 const isRenaming = renamingViewKey === v.key
                 return (
+                  <Fragment key={v.key}>
                   <div
-                    key={v.key}
                     className="group hover-subtle-inactive"
                     data-active={isActive ? 'true' : undefined}
                     style={{
@@ -185,10 +206,21 @@ export function ViewSwitcherPanel({ onClose, onShowCreateView }: { onClose: () =
                       </button>
                     )}
 
+                    {/* Smart view: its rules keep it up to date (TEA-326) */}
+                    {hasViewRules(v) && !isRenaming && <SmartViewBadge />}
+
                     {/* Actions */}
                     <div style={{ display: 'flex', gap: 2, flexShrink: 0, marginLeft: 6, opacity: 0, transition: 'opacity 0.1s' }}
                       className="view-row-actions"
                     >
+                      {isActive && canHaveRules(v) && !isRenaming && !hasAnyRules(v) && rulesFor !== v.key && (
+                        <button onClick={e => { e.stopPropagation(); setRulesFor(v.key) }}
+                          className="hover-lift"
+                          style={{ width: 28, height: 28, display: 'flex', alignItems: 'center', justifyContent: 'center', borderRadius: 'var(--radius-sm)', background: 'transparent', border: 'none', cursor: 'pointer', color: 'var(--color-text-muted)', transition: 'background 0.12s, color 0.12s' }}
+                          title="Add a rule: elements it selects join the view as the model changes" aria-label={`Add a rule to view ${v.title ?? v.key}`}>
+                          <Sparkles size={13} />
+                        </button>
+                      )}
                       {isRenaming ? (
                         <button onClick={e => { e.stopPropagation(); renameView(v.key, renameValue.trim() || v.title || v.key); setRenamingViewKey(null) }}
                           style={{ width: 28, height: 28, display: 'flex', alignItems: 'center', justifyContent: 'center', borderRadius: 'var(--radius-sm)', background: 'var(--color-tint-success)', border: 'none', cursor: 'pointer', color: 'var(--color-success)' }} title="Save rename" aria-label="Confirm rename">
@@ -218,6 +250,10 @@ export function ViewSwitcherPanel({ onClose, onShowCreateView }: { onClose: () =
                       </button>
                     </div>
                   </div>
+                  {isActive && canHaveRules(v) && (hasAnyRules(v) || rulesFor === v.key) && (
+                    <ViewRules view={v} startAdding={rulesFor === v.key} onCancel={() => setRulesFor(null)} />
+                  )}
+                  </Fragment>
                 )
               })}
               <div style={{ height: 8 }} />

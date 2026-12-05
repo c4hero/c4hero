@@ -18,9 +18,10 @@ import {
   findViewHelper,
   appendScopedView,
   selectCreated,
-  showWildcardArrivals,
+  syncRuleViews,
 } from '../workspace-helpers'
 import { getFirstViewKey } from '../workspace-selectors'
+import { hasViewRules } from '@/lib/dsl/viewRules'
 
 /** Derive a unique ID from a (already deduped) display name. */
 function mintIdFor(ws: Workspace, name: string, excludeId?: string): string {
@@ -55,6 +56,9 @@ export type ElementSlice = Pick<WorkspaceState,
   | 'deleteElement' | 'deleteElements' | 'duplicateElements'
 >
 
+/** Element fields no view rule can test (TEA-326). */
+const RULE_BLIND_FIELDS = new Set(['description', 'url', 'perspectives'])
+
 export const createElementSlice: StateCreator<
   WorkspaceState,
   [['zustand/immer', never]],
@@ -72,12 +76,14 @@ export const createElementSlice: StateCreator<
       const person: Person = { id, type: 'person', idIsAuto: true, name: finalName, tags: ['Element', 'Person'], properties: {}, location: location ?? 'Internal' }
       ws.model.people.push(person)
       addToCurrentView(ws, s.activeViewKey, id, position, 'person')
-      // Auto-add to all system landscape views (they display every person/system)
+      // Auto-add to all system landscape views (they display every person/system).
+      // A view with rules shows it if a rule selects it.
       for (const v of ws.views.systemLandscapeViews) {
-        if (v.key !== s.activeViewKey && !v.elements.some(e => e.id === id)) {
+        if (v.key !== s.activeViewKey && !hasViewRules(v) && !v.elements.some(e => e.id === id)) {
           v.elements.push({ id })
         }
       }
+      syncRuleViews(ws)
       selectCreated(s, id)
     })
     announce('Person created')
@@ -96,10 +102,11 @@ export const createElementSlice: StateCreator<
       ws.model.softwareSystems.push(system)
       addToCurrentView(ws, s.activeViewKey, id, position, 'softwareSystem')
       for (const v of ws.views.systemLandscapeViews) {
-        if (v.key !== s.activeViewKey && !v.elements.some(e => e.id === id)) {
+        if (v.key !== s.activeViewKey && !hasViewRules(v) && !v.elements.some(e => e.id === id)) {
           v.elements.push({ id })
         }
       }
+      syncRuleViews(ws)
       selectCreated(s, id)
     })
     get().revalidateScope()
@@ -132,14 +139,16 @@ export const createElementSlice: StateCreator<
       // active one); if the system has no container view yet, create and switch
       // to one so the container isn't stranded invisibly. Matters for AI-applied
       // ops, which run regardless of the active view.
+      // Another view with rules shows it if a rule selects it (TEA-326).
       let placed = false
       for (const v of ws.views.containerViews) {
         if (v.softwareSystemId !== systemId) continue
-        if (!v.elements.some(e => e.id === id)) {
+        if (!v.elements.some(e => e.id === id) && (v.key === s.activeViewKey || !hasViewRules(v))) {
           v.elements.push(v.key === s.activeViewKey ? { id, x: position?.x, y: position?.y } : { id })
         }
         placed = true
       }
+      syncRuleViews(ws)
       if (!placed) {
         const vk = nanoid(8)
         appendScopedView(ws, 'container', systemId, `${system.name} — Containers`, vk)
@@ -180,11 +189,12 @@ export const createElementSlice: StateCreator<
         let placed = false
         for (const v of ws.views.componentViews) {
           if (v.containerId !== containerId) continue
-          if (!v.elements.some(e => e.id === id)) {
+          if (!v.elements.some(e => e.id === id) && (v.key === s.activeViewKey || !hasViewRules(v))) {
             v.elements.push(v.key === s.activeViewKey ? { id, x: position?.x, y: position?.y } : { id })
           }
           placed = true
         }
+        syncRuleViews(ws)
         if (!placed) {
           const vk = nanoid(8)
           appendScopedView(ws, 'component', containerId, `${container.name} — Components`, vk)
@@ -220,9 +230,19 @@ export const createElementSlice: StateCreator<
 
   updateElement: (id, patch) => set((s) => {
     if (!s.workspace) return
+    // A tag, technology, name or property edit (status, owner and icon are
+    // properties) can bring the element into, or take it out of, a view
+    // with rules (TEA-326); a description, URL or perspective cannot.
+    const ruled = Object.keys(patch).some((key) => !RULE_BLIND_FIELDS.has(key))
     // applyElementPatch is no-op-safe; only push undo if something actually changed.
-    if (!applyElementPatch(s.workspace, id, patch)) return
+    // A field that shows its value as it is typed (updateElementLive) may
+    // leave nothing to change here, but views with rules still follow it.
+    if (!applyElementPatch(s.workspace, id, patch)) {
+      if (ruled) syncRuleViews(s.workspace)
+      return
+    }
     pushUndoSnapshot(s)
+    if (ruled) syncRuleViews(s.workspace)
     // While the ID is auto-derived, a committed rename re-derives it so the
     // exported DSL identifier keeps tracking the display name. Live typing
     // (updateElementLive) never does this — only the commit path.
@@ -282,8 +302,11 @@ export const createElementSlice: StateCreator<
 
   updateElementTechnology: (id, technology) => set((s) => {
     if (!s.workspace) return
-    if (!applyElementPatch(s.workspace, id, { technology })) return
-    pushUndoSnapshot(s)
+    if (applyElementPatch(s.workspace, id, { technology })) pushUndoSnapshot(s)
+    // The field shows each value as it is typed (updateElementLive), so by
+    // the commit the patch may change nothing; the views with rules still
+    // have to follow it (TEA-326).
+    syncRuleViews(s.workspace)
   }),
 
   deleteElement: (id) => {
@@ -309,6 +332,8 @@ export const createElementSlice: StateCreator<
       ids = deletable
       pushUndoSnapshot(s)
       cascadeDeleteElements(s.workspace, ids)
+      // What a deleted element was connecting leaves a view `->x->` built (TEA-326).
+      syncRuleViews(s.workspace)
       // If the active view was among the ones just removed, fall back to the first remaining view.
       // Also purge stale keys from viewHistory so navigateBack never jumps to a ghost view.
       const activeStillExists = s.activeViewKey ? !!findViewHelper(s.workspace, s.activeViewKey) : false
@@ -343,7 +368,7 @@ export const createElementSlice: StateCreator<
       createdIds = duplicateElementsInTree(s.workspace, ids, s.activeViewKey, freshId)
       if (createdIds.length === 0) return
       // A copied relationship can connect a copy to an `include *` view's scope (#230).
-      showWildcardArrivals(s.workspace)
+      syncRuleViews(s.workspace)
       pushUndoSnapshot(s)
       s.selectedElementIds = createdIds
       s.selectedRelationshipId = null

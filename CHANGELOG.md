@@ -28,7 +28,27 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
   hidden and `.gitignore`d folders, caps depth, entries and bytes, and reports
   what it scanned and skipped. Needs folder access (Chromium browsers);
   elsewhere it explains why (TEA-165).
-
+- **Smart views: a view whose include is a rule keeps itself up to date.**
+  A Structurizr include expression such as `include element.tag==Database`,
+  `include element.technology==Java`, `include element.parent==shop` or
+  `include ->api->` is now kept as written instead of being flattened into a
+  fixed list of elements on the first save, exactly as `include *` already
+  was. The canvas works out what each rule selects (matching the Structurizr
+  CLI, implied relationships and `&&`/`||` included), so a container you add
+  and tag `Database` appears in every view whose rule selects it with no
+  further action, and one that loses the tag leaves again; elements you add
+  or hide by hand stay as you left them, and save as their own `include` or
+  `exclude` lines. Exclude expressions are kept and applied too. The view
+  switcher marks smart views and lists the active view's rules, each with a
+  live match count and a warning when it matches nothing; you can add a rule
+  (from the active view's row in the switcher, or the rules list)
+  with suggestions from the model's tags, technologies and types, and a
+  confirmation before one that would pull in more than 150 elements, remove
+  one, or **Freeze** the view into the list it shows today. Expressions
+  c4hero cannot evaluate yet (relationship expressions, `element!=`, rules in
+  deployment views) are kept and saved byte-for-byte and flagged in the list
+  rather than dropped; before, an expression the parser did not know was lost
+  on save (TEA-326).
 - **Style editor for relationships and every element style property.** The
   Manage tags dialog now has two tabs. *Relationship styles* lists the built-in
   `Relationship` tag and every relationship tag, with colour, thickness, a

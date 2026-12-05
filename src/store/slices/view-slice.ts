@@ -6,10 +6,11 @@ import type { View } from '@/types/model'
 import { nanoid, pushUndoSnapshot } from '../internals'
 import {
   findViewHelper, VIEW_ARRAY_KEYS, appendScopedView, restoreViewElement, materializeAutoViews, orphanedLayoutViewKeys,
-  idsEnteringView, idsLeavingView, makeRoomInWildcardView, noteHiddenFromView, noteShownInView, showWildcardArrivals,
-  dropCoveringExclusions,
+  idsEnteringView, idsLeavingView, makeRoomInWildcardView, noteHiddenFromView, noteShownInView, syncRuleViews,
+  dropCoveringExclusions, freezeRules,
 } from '../workspace-helpers'
 import { viewExpressionsExclude } from '@/lib/dsl/wildcard'
+import { addIncludeRule, canHaveRules, dropRules, hasViewRules, isExpression } from '@/lib/dsl/viewRules'
 import { getFirstViewKey, getFocalScopeId } from '../workspace-selectors'
 import { getActiveCamera } from '@/lib/activeCamera'
 import { isReadOnlySource } from '@/lib/includeWriteback'
@@ -23,6 +24,7 @@ import { defaultViewTitle, uniqueViewTitle } from '../workspace-helpers'
  *  layoutVersion epoch. */
 export type ViewSlice = Pick<WorkspaceState,
   | 'addView' | 'deleteView' | 'pruneOrphanedViewLayout' | 'renameView' | 'duplicateView'
+  | 'addViewRule' | 'removeViewRule' | 'freezeViewRules'
   | 'toggleElementInView' | 'removeElementsFromView' | 'removeRelationshipFromView' | 'restoreRelationshipToView' | 'setLayoutDirection' | 'resetAndRelayout'
   | 'updateNodePosition' | 'updateNodePositions' | 'syncAutoLayoutPositions'
   | 'setElementsLocked' | 'unlockAllInView' | 'setViewLocked' | 'addStarterAnimation'
@@ -257,7 +259,7 @@ export const createViewSlice: StateCreator<
       return !removable.has(rel.sourceId) && !removable.has(rel.destinationId)
     })
     // An `include *` view shows what a hidden element was keeping out of it.
-    showWildcardArrivals(ws, [view])
+    syncRuleViews(ws, [view])
   }),
 
   removeRelationshipFromView: (viewKey, relationshipId) => set((s) => {
@@ -314,6 +316,54 @@ export const createViewSlice: StateCreator<
     if (lineHides) dropCoveringExclusions(s.workspace, view, rel.sourceId, rel.destinationId)
   }),
 
+  addViewRule: (viewKey, rule) => set((s) => {
+    if (!s.workspace) return
+    const view = findViewHelper(s.workspace, viewKey)
+    if (!canHaveRules(view)) return
+    const raw = rule.trim()
+    if (raw === '*') {
+      if (view.includeAll) return
+      pushUndoSnapshot(s)
+      view.includeAll = true
+    } else {
+      // Written as one word of an `include` line: quoted when it has spaces.
+      const text = raw.startsWith('"') && raw.endsWith('"') && raw.length >= 2 ? raw.slice(1, -1) : raw
+      if (!isExpression(text) || text.includes('"')) return
+      const written = /\s/.test(text) ? `"${text}"` : text
+      if (view.includeRules?.includes(written)) return
+      pushUndoSnapshot(s)
+      addIncludeRule(view, written)
+    }
+    // A generated view becomes authored, or the save would leave it out.
+    materializeAutoViews(s.workspace)
+    syncRuleViews(s.workspace, [view])
+  }),
+
+  removeViewRule: (viewKey, rule, kind = 'include') => set((s) => {
+    if (!s.workspace) return
+    const view = findViewHelper(s.workspace, viewKey)
+    if (!canHaveRules(view)) return
+    const isWildcard = rule === '*' && kind === 'include'
+    const list = kind === 'include' ? view.includeRules : view.excludeRules
+    if (isWildcard ? !view.includeAll : !list?.includes(rule)) return
+    pushUndoSnapshot(s)
+    if (isWildcard) dropRules(view, 'all')
+    else dropRules(view, (raw, k) => k === kind && raw === rule)
+    syncRuleViews(s.workspace, [view])
+    // Without rules the view is a plain list: nothing is added to it or
+    // hidden from it any more.
+    if (!hasViewRules(view)) freezeRules(view)
+  }),
+
+  freezeViewRules: (viewKey) => set((s) => {
+    if (!s.workspace) return
+    const view = findViewHelper(s.workspace, viewKey)
+    if (!canHaveRules(view) || !hasViewRules(view)) return
+    pushUndoSnapshot(s)
+    materializeAutoViews(s.workspace)
+    freezeRules(view)
+  }),
+
   toggleElementInView: (viewKey, elementId) => set((s) => {
     if (s.workspace && s.rendererMode === 'zoom' && zoomElements(s.workspace, findViewHelper(s.workspace, viewKey)).some(e => e.id === elementId)) {
       pushUndoSnapshot(s)
@@ -342,7 +392,7 @@ export const createViewSlice: StateCreator<
         if (!rel) return false
         return !leaving.has(rel.sourceId) && !leaving.has(rel.destinationId)
       })
-      showWildcardArrivals(ws, [view])
+      syncRuleViews(ws, [view])
     } else {
       // In an `include *` view, the element replaces its shown parent or
       // child: Structurizr never shows both (#230).

@@ -14,6 +14,9 @@ export type TokenType =
     | 'NEWLINE'
     | 'COMMENT'
     | 'NUMBER'
+    /** An unquoted expression word of an `include`/`exclude` statement
+     *  (`element.tag==Database`, `->api->`), exactly as written. */
+    | 'EXPRESSION'
     | 'EOF'
 
 export interface Token {
@@ -318,6 +321,27 @@ export function lex(input: string, opts: LexOptions = {}): LexResult {
         return { type: 'COMMENT', value, line: startLine, column: startCol }
     }
 
+    /** Whether the last token opened an `include`/`exclude` statement (the
+     *  first word of its line), so the rest of the line may hold expressions. */
+    let statementLine = false
+
+    /** On an `include`/`exclude` line, read an unquoted word that is an
+     *  expression (`element.tag==A,B`, `->api->`) as one token, as
+     *  Structurizr splits the line on whitespace. Its characters (`,`, `!`,
+     *  `[`, `&`) mean nothing to the other rules, so read one by one they
+     *  were dropped as errors and the expression was lost (TEA-326). */
+    function readExpressionWord(): Token | undefined {
+        let end = pos
+        while (end < input.length && !/\s/.test(input[end]) && input[end] !== '"') end++
+        const word = input.slice(pos, end)
+        if (/[{}]/.test(word) || word.startsWith('//') || word.startsWith('#')) return undefined
+        if (!/==|!=|->|&&|\|\|/.test(word)) return undefined
+        const startLine = line
+        const startCol = column
+        while (pos < end) advance()
+        return { type: 'EXPRESSION', value: word, line: startLine, column: startCol }
+    }
+
     while (pos < input.length) {
         skipWhitespaceExceptNewline()
         if (pos >= input.length) break
@@ -328,8 +352,17 @@ export function lex(input: string, opts: LexOptions = {}): LexResult {
 
         if (ch === '\n') {
             advance()
+            statementLine = false
             tokens.push({ type: 'NEWLINE', value: '\n', line: startLine, column: startCol })
             continue
+        }
+
+        if (statementLine && ch !== '"') {
+            const expression = readExpressionWord()
+            if (expression) {
+                tokens.push(expression)
+                continue
+            }
         }
 
         if (ch === '"') {
@@ -408,7 +441,13 @@ export function lex(input: string, opts: LexOptions = {}): LexResult {
         }
 
         if (/[a-zA-Z_!]/.test(ch)) {
-            tokens.push(readWord())
+            const previous = tokens[tokens.length - 1]
+            const word = readWord()
+            tokens.push(word)
+            const startsStatement = !previous || previous.type === 'NEWLINE' || previous.type === 'LBRACE'
+            if (word.type === 'KEYWORD' && (word.value === 'include' || word.value === 'exclude') && startsStatement) {
+                statementLine = true
+            }
             continue
         }
 

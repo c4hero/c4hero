@@ -31,7 +31,8 @@ import { normalizeElementStatus } from '@/lib/elementStatus'
 import { deploymentNodeIds, isNodeOnlyStep } from '@/lib/deployment'
 import { normalizeIncludePath } from './includeResolver'
 import { representable, roundTripped } from './encoding'
-import { enclosingSystems, exclusionMatches, hierarchyGuard, wildcardElements } from './wildcard'
+import { enclosingSystems, exclusionMatches, hierarchyGuard } from './wildcard'
+import { hasViewRules, isRelationshipRule, mapRuleIdentifiers, ruleElements, ruleStatements } from './viewRules'
 import { shouldWriteViewKey } from './viewKey'
 
 const INDENT = '    ' // 4 spaces
@@ -1618,16 +1619,23 @@ class SerializerContext {
 
         // Elements
         const hasWildcard = view.elements.some(e => e.id === '*')
+        const rules = this.ruleLines(view)
         if (hasWildcard) {
             this.emit('include *')
-        } else if (view.includeAll) {
-            this.serializeWildcardIncludes(view)
-        } else if (view.elements.length > 0) {
+            for (const line of rules.inOrder) this.emit(line)
+        } else if (hasViewRules(view)) {
+            this.serializeRuleIncludes(view, rules.inOrder)
+        } else {
             for (const el of view.elements) {
                 const ref = this.idToVar.get(el.id) ?? el.id
                 this.emit(`include ${ref}`)
             }
+            // A plain view's rules select relationships only.
+            for (const line of rules.inOrder) this.emit(line)
         }
+        // A relationship exclude after everything else stays there: an
+        // element included after it would bring its relationships back.
+        for (const line of rules.trailing) this.emit(line)
 
         // Structurizr relationship expressions are the portable way to retain
         // a per-view hidden edge without removing either endpoint. The view's
@@ -1864,15 +1872,38 @@ class SerializerContext {
         this.emit(parts.join(' '))
     }
 
-    /** The include and exclude lines of a view parsed from `include *`. The
-     *  wildcard is written back as `*`, so elements added to the model later
-     *  still reach the view (#230). Around it:
-     *  - `include` for each element the view shows that the wildcard would
-     *    not add (added on the canvas, or by its own `include`), and for each
-     *    shown element with an `include` line of its own. A container or
-     *    component of a software system the wildcard adds goes before
-     *    `include *`: Structurizr never shows a system together with what is
-     *    inside it, keeps whichever comes first and skips the other.
+    /** The view's rule lines, in the order they were written: `include *`
+     *  and each include rule, with each exclude rule before the ones it
+     *  precedes. A relationship exclude after every include is `trailing`, for
+     *  the very end of the view. A rule names elements by their DSL
+     *  identifier, as every other line does. */
+    private ruleLines(view: View): { inOrder: string[]; trailing: string[] } {
+        const word = (raw: string) => mapRuleIdentifiers(raw, ref => this.idToVar.get(ref))
+        const statements = ruleStatements(view)
+        // After the last include, nothing is left for an exclude to hide.
+        const lastInclude = statements.reduce((last, statement, at) => (statement.kind === 'exclude' ? last : at), -1)
+        const inOrder: string[] = []
+        const trailing: string[] = []
+        statements.forEach((statement, at) => {
+            if (statement.kind === 'all') inOrder.push('include *')
+            else if (statement.kind === 'include') inOrder.push(`include ${word(statement.raw)}`)
+            else if (at > lastInclude && isRelationshipRule(statement.raw)) trailing.push(`exclude ${word(statement.raw)}`)
+            else inOrder.push(`exclude ${word(statement.raw)}`)
+        })
+        return { inOrder, trailing }
+    }
+
+    /** The include and exclude lines of a view with rules: `include *` and
+     *  include expressions. Each rule is written back as written (the
+     *  wildcard as `*`), so elements added to the model later still reach
+     *  the view (#230, TEA-326): `include *`, then the rule lines in the
+     *  order they were written (ruleLines). Around them:
+     *  - `include` for each element the view shows that no rule would add
+     *    (added on the canvas, or by its own `include`), and for each shown
+     *    element with an `include` line of its own. A container or component
+     *    of a software system a rule adds goes before the rules: Structurizr
+     *    never shows a system together with what is inside it, keeps
+     *    whichever comes first and skips the other.
      *  - `exclude` for each element hidden on purpose (by an `exclude` line,
      *    or on the canvas) that still exists and is not shown, whether or not
      *    c4hero's own expansion would add it. An element the wildcard would
@@ -1887,8 +1918,8 @@ class SerializerContext {
      *  Statements apply in order, so the excludes come before the includes
      *  after the wildcard: hiding a container makes room for one of its
      *  components. */
-    private serializeWildcardIncludes(view: View): void {
-        const expanded = wildcardElements(this.wildcardModel, view).map(e => e.id)
+    private serializeRuleIncludes(view: View, ruleLines: string[]): void {
+        const expanded = ruleElements(this.wildcardModel, view)
         const expandedIds = new Set(expanded)
         const systemOf = enclosingSystems(this.wildcardModel)
         const explicit = new Set(view.includedElementIds ?? [])
@@ -1902,7 +1933,7 @@ class SerializerContext {
             else after.push(id)
         }
         for (const id of before) this.emit(`include ${this.idToVar.get(id) ?? id}`)
-        this.emit('include *')
+        for (const line of ruleLines) this.emit(line)
         const displacedBy = hierarchyGuard(this.wildcardModel, view, after)
         const excluded = new Set<string>()
         for (const id of [...view.excludedElementIds ?? [], ...expanded.filter(id => displacedBy.clashes(id))]) {
