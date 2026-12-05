@@ -296,6 +296,54 @@ describe('applyAutoLayout with groups', () => {
 })
 
 describe('applyAutoLayout with boundaries', () => {
+  it('places a new element beside its own boundary when a neighbouring boundary is already closer than the box gap', () => {
+    // Two systems arranged by hand 40px apart (drawn boxes). Every spot that
+    // grows system A is "too close" to B by the 72px rule, but A growing away
+    // from B makes nothing worse, so the new element must stay with A and not
+    // end up where A's box would wrap B.
+    const at = (id: string, x: number, y: number) => ({ ...makeContainerNode(id), position: { x, y } })
+    const placed = [at('a1', 0, 0), at('a2', 400, 0), at('b1', 0, 236), at('b2', 400, 236)]
+    const view = {
+      type: 'container', key: 'k', relationships: [],
+      elements: [...placed.map((n) => ({ id: n.id, x: n.position.x, y: n.position.y })), { id: 'a3' }],
+    } as unknown as View
+    const nodes = [...placed, makeContainerNode('a3')]
+    const edges = [{ id: 'e', source: 'a1', target: 'a3' }, { id: 'e2', source: 'b1', target: 'b2' }] as Edge[]
+    const clusters = [{ id: 'A', elementIds: ['a1', 'a2', 'a3'] }, { id: 'B', elementIds: ['b1', 'b2'] }]
+
+    const out = applyAutoLayout(nodes, edges, view, [], 'TB', new Set(), clusters)
+
+    const a3 = out.find((n) => n.id === 'a3')!.position
+    // A's box (members plus 32px / 64px top) must not reach B's cards.
+    expect(a3.y + 100 + 32).toBeLessThanOrEqual(236 - 64 - 0)
+  })
+
+  it('sizes a group that spans boundaries as it is drawn, without padding the boundaries again', () => {
+    const at = (id: string, x: number) => ({ ...makeContainerNode(id), position: { x, y: 0 } })
+    const group = { id: 'g', name: 'G', elementIds: ['a1', 'b1'] } as Group
+    const clusters = [{ id: 'sysA', elementIds: ['a1'] }, { id: 'sysB', elementIds: ['b1'] }]
+    // The group is drawn 72px past its members (b1 ends at x=600), so a card
+    // 72px beyond that edge is already clear and must not be pushed.
+    const spaced = spaceOverlayClusters([at('a1', 0), at('b1', 400), at('c1', 744)], [group], clusters)
+    expect(spaced.find((n) => n.id === 'c1')!.position.x).toBe(744)
+    // One pixel closer and it is moved out to the gap.
+    const pushed = spaceOverlayClusters([at('a1', 0), at('b1', 400), at('c1', 743)], [group], clusters)
+    expect(pushed.find((n) => n.id === 'c1')!.position.x).toBe(744)
+  })
+
+  it('keeps cards of the same box 48px apart and cards of different boxes 72px apart', () => {
+    const at = (id: string, x: number) => ({ ...makeContainerNode(id), position: { x, y: 0 } })
+    const xOf = (nodes: Node[], id: string) => nodes.find((n) => n.id === id)!.position.x
+    const sameBox = [{ id: 'sysA', elementIds: ['a1', 'a2'] }]
+
+    // 48px apart inside one box: left alone, so a grouped arrangement keeps its size.
+    expect(xOf(spaceOverlayClusters([at('a1', 0), at('a2', 248)], [], sameBox), 'a2')).toBe(248)
+    // Closer than that: pushed out to 48px, not 72px.
+    expect(xOf(spaceOverlayClusters([at('a1', 0), at('a2', 220)], [], sameBox), 'a2')).toBe(248)
+    // Cards outside any box keep the 72px gap.
+    expect(xOf(spaceOverlayClusters([at('a1', 0), at('a2', 248), at('c1', 5000)], [], [{ id: 'sysC', elementIds: ['c1'] }]), 'a2')).toBe(272)
+  })
+
   it('moves a boundary directly outside a much larger overlapping boundary', () => {
     const nodes = [
       { ...makeContainerNode('a1'), position: { x: 0, y: 0 } },

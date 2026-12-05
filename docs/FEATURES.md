@@ -52,6 +52,13 @@ A more detailed reference for what c4hero ships. The README is the elevator pitc
 ## Layout
 
 - **Auto-arrange** with dagre, with selectable direction (TB / BT / LR / RL).
+- **Stable incremental layout**: adding an element never moves what is already
+  placed. The new element goes where a fresh layout would put it next to its
+  neighbour, or the closest free spot, without pushing into another boundary
+  or growing its own boundary over something else.
+- **Boundary-aware layout**: system, container and nested deployment-node
+  boundaries and groups are laid out as nested boxes, kept apart, with no
+  outsider drawn inside one.
 - **Snap to 32px grid** so manually-placed nodes land on visible dots.
 - **Smart edge routing**: handle slot picker spreads multiple edges across a node's side (a/b/c slots) so they don't overlap.
 - **Zoom-to-fit** that respects the floating chrome, so the diagram is centred in the visible canvas, not under the panels.
