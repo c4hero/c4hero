@@ -14,7 +14,7 @@ export interface EditActions {
   addContainer: (systemId: string, name: string) => string
   addComponent: (containerId: string, name: string) => string
   addRelationship: (sourceId: string, destinationId: string, description?: string, technology?: string) => string
-  updateElement: (id: string, patch: { name?: string; description?: string; technology?: string; location?: 'Internal' | 'External'; tags?: string[]; status?: ElementStatus; owner?: string }) => void
+  updateElement: (id: string, patch: { name?: string; description?: string; technology?: string; location?: 'Internal' | 'External'; tags?: string[]; status?: ElementStatus; owner?: string; codePath?: string }) => void
   updateRelationship: (id: string, patch: { description?: string; technology?: string; status?: ElementStatus }) => void
   deleteElement: (id: string) => void
   /** Create a view of `type` scoped to `scopeId` (a system for systemContext /
@@ -237,8 +237,12 @@ export function applyEditPlan(
         register(op.ref, id, op.name, ['Element', 'Container'])
         containerIds.add(id)
         sameplanContainerParents.add(parentId)
-        const desc = optStr(op.description), tech = optStr(op.technology)
-        if (desc || tech) actions.updateElement(id, { description: desc, technology: tech })
+        const desc = optStr(op.description), tech = optStr(op.technology), codePath = optStr(op.codePath)
+        const tags = mergeTags(tagsById.get(id), op.tags)
+        if (tags) tagsById.set(id, tags)
+        if (desc || tech || tags || codePath) {
+          actions.updateElement(id, { description: desc, technology: tech, ...(tags && { tags }), ...(codePath && { codePath }) })
+        }
         ok(op)
         break
       }
@@ -283,6 +287,7 @@ export function applyEditPlan(
         const description = optStr(op.description)
         const technology = optStr(op.technology)
         const owner = optStr(op.owner)
+        const codePath = optStr(op.codePath)
         const status = optStatus(op.status)
         const tags = mergeTags(tagsById.get(id), op.tags)
         // The store treats a present-but-undefined key as "clear this field"
@@ -296,6 +301,7 @@ export function applyEditPlan(
           ...(tags && { tags }),
           ...(status && { status }),
           ...(owner && { owner }),
+          ...(codePath && { codePath }),
           // Guard the value — isEditOp doesn't type-check it, so a bogus string
           // from the model must not reach the store.
           location: op.location === 'External' || op.location === 'Internal' ? op.location : undefined,
@@ -413,7 +419,7 @@ export function describeOps(plan: EditPlan, ws: Workspace | null): string[] {
       case 'addRelationship':
         return `Connect ${label(op.source)} → ${label(op.destination)}${op.description ? ` (“${op.description}”)` : ''}`
       case 'updateElement':
-        return `Update ${label(op.id)}${op.name ? ` → rename “${op.name}”` : ''}${op.description ? ' (description)' : ''}${op.technology ? ` (tech: ${op.technology})` : ''}${op.tags?.length ? ` (tags: ${op.tags.join(', ')})` : ''}${op.status ? ` (status: ${op.status})` : ''}${op.owner ? ` (owner: ${op.owner})` : ''}${op.location ? ` (${op.location.toLowerCase()})` : ''}`
+        return `Update ${label(op.id)}${op.name ? ` → rename “${op.name}”` : ''}${op.description ? ' (description)' : ''}${op.technology ? ` (tech: ${op.technology})` : ''}${op.tags?.length ? ` (tags: ${op.tags.join(', ')})` : ''}${op.status ? ` (status: ${op.status})` : ''}${op.owner ? ` (owner: ${op.owner})` : ''}${op.codePath ? ` (code: ${op.codePath})` : ''}${op.location ? ` (${op.location.toLowerCase()})` : ''}`
       case 'updateRelationship':
         return `Update relationship ${op.id}${op.description ? ` (“${op.description}”)` : ''}${op.status ? ` (status: ${op.status})` : ''}`
       case 'deleteElement':

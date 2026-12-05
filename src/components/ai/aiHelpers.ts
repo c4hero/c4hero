@@ -126,23 +126,32 @@ export interface AppliedInfo {
   plan: EditPlan
   appliedCount: number
   skipText: string | null
-  /** Workspace ref taken right after a committed apply. Undo is offered only
-   *  while the live workspace is still this exact ref — any later edit (or the
-   *  user's own ⌘Z) invalidates it, since a blind undo() would then revert the
-   *  wrong thing. Null when the apply changed nothing (no undo entry exists). */
+  /** The undo entry a committed apply pushed (the pre-apply workspace). Undo
+   *  is offered only while it is still the top of the undo stack — any later
+   *  undoable edit (or the user's own ⌘Z) moves the top, and a blind undo()
+   *  would then revert the wrong thing. Null when the apply changed nothing
+   *  (no undo entry exists). See `useCanUndoApply`. */
   undoTarget: Workspace | null
+}
+
+/** Whether an apply's Undo can still be offered: its entry is the top of the
+ *  undo stack. Deliberately not "the workspace is unchanged": opening an
+ *  auto-arranged view after an apply saves the computed positions, which
+ *  replaces the workspace object without adding an undo entry. */
+export function useCanUndoApply(undoTarget: Workspace | null): boolean {
+  return useWorkspaceStore((s) => undoTarget !== null && s.undoStack[s.undoStack.length - 1] === undoTarget)
 }
 
 /** Apply a plan and package the outcome for an AppliedSummary card. */
 export function runApply(plan: EditPlan, ws: Workspace): AppliedInfo {
   const before = useWorkspaceStore.getState().workspace
   const result = applyPlanToStore(plan, ws)
-  const after = useWorkspaceStore.getState().workspace
+  const { workspace: after, undoStack } = useWorkspaceStore.getState()
   return {
     plan,
     appliedCount: result.appliedCount,
     skipText: summarizeSkips(result),
-    undoTarget: after !== before ? after : null,
+    undoTarget: after !== before ? undoStack[undoStack.length - 1] ?? null : null,
   }
 }
 

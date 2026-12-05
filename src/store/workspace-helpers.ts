@@ -1,5 +1,6 @@
 import { isReadOnlySource } from '@/lib/includeWriteback'
 import { TECH_ICON_PROPERTY } from '@/lib/techIcons/registry'
+import { CODE_PATH_PROPERTY } from '@/lib/repoScan/codePath'
 import { normalizePerspectives, perspectivesEqual } from '@/lib/perspectives'
 import { current, isDraft } from 'immer'
 import type {
@@ -381,6 +382,9 @@ export type ElementPatch = Partial<Pick<ModelElement, 'name' | 'description' | '
     /** Pinned technology icon slug, `none` to hide it, or undefined for
      *  auto-detect. Stored as the `c4hero.icon` property (TEA-381). */
     icon?: string
+    /** Code location (repo-relative directory), or empty/undefined to
+     *  clear it. Stored as the `c4hero.path` property (TEA-165). */
+    codePath?: string
   }
 
 /** Apply a patch to an element in-place. Returns true only when the
@@ -420,6 +424,15 @@ export function applyElementPatch(ws: Workspace, id: string, patch: ElementPatch
         if (cur !== patch.icon) { el.properties[TECH_ICON_PROPERTY] = patch.icon; changed = true }
       } else if (cur !== undefined) {
         delete el.properties[TECH_ICON_PROPERTY]
+        changed = true
+      }
+    }
+    if ('codePath' in patch) {
+      const cur = el.properties[CODE_PATH_PROPERTY]
+      if (patch.codePath) {
+        if (cur !== patch.codePath) { el.properties[CODE_PATH_PROPERTY] = patch.codePath; changed = true }
+      } else if (cur !== undefined) {
+        delete el.properties[CODE_PATH_PROPERTY]
         changed = true
       }
     }

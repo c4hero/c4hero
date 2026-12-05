@@ -9,6 +9,25 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ### Added
 
+- **From your code: propose containers from a local repository.** Pick a
+  repository folder in the assistant (it works without an AI key, from the
+  BYOK welcome screen, the Chat tab or the command palette) and c4hero reads
+  its build and deploy manifests — `package.json` and npm/pnpm workspaces,
+  `go.mod` / `go.work`, `Cargo.toml`, `pyproject.toml`, `requirements.txt`,
+  `pom.xml`, Gradle build and settings files, `.csproj`, Dockerfiles and
+  compose files — to propose one container per deployable unit with its
+  technology, datastore and queue containers for the Postgres, Redis, Kafka
+  and similar infrastructure its client libraries and compose images name,
+  external systems for SDKs such as Stripe, and relationships only where the
+  manifests state them. Every row shows the files it came from; libraries and
+  developer-tool images are listed unselected. Apply what you tick as one
+  undoable change; elements already in the model are matched instead of
+  duplicated, and new containers record their folder as a `c4hero.path`
+  property. The scan is deterministic and local: no source code is read,
+  nothing is uploaded, no AI call is made. It skips dependency, build-output,
+  hidden and `.gitignore`d folders, caps depth, entries and bytes, and reports
+  what it scanned and skipped. Needs folder access (Chromium browsers);
+  elsewhere it explains why (TEA-165).
 - **Smart views: a view whose include is a rule keeps itself up to date.**
   A Structurizr include expression such as `include element.tag==Database`,
   `include element.technology==Java`, `include element.parent==shop` or

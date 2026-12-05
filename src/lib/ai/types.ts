@@ -3,7 +3,8 @@ import type { ElementStatus, ViewType } from '@/types/model'
 /** The BYOK AI features / panel modes. `compose` merges generate + edit;
  *  auto-describe is folded into `review`; `adr` is reachable from the command
  *  palette only. */
-export type AiFeatureId = 'compose' | 'interview' | 'review' | 'adr'
+/** `scan` (From your code) is deterministic and works without a key. */
+export type AiFeatureId = 'compose' | 'interview' | 'review' | 'adr' | 'scan'
 
 // ─── Provider abstraction ───────────────────────────────────────────
 //
@@ -134,6 +135,10 @@ export interface AddContainerOp {
   name: string
   description?: string
   technology?: string
+  /** Extra tags to add (e.g. `Database`, `Queue`), merged with the structural ones. */
+  tags?: string[]
+  /** Code location, recorded as the `c4hero.path` property (repository scan). */
+  codePath?: string
 }
 
 export interface AddComponentOp {
@@ -172,6 +177,8 @@ export interface UpdateElementOp {
   status?: ElementStatus
   /** Team/person responsible for the element. */
   owner?: string
+  /** Code location, recorded as the `c4hero.path` property (repository scan). */
+  codePath?: string
 }
 
 export interface UpdateRelationshipOp {

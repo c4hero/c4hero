@@ -92,6 +92,13 @@ describe('sanitizeEditOp and cap enforcement', () => {
       expect(sanitized!.technology!.length).toBe(MAX_TECHNOLOGY_LENGTH)
     })
 
+    it('strips control characters from codePath and caps its length', () => {
+      const op: EditOp = { op: 'updateElement', id: 'x', codePath: `services/api\n\u0000${'e'.repeat(400)}` }
+      const sanitized = sanitizeEditOp(op) as Extract<EditOp, { op: 'updateElement' }>
+      expect(sanitized.codePath).toMatch(/^services\/api\s?e+$/)
+      expect(sanitized.codePath!.length).toBe(300)
+    })
+
     it('truncates owner to MAX_OWNER_LENGTH', () => {
       const longOwner = 'd'.repeat(MAX_OWNER_LENGTH + 10)
       const op: EditOp = { op: 'updateElement', id: 'x', owner: longOwner }

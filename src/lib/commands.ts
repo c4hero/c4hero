@@ -7,7 +7,7 @@ import {
   LayoutGrid, Search, Save, Settings, Monitor,
   Presentation, FolderOpen, Image, FileCode, Copy, Plus,
   Highlighter, MousePointerClick, RotateCcw, CircleHelp, Sparkles, Radar, Eye, EyeOff, FileInput, FolderDown, BookOpen,
-  Play, Pause, SkipForward, SkipBack, Square,
+  Play, Pause, SkipForward, SkipBack, Square, FolderSearch,
 } from 'lucide-react'
 import { useWorkspaceStore, getActiveView, getAllViews, isFocalScopeElement } from '@/store/workspace'
 import { computeCascadeImpact, orphanedLayoutViewKeys } from '@/store/workspace-helpers'
@@ -749,6 +749,15 @@ export function getCommands(reactFlow: ReactFlowInstance | null): Command[] {
       keywords: ['ai', 'review', 'critique', 'feedback', 'audit', 'describe', 'tidy', 'fix'],
       when: () => !!store().workspace,
       execute: () => store().setAiPanelOpen(true, 'review'),
+    },
+    {
+      id: 'ai-scan',
+      label: 'From your code: propose containers from a repository…',
+      category: 'ai',
+      icon: FolderSearch,
+      keywords: ['ai', 'scan', 'repository', 'repo', 'code', 'import', 'manifest', 'package.json', 'docker', 'compose', 'containers'],
+      when: () => !!store().workspace,
+      execute: () => store().setAiPanelOpen(true, 'scan'),
     },
     {
       id: 'ai-adr',

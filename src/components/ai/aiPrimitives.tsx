@@ -1,8 +1,7 @@
 import type { ReactNode } from 'react'
 import { Loader2, Sparkles, AlertCircle, RotateCw, CheckCircle2, Undo2 } from 'lucide-react'
-import type { Workspace } from '@/types/model'
 import { C, blurb, liStyle } from './aiTheme'
-import { plural, type AppliedInfo } from './aiHelpers'
+import { plural, useCanUndoApply, type AppliedInfo } from './aiHelpers'
 import { MicButton } from './dictation'
 
 // Shared presentational primitives used across every feature body — the panel's
@@ -54,10 +53,8 @@ export function Notice({ text }: { text: string | null }) {
 
 /** Post-apply summary card: what landed, what was skipped and why, and a
  *  one-shot Undo offered only while nothing else has touched the model since. */
-export function AppliedSummary({ info, liveWs, onUndo }: {
-  info: AppliedInfo; liveWs: Workspace | null; onUndo: () => void
-}) {
-  const canUndo = info.undoTarget !== null && info.undoTarget === liveWs
+export function AppliedSummary({ info, onUndo }: { info: AppliedInfo; onUndo: () => void }) {
+  const canUndo = useCanUndoApply(info.undoTarget)
   return (
     <Card>
       <div style={{ display: 'flex', alignItems: 'center', gap: 9 }}>

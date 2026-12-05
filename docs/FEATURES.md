@@ -139,6 +139,29 @@ it with the `I` shortcut.
   live), and a revert ledger undoes any single change — or all of them.
 - **Describe a change** — build a new model or edit the current one from a plain-
   English prompt; replacing an existing model always asks first.
+- **From your code (no key needed)** — pick a local repository folder and c4hero
+  reads its build and deploy manifests (`package.json` and npm/pnpm workspaces,
+  `go.mod` / `go.work`, `Cargo.toml`, `pyproject.toml`, `requirements.txt`,
+  `pom.xml`, `build.gradle(.kts)` / `settings.gradle`, `.csproj`, `Dockerfile`,
+  `docker-compose` / `compose` files) to propose a container per deployable
+  unit, with its technology, inside one software system for the repository.
+  Postgres, MySQL, MongoDB, Redis, Elasticsearch, Kafka, RabbitMQ, NATS and
+  similar client libraries or compose images become datastore and queue
+  containers; Stripe, S3 and other SDKs become external systems.
+  Relationships come only from what the manifests state: workspace package
+  dependencies, compose `depends_on` / `links`, and client library to
+  infrastructure. Each proposal shows the files it came from; libraries and
+  developer-tool images are listed but not selected. Tick what you want and
+  apply it as one undoable change. Elements already in the model are matched
+  by code location, name or technology rather than duplicated, and new
+  containers record their folder in a `c4hero.path` property so a later scan
+  recognises them. The scan is deterministic and makes no AI call: no source
+  code is read, nothing leaves the browser, and no key or tokens are needed.
+  It skips dependency, build-output and hidden folders and paths in the root
+  `.gitignore`, caps depth, entries and bytes read, and reports what it
+  scanned and skipped. Needs folder access (Chromium browsers); elsewhere it
+  explains why. Open it from the Chat tab, the BYOK welcome screen, or the
+  command palette (*From your code…*).
 - **Inspector assist** — per-field auto-suggestions for empty descriptions and
   technologies, plus tag suggestions constrained to your existing vocabulary.
 - **Voice dictation** — speak into assistant inputs where the browser supports the
@@ -163,4 +186,4 @@ same edit pipeline as manual edits, so it's a single undo entry.
 
 ## Browser support
 
-Folder collections require the [File System Access API](https://developer.mozilla.org/en-US/docs/Web/API/File_System_Access_API) — currently only available in Chromium browsers (Chrome, Edge, Brave, Arc, Opera). On Firefox and Safari, c4hero automatically falls back to single-file mode; everything else (rendering, editing, export) works identically.
+Folder collections and the *From your code* repository scan require the [File System Access API](https://developer.mozilla.org/en-US/docs/Web/API/File_System_Access_API) — currently only available in Chromium browsers (Chrome, Edge, Brave, Arc, Opera). On Firefox and Safari, c4hero automatically falls back to single-file mode; everything else (rendering, editing, export) works identically.

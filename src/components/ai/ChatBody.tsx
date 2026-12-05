@@ -1,5 +1,5 @@
 import { useEffect, useMemo, useRef } from 'react'
-import { Check, CheckCircle2, MessagesSquare, SendHorizontal, Wand2, X, AlertCircle, Loader2 } from 'lucide-react'
+import { Check, CheckCircle2, FolderSearch, MessagesSquare, SendHorizontal, Wand2, X, AlertCircle, Loader2 } from 'lucide-react'
 import { useDocsStore } from '@/store/docs'
 import { useWorkspaceStore } from '@/store/workspace'
 import { parseDSL } from '@/lib/dsl'
@@ -10,7 +10,7 @@ import {
 } from '@/lib/ai'
 import type { Workspace } from '@/types/model'
 import { C } from './aiTheme'
-import { useAiRun, runApply, plural } from './aiHelpers'
+import { useAiRun, runApply, useCanUndoApply, plural } from './aiHelpers'
 import { ErrorLine } from './aiPrimitives'
 import { usePersistentState, clearAiSession } from './sessionCache'
 import { MicButton } from './dictation'
@@ -30,8 +30,8 @@ type ChatMsg =
   | {
       kind: 'plan'; plan: EditPlan; state: 'open' | 'applied' | 'discarded'
       appliedCount: number; skipText: string | null
-      /** Workspace ref right after apply — Undo is offered only while the live
-       *  workspace is still this exact ref (see AppliedInfo.undoTarget). */
+      /** The undo entry the apply pushed — Undo is offered only while the
+       *  apply's entry is still the top of the undo stack (see AppliedInfo.undoTarget). */
       undoTarget: Workspace | null
     }
   | { kind: 'gen'; stream: string; dsl: string | null; done: boolean; loaded: boolean; confirmReplace: boolean }
@@ -112,12 +112,14 @@ const EYEBROW: React.CSSProperties = {
   fontSize: 10.5, fontWeight: 700, letterSpacing: '.1em', textTransform: 'uppercase', color: C.muted3,
 }
 
-export function ChatBody({ provider, workspace, scopeIds, onClose }: {
+export function ChatBody({ provider, workspace, scopeIds, onClose, onScan }: {
   provider: AiProvider
   workspace: Workspace | null
   /** Active-view ids — only used to ground the starter suggestions. */
   scopeIds?: ReadonlySet<string>
   onClose: () => void
+  /** Open "From your code" (the repository scan). */
+  onScan?: () => void
 }) {
   const [msgs, setMsgs] = usePersistentState<ChatMsg[]>('chat.msgs', [])
   const [input, setInput] = usePersistentState('chat.input', '')
@@ -289,6 +291,13 @@ export function ChatBody({ provider, workspace, scopeIds, onClose }: {
                 </button>
               )
             })}
+            {workspace && onScan && (
+              <button onClick={onScan} className="c4ai-chip" data-testid="chat-scan"
+                style={{ display: 'flex', alignItems: 'center', gap: 9, padding: '7px 2px', border: 'none', background: 'transparent', textAlign: 'left', cursor: 'pointer', color: C.muted }}>
+                <FolderSearch size={12} color={C.green} style={{ flex: 'none', opacity: 0.85 }} />
+                <span style={{ flex: 1, minWidth: 0, fontSize: 12.5, color: 'currentcolor' }}>From your code: propose containers from a repository</span>
+              </button>
+            )}
           </div>
         )}
 
@@ -335,7 +344,7 @@ function PlanMsg({ msg, workspace, onApply, onUndo, onDiscard }: {
 }) {
   const lines = useMemo(() => describeOps(msg.plan, workspace), [msg.plan, workspace])
   const n = msg.plan.operations.length
-  const canUndo = msg.undoTarget !== null && msg.undoTarget === workspace
+  const canUndo = useCanUndoApply(msg.undoTarget)
   const status = msg.state === 'applied' ? 'applied' : msg.state === 'discarded' ? 'discarded' : 'nothing applied yet'
   return (
     <div className="c4ai-msg" style={CARD_BUBBLE}>
