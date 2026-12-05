@@ -14,9 +14,10 @@ import type {
 } from '@/types/model'
 import { lex } from './lexer'
 import type { Token, TokenType } from './lexer'
-import { parseViewsBody } from './parser-views'
+import { parseViewsBody, placeholderRuleIndex } from './parser-views'
 import { parseModelBody } from './parser-model'
 import { hierarchyGuard, wildcardElements, withDeploymentDescendants } from './wildcard'
+import { evaluateRule, hasViewRules, ruleContext, setExcludeRulePositions } from './viewRules'
 
 // ─── Public Types ────────────────────────────────────────────────────
 
@@ -303,11 +304,12 @@ export class ContextAwareParser {
 
     // Each element `exclude` with the number of include entries before it:
     // statements apply in order, so a later `include` brings an element back
-    viewExcludeOrder = new Map<View, { id: string; at: number }[]>()
+    // (`rule`: an exclude expression, as written, in place of an id)
+    viewExcludeOrder = new Map<View, { id: string; at: number; rule?: boolean }[]>()
 
-    noteExclude(view: View, id: string): void {
+    noteExclude(view: View, id: string, rule = false): void {
         const excludes = this.viewExcludeOrder.get(view) ?? []
-        excludes.push({ id, at: view.elements.length })
+        excludes.push(rule ? { id, at: view.elements.length, rule } : { id, at: view.elements.length })
         this.viewExcludeOrder.set(view, excludes)
     }
 
@@ -850,51 +852,70 @@ export function parse(input: string): ParseResult {
         ...ws.views.componentViews,
         ...ws.views.deploymentViews,
     ]
+    // The model is complete and does not change below: one context serves
+    // every rule of every view.
+    const ruleCtx = ruleContext(ws.model)
     for (const view of allViews) {
+        if (view.excludeRules) setExcludeRulePositions(view, view.excludeRuleAt ?? [])
         // `include *` expands in place to every element appropriate for this
         // view type, alongside any explicit `include` lines. The view keeps a
         // flag rather than the `*`, so a save writes the wildcard back instead
         // of freezing today's expansion into an id list (#230). The author's
         // own include and exclude lines are kept too, so a save writes them
         // back as written.
+        // An include expression (`element.tag==Database`) is a rule of the
+        // same kind: the view keeps it as written and expands it here, once
+        // the whole model is known (TEA-326). Together they are the view's
+        // rules; an element only they add is marked `viaRule`, so the store
+        // can take it out again once no rule selects it.
         const wildcardAt = view.elements.findIndex(e => e.id === '*')
-        const includeAll = wildcardAt >= 0
+        if (wildcardAt >= 0) view.includeAll = true
+        else delete view.includeAllAt
+        const firstRuleAt = view.elements.findIndex(e => e.id === '*' || placeholderRuleIndex(e.id) !== undefined)
+        const ruleView = hasViewRules(view)
         // Structurizr ignores an `include` of the view's own scope (a
         // container view's software system, a component view's container or
         // its system), so it is left out here too: shown, it would sit next
         // to its own containers or components and draw implied arrows
         // Structurizr does not (#230).
-        const outOfScope = includeAll ? hierarchyGuard(ws.model, view).isScope : () => false
-        if (includeAll) {
-            view.includeAll = true
-            const included = (parser.viewExplicitIncludes.get(view) ?? []).filter(id => !outOfScope(id))
-            if (included.length > 0) view.includedElementIds = included
+        const outOfScope = ruleView ? hierarchyGuard(ws.model, view).isScope : () => false
+        const explicitIncludes = (parser.viewExplicitIncludes.get(view) ?? []).filter(id => !outOfScope(id))
+        if (ruleView && explicitIncludes.length > 0) view.includedElementIds = explicitIncludes
+        const expanded = wildcardAt >= 0 ? wildcardElements(ws.model, view) : []
+        const ruleExpansion = (entry: ElementInView): ElementInView[] => {
+            if (entry.id === '*') return expanded.map(e => ({ ...e, viaRule: true }))
+            const rule = placeholderRuleIndex(entry.id)
+            if (rule === undefined) return [entry]
+            return (evaluateRule(ws.model, view, view.includeRules![rule], ruleCtx) ?? []).map(id => ({ id, viaRule: true }))
         }
-        const expanded = includeAll ? wildcardElements(ws.model, view) : []
         // Statements apply in order, as in Structurizr: an `exclude` removes
         // what the view holds so far (and everything on an excluded deployment
         // node), and a later `include` brings an element back. A repeated
-        // element is kept once. Next to `include *`, an element whose parent or
+        // element is kept once. Next to a rule, an element whose parent or
         // child is already in the view is skipped, as Structurizr does:
         // `include api` before `include *` shows that container, not its
         // software system.
         let elements: ElementInView[] = []
         const seen = new Set<string>()
-        let guard = includeAll ? hierarchyGuard(ws.model, view) : undefined
+        let guard = ruleView ? hierarchyGuard(ws.model, view) : undefined
         const excludes = parser.viewExcludeOrder.get(view) ?? []
         let nextExclude = 0
         const applyExcludes = (upTo: number) => {
             const ids: string[] = []
-            while (nextExclude < excludes.length && excludes[nextExclude].at <= upTo) ids.push(excludes[nextExclude++].id)
+            while (nextExclude < excludes.length && excludes[nextExclude].at <= upTo) {
+                const exclude = excludes[nextExclude++]
+                if (exclude.rule) ids.push(...evaluateRule(ws.model, view, exclude.id, ruleCtx) ?? [])
+                else ids.push(exclude.id)
+            }
             if (ids.length === 0) return
             const gone = withDeploymentDescendants(ws.model, view, ids)
             elements = elements.filter(e => !gone.has(e.id))
             for (const id of gone) seen.delete(id)
-            if (includeAll) guard = hierarchyGuard(ws.model, view, seen)
+            if (ruleView) guard = hierarchyGuard(ws.model, view, seen)
         }
         view.elements.forEach((entry, i) => {
             applyExcludes(i)
-            for (const e of entry.id === '*' ? expanded : [entry]) {
+            for (const e of ruleExpansion(entry)) {
                 if (seen.has(e.id) || outOfScope(e.id) || guard?.clashes(e.id)) continue
                 elements.push(e)
                 seen.add(e.id)
@@ -902,14 +923,24 @@ export function parse(input: string): ParseResult {
             }
         })
         applyExcludes(Infinity)
-        if (includeAll) {
-            // Only an `exclude` after the wildcard can hide what it adds, and
-            // one a later `include` undoes hides nothing. Neither is kept, so
-            // a line that changes nothing here cannot start hiding an element
-            // after a later edit re-expands the view.
-            const hidden = new Set(excludes.filter(x => x.at > wildcardAt && !seen.has(x.id)).map(x => x.id))
+        if (ruleView) {
+            // Only an `exclude` after a rule can hide what it adds, and one a
+            // later `include` undoes hides nothing. Neither is kept, so a line
+            // that changes nothing here cannot start hiding an element after
+            // a later edit re-expands the view. An exclude expression stays a
+            // rule of its own (View.excludeRules).
+            const hidden = new Set(excludes
+                .filter(x => !x.rule && firstRuleAt >= 0 && x.at > firstRuleAt && !seen.has(x.id))
+                .map(x => x.id))
             if (hidden.size > 0) view.excludedElementIds = [...hidden]
+            // An element with an `include` of its own is the author's, even
+            // where a rule selects it too.
+            const explicit = new Set(explicitIncludes)
+            for (const e of elements) if (explicit.has(e.id)) delete e.viaRule
         }
+        // Deployment views take their contents from the deployment model
+        // (deployment-slice.ts), so nothing there is marked as a rule's.
+        if (view.type === 'deployment') for (const e of elements) delete e.viaRule
         view.elements = elements
         const elementIds = seen
         view.relationships = ws.model.relationships

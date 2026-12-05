@@ -134,6 +134,33 @@ function expandWildcard(model: Model, view: View): ElementInView[] {
     return ids.map(id => ({ id }))
 }
 
+/** Whether a rule of an `include`/`exclude` line (as written, quotes and
+ *  all) selects relationships rather than elements: `relationship.tag==x`,
+ *  `relationship==*`, or a `source -> destination` pair of any kind
+ *  (`a->b`, `*->*`, `element.tag==x -> *`). `->x`, `x->` and `->x->` select
+ *  elements (TEA-326). */
+export function isRelationshipRule(raw: string): boolean {
+    let text = raw.trim()
+    if (text.length >= 2 && text.startsWith('"') && text.endsWith('"')) text = text.slice(1, -1).trim()
+    // `relationship.tag==x`, `relationship==*`: not an element identifier
+    // that merely starts with the word (`relationshipApi->`).
+    if (/^relationship(?:\.|[=!]=)/i.test(text)) return true
+    if (text.toLowerCase().startsWith('element==')) text = text.slice(9).trim()
+    if (text.startsWith('->')) text = text.slice(2)
+    if (text.endsWith('->')) text = text.slice(0, -2)
+    return text.includes('->')
+}
+
+/** Whether a view has element rules: `include *`, or include or exclude
+ *  expressions that select elements (TEA-326). Its membership then follows
+ *  the model (see ruleElements in viewRules.ts), and it draws implied
+ *  relationships. A relationship rule alone leaves a view a plain list. */
+export function hasViewRules(view: View): boolean {
+    return !!view.includeAll
+        || !!view.includeRules?.some((r) => !isRelationshipRule(r))
+        || !!view.excludeRules?.some((r) => !isRelationshipRule(r))
+}
+
 /** What `include *` shows in `view` for the current model: the static view
  *  expansion above, or every deployment element of a deployment view's
  *  environment (scoped to its software system, if it has one). */
@@ -264,7 +291,7 @@ const IMPLIED_VIEW_TYPES = new Set<View['type']>(['systemLandscape', 'systemCont
  * comes from does not hide it, in Structurizr or here.
  */
 export function wildcardImpliedRelationships(model: Model, view: View): ImpliedRelationship[] {
-    if (!view.includeAll || !IMPLIED_VIEW_TYPES.has(view.type)) return []
+    if (!hasViewRules(view) || !IMPLIED_VIEW_TYPES.has(view.type)) return []
     const implied = modelImpliedRelationships(model)
     if (implied.length === 0) return []
     const shown = new Set(view.elements.map(e => e.id))
