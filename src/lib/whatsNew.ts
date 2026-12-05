@@ -28,20 +28,24 @@ export interface WhatsNewRelease {
 }
 
 export const WHATS_NEW: WhatsNewRelease | null = {
-  id: '2026-12-flow-playback-build-ups',
+  id: '2026-12-smart-views-repo-scan',
   date: 'December 2026',
   items: [
     {
-      title: 'Play a flow step by step',
-      body: 'On a dynamic view, press Play flow in the tool rail and the diagram walks through the flow one interaction at a time, with steps that happen at once shown together. The bar at the bottom has autoplay, speed and loop. It works in presentation mode and in the offline HTML export, and a dynamic view can also be copied as a Mermaid or PlantUML sequence diagram.',
+      title: 'Views that keep themselves up to date',
+      body: 'A view can include by rule, such as every element tagged Database or everything a service talks to. Add a matching element and it shows up in that view with nothing more to do. Rules written in Structurizr DSL are now kept when you save instead of being frozen into a list, and the view switcher shows each rule with how many elements it matches.',
     },
     {
-      title: 'Build a view up on screen',
-      body: 'Other views now have a Build up view button that grows the diagram one step at a time, for walking people through it. Structurizr animation steps are now kept when you save, and play here. A view without any is offered starter steps, written to its DSL for you to change.',
+      title: 'Start a model from your code',
+      body: 'Point the assistant at a repository folder and c4hero reads its build and deploy files, such as package.json, go.mod, pom.xml, Dockerfiles and compose files, to propose its containers, data stores and the relationships those files state. Nothing is uploaded and no AI key is needed. Tick what you want and apply it as one undoable change.',
     },
     {
-      title: 'Status on relationships',
-      body: 'Relationships can be Live, Planned, Deprecated, Removed or a status of your own, just like elements. Set it in the inspector: planned relationships are dashed, retired ones fade, and the Status filter finds them too.',
+      title: 'Style relationships, not just elements',
+      body: 'Manage tags has a Relationship styles tab for colour, thickness, dashed lines, label size and opacity, and element styles gain stroke, stroke width, font size and an icon. Everything you set shows on the canvas and in the HTML export, and saves as ordinary Structurizr styles.',
+    },
+    {
+      title: 'New elements land where they belong',
+      body: 'Adding an element to a laid-out view leaves everything else where it is and puts the new one beside what it connects to, never on top of another boundary. The welcome screens have a new look too.',
     },
   ],
   link: { label: 'Full release notes', url: 'https://c4hero.com/changelog' },
