@@ -115,13 +115,24 @@ function isTable(v: TomlValue | undefined): v is TomlTable {
   return typeof v === 'object' && v !== null && !Array.isArray(v)
 }
 
+// Keys come from untrusted manifests: read only own properties and write with
+// defineProperty, so `[__proto__]` or `a.__proto__.b = 1` can never reach
+// Object.prototype.
+function own(t: TomlTable, k: string): TomlValue | undefined {
+  return Object.prototype.hasOwnProperty.call(t, k) ? t[k] : undefined
+}
+
+function put(t: TomlTable, k: string, v: TomlValue) {
+  Object.defineProperty(t, k, { value: v, enumerable: true, writable: true, configurable: true })
+}
+
 function tableAt(root: TomlTable, path: string[]): TomlTable {
   let t = root
   for (const k of path) {
-    let next = t[k]
+    let next = own(t, k)
     // `[[x]]` arrays: dotted headers below them address the last element.
     if (Array.isArray(next)) next = next[next.length - 1]
-    if (!isTable(next)) { next = {}; t[k] = next }
+    if (!isTable(next)) { next = {}; put(t, k, next) }
     t = next
   }
   return t
@@ -129,7 +140,7 @@ function tableAt(root: TomlTable, path: string[]): TomlTable {
 
 function setPath(root: TomlTable, path: string[], value: TomlValue) {
   const t = tableAt(root, path.slice(0, -1))
-  t[path[path.length - 1]] = value
+  put(t, path[path.length - 1], value)
 }
 
 export function parseToml(text: string): TomlTable {
@@ -148,7 +159,10 @@ export function parseToml(text: string): TomlTable {
       if (isArray) {
         const parent = tableAt(root, key.slice(0, -1))
         const last = key[key.length - 1]
-        const arr = Array.isArray(parent[last]) ? parent[last] as TomlValue[] : (parent[last] = [])
+        const prev = own(parent, last)
+        let arr: TomlValue[]
+        if (Array.isArray(prev)) arr = prev
+        else { arr = []; put(parent, last, arr) }
         const t: TomlTable = {}
         arr.push(t)
         current = t
@@ -171,7 +185,7 @@ export function parseToml(text: string): TomlTable {
 /** `t.a.b` as a table, or undefined. */
 export function tomlTable(t: TomlTable | undefined, ...path: string[]): TomlTable | undefined {
   let cur: TomlValue | undefined = t
-  for (const k of path) cur = isTable(cur) ? cur[k] : undefined
+  for (const k of path) cur = isTable(cur) ? own(cur, k) : undefined
   return isTable(cur) ? cur : undefined
 }
 

@@ -52,6 +52,16 @@ describe('parseToml', () => {
   })
 })
 
+describe('parseToml with hostile keys', () => {
+  it('never writes through __proto__ into Object.prototype', () => {
+    parseToml('[__proto__]\npolluted = "yes"\n[a.__proto__]\nalso = 1\nb.__proto__.c = 2\n')
+    const probe = {} as Record<string, unknown>
+    expect(probe.polluted).toBeUndefined()
+    expect(probe.also).toBeUndefined()
+    expect(probe.c).toBeUndefined()
+  })
+})
+
 describe('parseYaml', () => {
   it('reads block maps, sequences, flow collections and quoted scalars', () => {
     const v = parseYaml([
@@ -279,6 +289,11 @@ describe('catalog', () => {
     expect(runtimeForImage('oven/bun:1')).toBe('Bun')
     expect(runtimeForImage('eclipse-temurin:21-jre')).toBe('Java')
     expect(runtimeForImage('busybox')).toBeUndefined()
+    // Whole image names only: these merely start with a runtime's name.
+    expect(runtimeForImage('phpmyadmin')).toBeUndefined()
+    expect(runtimeForImage('prom/node-exporter:v1')).toBeUndefined()
+    expect(runtimeForImage('nodered/node-red')).toBeUndefined()
+    expect(runtimeForImage('bitnami/php-fpm:8')).toBe('PHP')
   })
 
   it('lets a meta-framework imply its UI library', () => {
@@ -292,6 +307,13 @@ describe('catalog', () => {
     expect(resolvePath('', '../out')).toBeNull()
     expect(resolvePath('a', '/abs')).toBeNull()
     expect(resolvePath('a', 'https://x')).toBeNull()
+  })
+})
+
+describe('pomReader project name', () => {
+  it('ignores the <name> of licenses, developers and the organization', () => {
+    const [u] = pomReader.read('pom.xml', '<project><artifactId>svc</artifactId><organization><name>Acme Inc</name></organization><licenses><license><name>Apache-2.0</name></license></licenses><developers><developer><name>Ann</name></developer></developers></project>')
+    expect(u).toMatchObject({ kind: 'unit', name: 'svc' })
   })
 })
 

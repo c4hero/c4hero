@@ -96,7 +96,8 @@ export function nodeFsTree(fs: NodeFsLike, rootDir: string, name: string): RepoT
     async read(path, maxBytes) {
       const { size } = await fs.stat(abs(path))
       if (size > maxBytes) return { size }
-      return { size, text: await fs.readFile(abs(path), 'utf8') }
+      // Drop a byte-order mark, as the browser's File.text() does.
+      return { size, text: (await fs.readFile(abs(path), 'utf8')).replace(/^\uFEFF/, '') }
     },
   }
 }

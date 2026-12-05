@@ -24,8 +24,9 @@ export const pomReader: ManifestReader = {
     let xml = stripXmlComments(text)
     const parent = /<parent>([\s\S]*?)<\/parent>/.exec(xml)?.[1] ?? ''
     // Keep only the project's own declarations: drop the parent, managed
-    // versions, build plugins and profiles, each of which repeats artifactIds.
-    for (const tag of ['parent', 'dependencyManagement', 'build', 'profiles', 'reporting', 'pluginRepositories', 'repositories', 'distributionManagement']) xml = dropBlocks(xml, tag)
+    // versions, build plugins and profiles, each of which repeats artifactIds, and the
+    // licence / developer / organisation blocks, whose <name> is not the project's.
+    for (const tag of ['parent', 'dependencyManagement', 'build', 'profiles', 'reporting', 'pluginRepositories', 'repositories', 'distributionManagement', 'licenses', 'developers', 'contributors', 'organization', 'scm', 'issueManagement', 'ciManagement', 'mailingLists']) xml = dropBlocks(xml, tag)
     const deps: string[] = []
     const depsBlock = /<dependencies>([\s\S]*?)<\/dependencies>/.exec(xml)?.[1] ?? ''
     for (const m of depsBlock.matchAll(/<dependency>([\s\S]*?)<\/dependency>/g)) {

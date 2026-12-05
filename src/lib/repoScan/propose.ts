@@ -280,6 +280,17 @@ export function proposeFromFacts(facts: readonly ManifestFact[], systemName: str
     if (!el.aliases.includes(el.name)) el.aliases.push(el.name)
     el.name = `${el.name} (${hint})`
   }
+  // Two units in one folder (say a Node and a Python manifest) share the path
+  // hint: tell them apart by technology, then by position.
+  const taken = new Set<string>([systemName.toLowerCase()])
+  for (const el of elements) {
+    let name = el.name
+    const tech = el.technology?.split(', ').pop()
+    if (taken.has(name.toLowerCase()) && tech) name = `${el.name} (${tech})`
+    for (let n = 2; taken.has(name.toLowerCase()); n++) name = `${el.name} (${n})`
+    el.name = name
+    taken.add(name.toLowerCase())
+  }
 
   return { systemName, elements, relationships: [...rels.values()] }
 }

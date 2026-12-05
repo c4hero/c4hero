@@ -240,6 +240,23 @@ describe('scanRepository — smaller shapes', () => {
     ])
   })
 
+  it('tells apart same-named units in one folder, where the path hint is the same', async () => {
+    const { proposal } = await scanRepository(memoryTree('r', {
+      'svc/package.json': JSON.stringify({ name: 'svc', scripts: { start: 'x' } }),
+      'svc/pyproject.toml': '[project]\nname = "svc"\ndependencies = ["fastapi"]\n',
+    }))
+    const names = proposal.elements.map((e) => e.name)
+    expect(new Set(names.map((n) => n.toLowerCase())).size).toBe(names.length)
+  })
+
+  it('a compose build mapping without a context builds the compose folder', async () => {
+    const { proposal } = await scanRepository(memoryTree('r', {
+      'docker-compose.yml': 'services:\n  api:\n    build:\n      dockerfile: Dockerfile.api\n    depends_on: [db]\n  db:\n    image: postgres\n',
+    }))
+    expect(proposal.elements.map((e) => e.name)).toEqual(['api', 'PostgreSQL'])
+    expect(edges(proposal)).toEqual(['api -> PostgreSQL'])
+  })
+
   it('drops pnpm / Cargo / Maven / Gradle / Go workspace roots and keeps their members', async () => {
     const { proposal } = await scanRepository(memoryTree('mono', {
       'package.json': JSON.stringify({ name: 'mono', scripts: { dev: 'turbo dev' } }),

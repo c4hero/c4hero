@@ -200,8 +200,12 @@ describe('ScanBody', () => {
     await screen.findByTestId('scan-report')
     const select = () => screen.getByRole('combobox', { name: /Software system/ }) as HTMLSelectElement
     fireEvent.change(select(), { target: { value: '__new' } })
+    const offered = /Apply (\d+) changes/.exec(screen.getByTestId('scan-apply').textContent ?? '')![1]
     fireEvent.click(screen.getByTestId('scan-apply'))
     rerender(<ScanBody workspace={ws()} />)
+    // The card reports the count the button offered (the system the plan adds
+    // on its own is in neither).
+    expect(screen.getByText(new RegExp(`^${offered} changes applied`))).toBeTruthy()
 
     const made = ws().model.softwareSystems.filter((s) => s.name === 'acme-shop')
     expect(made).toHaveLength(1)

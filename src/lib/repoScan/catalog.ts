@@ -295,14 +295,14 @@ export function runtimeForImage(image: string): string | undefined {
   const name = normalizeImage(image)
   const last = name.split('/').pop() ?? name
   const table: [RegExp, string][] = [
-    [/^(node|bun|deno)/, last.startsWith('bun') ? 'Bun' : last.startsWith('deno') ? 'Deno' : 'Node.js'],
-    [/^python/, 'Python'],
+    [/^(node|bun|deno)$/, last.startsWith('bun') ? 'Bun' : last.startsWith('deno') ? 'Deno' : 'Node.js'],
+    [/^python$/, 'Python'],
     [/^(golang|go)$/, 'Go'],
-    [/^rust/, 'Rust'],
+    [/^rust$/, 'Rust'],
     [/^(openjdk|eclipse-temurin|amazoncorretto|maven|gradle|java)/, 'Java'],
     [/^(aspnet|runtime|sdk)$/, '.NET'],
-    [/^(ruby)/, 'Ruby'],
-    [/^(php)/, 'PHP'],
+    [/^ruby$/, 'Ruby'],
+    [/^php(-fpm)?$/, 'PHP'],
     [/^nginx/, 'Nginx'],
     [/^caddy/, 'Caddy'],
     [/^traefik/, 'Traefik'],

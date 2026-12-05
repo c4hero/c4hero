@@ -92,7 +92,13 @@ export function ScanBody({ workspace }: { workspace: Workspace | null }) {
     // Keep the selection: applied rows drop out of the proposal on their own
     // (they now match the model), unticked rows stay unticked.
     setSelection([...selected])
-    setApplied(runApply(plan, ws))
+    const info = runApply(plan, ws)
+    // Count what the button counted: the software system the plan adds on its
+    // own to hold new containers is not a ticked row.
+    const ownSystem = plan.operations.length > tickedRowCount(plan)
+      && (useWorkspaceStore.getState().workspace?.model.softwareSystems.length ?? 0) > ws.model.softwareSystems.length
+      && info.appliedCount > 0
+    setApplied({ ...info, appliedCount: info.appliedCount - (ownSystem ? 1 : 0) })
     // "New system" would keep proposing everything as new (and a second Apply
     // would duplicate it); target the system just created instead. Auto can't
     // be trusted to find it: an older system may share its name.

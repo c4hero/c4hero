@@ -35,7 +35,8 @@ export const composeReader: ManifestReader = {
     for (const [name, raw] of Object.entries(services)) {
       const svc = yamlMap(raw) ?? {}
       const build = svc.build
-      const context = yamlString(build) ?? yamlString(yamlMap(build)?.context)
+      // A `build:` mapping without `context` builds the compose file's own folder.
+      const context = yamlString(build) ?? (yamlMap(build) ? yamlString(yamlMap(build)?.context) ?? '.' : undefined)
       const buildDir = context !== undefined ? resolvePath(dir, context) ?? undefined : undefined
       // `links: [db:database]` → the service name is before the colon.
       const links = yamlNames(svc.links).map((l) => l.split(':')[0])

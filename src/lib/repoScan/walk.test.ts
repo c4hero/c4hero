@@ -228,4 +228,9 @@ describe('trees', () => {
     expect(await t.read('src/package.json', 1)).toEqual({ size: 5 })
     expect(calls).toEqual(['readdir /repo', 'read /repo/src/package.json'])
   })
+
+  it('nodeFsTree drops a byte-order mark, as the browser adapter does', async () => {
+    const fakeFs: NodeFsLike = { readdir: async () => [], stat: async () => ({ size: 5 }), readFile: async () => '﻿{}' }
+    expect(await nodeFsTree(fakeFs, '/repo', 'repo').read('package.json', 10)).toEqual({ size: 5, text: '{}' })
+  })
 })
