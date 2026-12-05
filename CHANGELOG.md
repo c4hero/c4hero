@@ -50,6 +50,18 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
   blocks and round-trip unchanged. Relationship opacity is now read as
   Structurizr's 0-100 scale on the canvas (TEA-254).
 
+### Changed
+
+- **The welcome screens are restyled.** The start, first-run and collection
+  screens share the canvas's colours: icons, chips and tags use each C4
+  element type's colour, lists are flat, and the logo sits at the top. A
+  first visit offers three ways to begin: start a collection, explore an
+  example (opened unsaved), or bring a .dsl, PlantUML or Mermaid file. Recent
+  collections show how many workspaces they hold and when they were last
+  edited. An empty collection offers a system or landscape workspace, a
+  template or an existing file. Animations are subtle and stop when reduced
+  motion is on (TEA-413).
+
 ### Fixed
 
 - **Opening a workspace no longer rewrites its DSL file.** Loading a workspace,
@@ -62,6 +74,22 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
   `.c4hero.json` layout sidecar, or rewrites an existing one: c4hero only writes
   after you change something, and the sidecar appears on your first edit or node
   move (TEA-355).
+- **Deployment views with animation steps save as valid Structurizr again.**
+  Deleting or hiding the instance a deployment step named could leave a step
+  with only a deployment node in it, which the Structurizr CLI rejects. That
+  step is now dropped on save, so the file still opens in Structurizr
+  (TEA-411).
+
+- **New elements land next to what they connect to, and boundaries stay tidy.**
+  When an element joins a view that is already laid out, everything already on
+  the canvas stays exactly where it is, and the new element goes where a fresh
+  layout would put it beside its neighbour — or the closest free spot if that
+  one is taken. It no longer lands far away, on top of another system's
+  boundary, or inside a box it does not belong to, and its own boundary grows
+  without running into others. Re-arranging around locked elements follows the
+  same rule. Deployment views now lay out nested deployment nodes as nested
+  boxes, so a region, its tiers and their nodes no longer overlap each other.
+  Auto-arrange still lays out the whole view afresh (TEA-66).
 
 ## [0.10.0] - 2026-12-04
 

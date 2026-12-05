@@ -47,6 +47,20 @@ export interface RecentFolder {
   path: string        // same as name for now
   displayName?: string // friendly name from .c4hero/settings.json
   openedAt: string
+  /** What the folder held when it was last listed, so the welcome screen can
+   *  describe it without asking for folder access again. */
+  workspaceCount?: number
+  /** Newest .dsl modification time, epoch ms. */
+  lastModified?: number
+}
+
+export type RecentFolderStats = Pick<RecentFolder, 'workspaceCount' | 'lastModified'>
+
+function normalizeStats(item: Record<string, unknown>): RecentFolderStats {
+  return {
+    workspaceCount: typeof item.workspaceCount === 'number' ? item.workspaceCount : undefined,
+    lastModified: typeof item.lastModified === 'number' ? item.lastModified : undefined,
+  }
 }
 
 function normalizeRecentFiles(value: unknown): RecentFile[] {
@@ -66,6 +80,7 @@ function normalizeRecentFolders(value: unknown): RecentFolder[] {
       path: item.path,
       displayName: typeof item.displayName === 'string' ? item.displayName : undefined,
       openedAt: item.openedAt,
+      ...normalizeStats(item),
     }]
   })
 }
@@ -101,9 +116,25 @@ export function addRecentFolder({ name, path, displayName }: { name: string; pat
   const trimmedName = name.trim()
   const trimmedPath = path.trim()
   if (!trimmedName || !trimmedPath) return
-  const recent = getRecentFolders().filter(f => f.path !== trimmedPath)
-  recent.unshift({ name: trimmedName, path: trimmedPath, displayName: displayName?.trim() || undefined, openedAt: new Date().toISOString() })
+  const all = getRecentFolders()
+  const previous = all.find(f => f.path === trimmedPath)
+  const recent = all.filter(f => f.path !== trimmedPath)
+  recent.unshift({
+    name: trimmedName,
+    path: trimmedPath,
+    displayName: displayName?.trim() || undefined,
+    openedAt: new Date().toISOString(),
+    workspaceCount: previous?.workspaceCount,
+    lastModified: previous?.lastModified,
+  })
   writeJSON(RECENT_FOLDERS_KEY, recent.slice(0, MAX_RECENT))
+}
+
+/** Records what a collection holds without moving it in the recents order. */
+export function updateRecentFolderStats(name: string, stats: RecentFolderStats): void {
+  const all = getRecentFolders()
+  if (!all.some(f => f.name === name)) return
+  writeJSON(RECENT_FOLDERS_KEY, all.map(f => (f.name === name ? { ...f, ...stats } : f)))
 }
 
 /** Get the current file handle for auto-save */

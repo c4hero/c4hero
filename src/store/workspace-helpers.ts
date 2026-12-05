@@ -7,7 +7,7 @@ import type {
   ViewType, ElementInView, DeploymentNode, Relationship, RelationshipExclusion,
 } from '@/types/model'
 import type { CascadeImpact } from './workspace-types'
-import { expandDeploymentElements, walkDeploymentNodes } from '@/lib/deployment'
+import { deploymentNodeIds, expandDeploymentElements, isNodeOnlyStep, walkDeploymentNodes } from '@/lib/deployment'
 import {
   enclosingSystems, exclusionMatches, hierarchyGuard, modelImpliedRelationships, viewExpressionsExclude, wildcardElements,
   withDeploymentDescendants,
@@ -81,10 +81,16 @@ export function forgetWildcardLines(view: View, ids: ReadonlySet<string>): void 
   }
 }
 
-/** Drop `ids` from the view's animation steps; a step left empty goes too. */
-export function pruneAnimation(view: View, ids: ReadonlySet<string>): void {
+/** Drop `ids` from the view's animation steps. A step left empty goes too,
+ *  and so does a deployment view's step left with only deployment nodes
+ *  (`nodeIds`), as a save drops it: kept, it would count as the view's own
+ *  steps and hide the starter steps until the next reload. */
+export function pruneAnimation(view: View, ids: ReadonlySet<string>, nodeIds: ReadonlySet<string> = new Set()): void {
   if (!view.animation) return
-  const steps = view.animation.map((step) => step.filter((id) => !ids.has(id))).filter((step) => step.length > 0)
+  const nodeOnly = (step: string[]) => view.type === 'deployment' && isNodeOnlyStep(step, nodeIds)
+  const steps = view.animation
+    .map((step) => step.filter((id) => !ids.has(id)))
+    .filter((step) => step.length > 0 && !nodeOnly(step))
   if (steps.length > 0) view.animation = steps
   else delete view.animation
 }
@@ -123,7 +129,7 @@ export function idsEnteringView(ws: Workspace, view: View, id: string): string[]
  *  `include` line loses that line. */
 export function noteHiddenFromView(ws: Workspace, view: View, ids: Iterable<string>): void {
   const hidden = new Set(ids)
-  pruneAnimation(view, hidden)
+  pruneAnimation(view, hidden, view.type === 'deployment' ? deploymentNodeIds(ws.model) : undefined)
   if (!hasViewRules(view)) return
   forgetWildcardLines(view, hidden)
   const expanded = new Set(ruleElements(ws.model, view))
@@ -1277,6 +1283,7 @@ export function cascadeDeleteElements(ws: Workspace, ids: Iterable<string>): Cas
   const survivingRelById = new Map(ws.model.relationships.map((r) => [r.id, r]))
 
   // Prune view element refs + view relationship refs
+  const nodeIds = deploymentNodeIds(ws.model)
   forEachView(ws, (v) => {
     v.elements = v.elements.filter((e) => !allDeletedIds.has(e.id))
     v.relationships = v.relationships.filter((r) => survivingRelIds.has(r.id))
@@ -1284,7 +1291,7 @@ export function cascadeDeleteElements(ws: Workspace, ids: Iterable<string>): Cas
     // element minted with the same id would inherit it.
     forgetWildcardLines(v, allDeletedIds)
     forgetExclusionsOf(v, allDeletedIds)
-    pruneAnimation(v, allDeletedIds)
+    pruneAnimation(v, allDeletedIds, nodeIds)
     if (v.type === 'dynamic') {
       // Dynamic membership is derived from interaction steps; drop elements
       // whose every step died so they don't linger as orphan nodes (the next

@@ -1,14 +1,12 @@
 import { test, expect } from '../fixtures/workspace'
 
 test.describe('Welcome Screen', () => {
-  test('renders welcome screen with the current startup actions', async ({ workspace }) => {
+  test('renders the first-run page with three ways to start', async ({ workspace }) => {
     await workspace.goto()
-    await expect(workspace.page.getByText('Visual architecture modelling')).toBeVisible()
+    await expect(workspace.page.getByRole('heading', { name: /Diagram your architecture/ })).toBeVisible()
     await expect(workspace.page.getByRole('button', { name: 'Open collection' })).toBeVisible()
     await expect(workspace.page.getByRole('button', { name: 'New collection' })).toBeVisible()
-    // Footer slogan was removed in the welcome redesign; the headline carries
-    // the diagram-y framing now.
-    await expect(workspace.page.getByRole('heading', { name: /Diagram your architecture/ })).toBeVisible()
+    await expect(workspace.page.getByRole('button', { name: /Open a \.dsl file/ })).toBeVisible()
   })
 
   test('loads sample workspace and shows canvas', async ({ workspace }) => {
@@ -26,12 +24,17 @@ test.describe('Welcome Screen', () => {
     expect(nodeCount).toBe(0)
   })
 
-  test('welcome screen shows capability pills for the supported workflow', async ({ workspace }) => {
+  test('first run opens an example unsaved', async ({ workspace }) => {
     await workspace.goto()
-    await expect(workspace.page.getByText('.dsl files', { exact: true })).toBeVisible()
-    await expect(workspace.page.getByText('Git-friendly')).toBeVisible()
-    await expect(workspace.page.getByText('C4 model')).toBeVisible()
-    await expect(workspace.page.getByText('Export PNG/SVG')).toBeVisible()
+    await workspace.page.getByRole('region', { name: 'Explore an example' }).getByRole('button', { name: /Microservices/ }).click()
+    await expect(workspace.page.locator('.react-flow')).toBeVisible()
+    expect(await workspace.getNodeCount()).toBeGreaterThan(0)
+  })
+
+  test('first run lists what c4hero saves', async ({ workspace }) => {
+    await workspace.goto()
+    await expect(workspace.page.getByText('plain-text .dsl')).toBeVisible()
+    await expect(workspace.page.getByText('Apache-2.0')).toBeVisible()
   })
 
   test('keeps welcome back actions clear of the recent collection count', async ({ page }) => {

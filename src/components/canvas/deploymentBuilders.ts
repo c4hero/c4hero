@@ -88,26 +88,22 @@ export function buildDeploymentNodes(
   return nodes
 }
 
-/** Dagre clusters for a deployment view: one per innermost deployment node,
- *  grouping the leaves it directly hosts so instances of the same node cluster
- *  together. Parent nodes' boxes are derived post-layout from member unions. */
+/** Layout clusters for a deployment view: one per drawn deployment-node box,
+ *  holding every leaf it wraps, with the padding it is drawn with. A nested
+ *  node's members are a subset of its parent's, so the layout nests them the
+ *  same way the boxes nest; parents come before their children. */
 export function buildDeploymentLayoutClusters(workspace: Workspace, view: View): LayoutBoundaryCluster[] {
   const env = deploymentEnvironmentOf(workspace.model, view)
   if (!env) return []
   const viewIds = new Set(view.elements.map(e => e.id))
   const specs = buildDeploymentBoundarySpecs(env, viewIds)
-  // Assign each leaf to the deepest node that hosts it, so it clusters with its
-  // innermost tier rather than an ancestor. Deepest depth claims first.
-  const ordered = [...specs].sort((a, b) => b.depth - a.depth)
-  const claimed = new Set<string>()
-  const clusters: LayoutBoundaryCluster[] = []
-  for (const spec of ordered) {
-    const elementIds = spec.memberIds.filter(id => viewIds.has(id) && !claimed.has(id))
-    if (elementIds.length === 0) continue
-    for (const id of elementIds) claimed.add(id)
-    clusters.push({ id: spec.id, elementIds })
-  }
-  return clusters
+  const maxDepth = specs.reduce((d, s) => Math.max(d, s.depth), 0)
+  return specs.map((spec) => ({
+    id: spec.id,
+    elementIds: spec.memberIds,
+    padding: BOUNDARY_PADDING + (maxDepth - spec.depth) * NESTING_PADDING_STEP,
+    paddingTop: BOUNDARY_PADDING_TOP + (maxDepth - spec.depth) * NESTING_PADDING_STEP,
+  }))
 }
 
 /** Nested boundary overlay nodes for the deployment view's deployment-node

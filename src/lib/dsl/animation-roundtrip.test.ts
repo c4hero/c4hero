@@ -61,8 +61,8 @@ workspace "Shop" {
         deployment shop "Live" "deploy" {
             include *
             animation {
-                node
-                webInst apiInst
+                node webInst
+                apiInst
             }
         }
     }
@@ -119,6 +119,28 @@ describe('animation blocks', () => {
     v.elements = v.elements.filter(e => e.id !== '*' && e.id !== 'api' && e.id !== 'db' && e.id !== 'queue')
     const saved = serializeDSL(ws)
     expect(parseDSL(saved).workspace.views.containerViews[0].animation).toEqual([['customer', 'web']])
+  })
+
+  it('drops a deployment step left with only a deployment node', () => {
+    const ws = parseDSL(DSL).workspace
+    cascadeDeleteElements(ws, ['webInst'])
+    // The model drops it too, so the view does not count as having steps.
+    expect(stepsOf(ws, 'deploy')).toEqual([['apiInst']])
+    const saved = serializeDSL(ws)
+    expect(parseDSL(saved).workspace.views.deploymentViews?.[0].animation).toEqual([['apiInst']])
+  })
+
+  it('drops a deployment step left with only a deployment node when its instance is hidden', () => {
+    const ws = parseDSL(DSL).workspace
+    noteHiddenFromView(ws, ws.views.deploymentViews![0], ['webInst'])
+    expect(stepsOf(ws, 'deploy')).toEqual([['apiInst']])
+  })
+
+  it('keeps a node for a later step when an earlier node-only step is dropped', () => {
+    const ws = parseDSL(DSL).workspace
+    ws.views.deploymentViews![0].animation = [['node'], ['node', 'webInst'], ['apiInst']]
+    const saved = serializeDSL(ws)
+    expect(parseDSL(saved).workspace.views.deploymentViews?.[0].animation).toEqual([['node', 'webInst'], ['apiInst']])
   })
 
   it('prunes steps when an element is hidden from the view', () => {

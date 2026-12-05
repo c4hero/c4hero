@@ -11,21 +11,54 @@ export const BOUNDARY_PADDING_TOP = 64
 const BOUNDARY_SPANNING_GROUP_PADDING = GROUP_PADDING + BOUNDARY_PADDING + 16
 const BOUNDARY_SPANNING_GROUP_PADDING_TOP = GROUP_PADDING_TOP + BOUNDARY_PADDING_TOP + 16
 const OVERLAY_CLUSTER_GAP = 72
+/** Cards directly inside the same box only need the zoom layout's node
+ *  spacing between them, so a grouped arrangement keeps its size. */
+const SAME_BOX_CARD_GAP = 48
 const MAX_CLUSTER_SEPARATION_PASSES = 24
+/** Placement search: candidate spots lie on a lattice of this pitch around
+ *  the preferred spot, out to PLACEMENT_RINGS steps in each direction. */
+const PLACEMENT_STEP = 32
+const PLACEMENT_RINGS = 48
+/** Leaving the node's rank costs this many times more than sliding along it,
+ *  so a new node prefers the next free slot in its row over the row below. */
+const ACROSS_RANK_COST = 3
 
+/** The elements a drawn boundary wraps. Boundaries may nest (deployment nodes
+ *  inside deployment nodes): a boundary whose members are a subset of
+ *  another's is laid out inside it. `padding`/`paddingTop` say how far the
+ *  drawn box extends beyond its members when that differs from the default. */
 export interface LayoutBoundaryCluster {
   id: string
   elementIds: string[]
+  padding?: number
+  paddingTop?: number
 }
 
 type LayoutRect = { x: number; y: number; w: number; h: number }
-type ClusterKind = 'boundary' | 'group' | 'node'
-type OverlayCluster = {
+type Point = { x: number; y: number }
+type Size = { width: number; height: number }
+
+/** A drawn box (boundary or group) in the layout's cluster tree. */
+type Cluster = {
   id: string
-  kind: ClusterKind
+  kind: 'boundary' | 'group'
   memberIds: Set<string>
-  paddingX?: number
-  paddingTop?: number
+  padX: number
+  padTop: number
+  /** True when the padding is measured from the box's members alone (nested
+   *  deployment boxes, groups spanning boundaries): inner boxes then sit
+   *  inside it and add no padding.
+   *  Otherwise the box wraps its inner boxes and pads around them. */
+  padFromMembers: boolean
+  index: number
+  parent: Cluster | null
+  children: Cluster[]
+}
+
+type ClusterTree = {
+  clusters: Cluster[]
+  /** The innermost cluster each node belongs to (null: top level). */
+  ownerOf: Map<string, Cluster | null>
 }
 
 function numericSize(value: unknown): number | undefined {
@@ -37,7 +70,7 @@ function numericSize(value: unknown): number | undefined {
   return undefined
 }
 
-function layoutSize(node: Node): { width: number; height: number } {
+function layoutSize(node: Node): Size {
   return {
     width: numericSize(node.measured?.width) ?? numericSize(node.style?.width) ?? DEFAULT_NODE_WIDTH,
     height: numericSize(node.measured?.height) ?? numericSize(node.style?.height) ?? DEFAULT_NODE_HEIGHT,
@@ -57,29 +90,21 @@ function makeBoundaryClusters(
 
   return source
     .map((cluster) => ({
-      id: cluster.id,
+      ...cluster,
       elementIds: [...new Set(cluster.elementIds.filter((id) => nodeIds.has(id)))],
     }))
     .filter((cluster) => cluster.elementIds.length > 0)
 }
 
-function nodeLayoutRect(
-  nodeId: string,
-  positions: Map<string, { x: number; y: number }>,
-  sizeById: Map<string, { width: number; height: number }>,
-): LayoutRect | null {
-  const position = positions.get(nodeId)
-  if (!position) return null
-  const size = sizeById.get(nodeId) ?? { width: DEFAULT_NODE_WIDTH, height: DEFAULT_NODE_HEIGHT }
-  return { x: position.x, y: position.y, w: size.width, h: size.height }
-}
-
 function unionRects(rects: LayoutRect[]): LayoutRect | null {
   if (rects.length === 0) return null
-  const minX = Math.min(...rects.map((rect) => rect.x))
-  const minY = Math.min(...rects.map((rect) => rect.y))
-  const maxX = Math.max(...rects.map((rect) => rect.x + rect.w))
-  const maxY = Math.max(...rects.map((rect) => rect.y + rect.h))
+  let minX = Infinity, minY = Infinity, maxX = -Infinity, maxY = -Infinity
+  for (const rect of rects) {
+    minX = Math.min(minX, rect.x)
+    minY = Math.min(minY, rect.y)
+    maxX = Math.max(maxX, rect.x + rect.w)
+    maxY = Math.max(maxY, rect.y + rect.h)
+  }
   return { x: minX, y: minY, w: maxX - minX, h: maxY - minY }
 }
 
@@ -99,6 +124,13 @@ function isSubset(child: Set<string>, parent: Set<string>): boolean {
   return true
 }
 
+function setsOverlap(a: Set<string>, b: Set<string>): boolean {
+  for (const id of a) {
+    if (b.has(id)) return true
+  }
+  return false
+}
+
 function boundarySetsTouchedByGroup(
   groupElementIds: Iterable<string>,
   boundaryClusters: LayoutBoundaryCluster[],
@@ -107,9 +139,14 @@ function boundarySetsTouchedByGroup(
   const groupIds = new Set([...groupElementIds].filter((id) => !presentIds || presentIds.has(id)))
   if (groupIds.size === 0) return []
 
-  return boundaryClusters
+  const touched = boundaryClusters
     .map((cluster) => new Set(cluster.elementIds.filter((id) => !presentIds || presentIds.has(id))))
     .filter((boundaryIds) => boundaryIds.size > 0 && setsOverlap(groupIds, boundaryIds))
+  // A boundary nested in another touched boundary is the same place, not a
+  // second one: only the outermost touched boundaries count.
+  return touched.filter((ids, i) => !touched.some((other, j) => (
+    j !== i && isSubset(ids, other) && (other.size > ids.size || j < i)
+  )))
 }
 
 export function groupSpansBoundaryClusters(
@@ -135,41 +172,72 @@ export function expandedGroupElementIds(
   return [...expanded]
 }
 
-function setsOverlap(a: Set<string>, b: Set<string>): boolean {
-  for (const id of a) {
-    if (b.has(id)) return true
+/** Every drawn box as a tree: a box sits inside the smallest box that holds
+ *  all of its members (boundaries in boundaries, groups in boundaries,
+ *  groups in groups, boundaries in a group that spans them). Boxes with the
+ *  same members nest in declaration order. Each node belongs to the smallest
+ *  box holding it. */
+function buildClusterTree(nodeIds: string[], groups: Group[], boundaryClusters: LayoutBoundaryCluster[]): ClusterTree {
+  const present = new Set(nodeIds)
+  const clusters: Cluster[] = []
+  for (const boundary of boundaryClusters) {
+    const memberIds = new Set(boundary.elementIds.filter((id) => present.has(id)))
+    if (memberIds.size === 0) continue
+    clusters.push({
+      id: `boundary:${boundary.id}`,
+      kind: 'boundary',
+      memberIds,
+      padX: boundary.padding ?? BOUNDARY_PADDING,
+      padTop: boundary.paddingTop ?? BOUNDARY_PADDING_TOP,
+      padFromMembers: boundary.padding !== undefined || boundary.paddingTop !== undefined,
+      index: clusters.length,
+      parent: null,
+      children: [],
+    })
   }
-  return false
-}
+  for (const group of groups) {
+    // Matches the gate in buildGroupNodes: a group is drawn with ≥2 members.
+    const memberIds = new Set(expandedGroupElementIds(group.elementIds, boundaryClusters, present))
+    if (memberIds.size < 2) continue
+    const spans = groupSpansBoundaryClusters(group.elementIds, boundaryClusters, present)
+    clusters.push({
+      id: `group:${group.id}`,
+      kind: 'group',
+      memberIds,
+      padX: spans ? BOUNDARY_SPANNING_GROUP_PADDING : GROUP_PADDING,
+      padTop: spans ? BOUNDARY_SPANNING_GROUP_PADDING_TOP : GROUP_PADDING_TOP,
+      // The spanning padding already allows for the boundaries inside.
+      padFromMembers: spans,
+      index: clusters.length,
+      parent: null,
+      children: [],
+    })
+  }
 
-function groupsAreNested(child: OverlayCluster, parent: OverlayCluster): boolean {
-  return child.kind === 'group'
-    && parent.kind === 'group'
-    && child.memberIds.size < parent.memberIds.size
-    && isSubset(child.memberIds, parent.memberIds)
-}
+  // Of two boxes with the same size, the later one is the inner one.
+  const smaller = (a: Cluster, b: Cluster) => a.memberIds.size < b.memberIds.size
+    || (a.memberIds.size === b.memberIds.size && a.index > b.index)
 
-function boundaryContainsGroup(boundary: OverlayCluster, group: OverlayCluster): boolean {
-  return boundary.kind === 'boundary'
-    && group.kind === 'group'
-    && isSubset(group.memberIds, boundary.memberIds)
-}
+  for (const cluster of clusters) {
+    let parent: Cluster | null = null
+    for (const candidate of clusters) {
+      if (candidate === cluster || !smaller(cluster, candidate)) continue
+      if (!isSubset(cluster.memberIds, candidate.memberIds)) continue
+      if (!parent || smaller(candidate, parent)) parent = candidate
+    }
+    cluster.parent = parent
+    parent?.children.push(cluster)
+  }
 
-function chooseClusterParent(cluster: OverlayCluster, clusters: OverlayCluster[]): string | null {
-  if (cluster.kind !== 'group') return null
-
-  const candidates = clusters.filter((candidate) => (
-    candidate.id !== cluster.id
-    && (groupsAreNested(cluster, candidate) || boundaryContainsGroup(candidate, cluster))
-  ))
-  if (candidates.length === 0) return null
-
-  candidates.sort((a, b) => {
-    if (a.memberIds.size !== b.memberIds.size) return a.memberIds.size - b.memberIds.size
-    if (a.kind === b.kind) return a.id.localeCompare(b.id)
-    return a.kind === 'group' ? -1 : 1
-  })
-  return candidates[0].id
+  const ownerOf = new Map<string, Cluster | null>()
+  for (const id of nodeIds) {
+    let owner: Cluster | null = null
+    for (const cluster of clusters) {
+      if (cluster.memberIds.has(id) && (!owner || smaller(cluster, owner))) owner = cluster
+    }
+    ownerOf.set(id, owner)
+  }
+  return { clusters, ownerOf }
 }
 
 function rectsOverlap(a: LayoutRect, b: LayoutRect, gap = 0): boolean {
@@ -179,17 +247,28 @@ function rectsOverlap(a: LayoutRect, b: LayoutRect, gap = 0): boolean {
     && a.y + a.h + gap > b.y
 }
 
+/** The gap a box that grows must keep from `other`: the usual box gap, or
+ *  the clearance it has now when that is already smaller. */
+function growthGap(current: LayoutRect | null, other: LayoutRect): number {
+  if (!current) return OVERLAY_CLUSTER_GAP
+  const clearance = Math.max(
+    other.x - (current.x + current.w), current.x - (other.x + other.w),
+    other.y - (current.y + current.h), current.y - (other.y + other.h),
+  )
+  return Math.min(OVERLAY_CLUSTER_GAP, clearance)
+}
+
 function clusterCenter(rect: LayoutRect, axis: 'x' | 'y'): number {
   return axis === 'x' ? rect.x + rect.w / 2 : rect.y + rect.h / 2
 }
 
-function collisionShift(a: LayoutRect, b: LayoutRect): { dx: number; dy: number } | null {
-  const moveRight = (a.x + a.w + OVERLAY_CLUSTER_GAP) - b.x
-  const moveLeft = (a.x - OVERLAY_CLUSTER_GAP) - (b.x + b.w)
+function collisionShift(a: LayoutRect, b: LayoutRect, gap: number): { dx: number; dy: number } | null {
+  const moveRight = (a.x + a.w + gap) - b.x
+  const moveLeft = (a.x - gap) - (b.x + b.w)
   const dx = clusterCenter(b, 'x') >= clusterCenter(a, 'x') ? moveRight : moveLeft
 
-  const moveDown = (a.y + a.h + OVERLAY_CLUSTER_GAP) - b.y
-  const moveUp = (a.y - OVERLAY_CLUSTER_GAP) - (b.y + b.h)
+  const moveDown = (a.y + a.h + gap) - b.y
+  const moveUp = (a.y - gap) - (b.y + b.h)
   const dy = clusterCenter(b, 'y') >= clusterCenter(a, 'y') ? moveDown : moveUp
 
   if (dx === 0 && dy === 0) return null
@@ -200,125 +279,85 @@ function collisionShift(a: LayoutRect, b: LayoutRect): { dx: number; dy: number 
   return { dx: 0, dy }
 }
 
-function separateOverlayClusters(
+/** A box's drawn rectangle: its placed members and inner boxes, padded.
+ *  Null while none of its members has a position. */
+function clusterRect(
+  cluster: Cluster,
+  positions: Map<string, Point>,
+  sizeById: Map<string, Size>,
+): LayoutRect | null {
+  const rects: LayoutRect[] = []
+  for (const id of cluster.memberIds) {
+    const position = positions.get(id)
+    if (!position) continue
+    const size = sizeById.get(id) ?? { width: DEFAULT_NODE_WIDTH, height: DEFAULT_NODE_HEIGHT }
+    rects.push({ x: position.x, y: position.y, w: size.width, h: size.height })
+  }
+  if (rects.length === 0) return null
+  const childRects: LayoutRect[] = []
+  for (const child of cluster.children) {
+    const rect = clusterRect(child, positions, sizeById)
+    if (rect) childRects.push(rect)
+  }
+  return paddedClusterRect(cluster, unionRects(rects)!, childRects)
+}
+
+/** A box's drawn rectangle from the union of its member cards and the drawn
+ *  rectangles of its inner boxes. */
+function paddedClusterRect(cluster: Cluster, members: LayoutRect, childRects: LayoutRect[]): LayoutRect {
+  if (cluster.padFromMembers) {
+    return unionRects([expandRect(members, cluster.padX, cluster.padTop), ...childRects])!
+  }
+  return expandRect(unionRects([members, ...childRects])!, cluster.padX, cluster.padTop)
+}
+
+/** Push apart whatever overlaps, level by level up the cluster tree: the
+ *  nodes and boxes directly inside one box are kept apart from each other,
+ *  then that box moves as a unit against its own siblings. A sibling holding
+ *  a frozen node never moves. */
+function separateClusters(
   nodes: Node[],
-  sizeById: Map<string, { width: number; height: number }>,
+  sizeById: Map<string, Size>,
   frozenIds: Set<string>,
-  groups: Group[],
-  boundaryClusters: LayoutBoundaryCluster[],
+  tree: ClusterTree,
 ): Node[] {
-  const contentIds = new Set(nodes.map((node) => node.id))
-  const groupClusters: OverlayCluster[] = groups
-    .map((group) => {
-      const spansBoundaries = groupSpansBoundaryClusters(group.elementIds, boundaryClusters, contentIds)
-      return {
-        id: `group:${group.id}`,
-        kind: 'group' as const,
-        memberIds: new Set(expandedGroupElementIds(group.elementIds, boundaryClusters, contentIds)),
-        paddingX: spansBoundaries ? BOUNDARY_SPANNING_GROUP_PADDING : GROUP_PADDING,
-        paddingTop: spansBoundaries ? BOUNDARY_SPANNING_GROUP_PADDING_TOP : GROUP_PADDING_TOP,
-      }
-    })
-    .filter((cluster) => cluster.memberIds.size >= 2)
-  const boundaryOverlayClusters: OverlayCluster[] = boundaryClusters
-    .map((cluster) => ({
-      id: `boundary:${cluster.id}`,
-      kind: 'boundary' as const,
-      memberIds: new Set(cluster.elementIds.filter((id) => contentIds.has(id))),
-    }))
-    .filter((cluster) => cluster.memberIds.size > 0)
+  // With no boxes and no frozen nodes, dagre's own spacing is already
+  // collision-free. Frozen nodes change that: placed nodes can land next to
+  // one, so the loose-node separation below runs even then.
+  if (tree.clusters.length === 0 && frozenIds.size === 0) return nodes
 
-  const overlayClusters = [...boundaryOverlayClusters, ...groupClusters]
-  // With no overlays and no frozen nodes, dagre's own spacing is already
-  // collision-free. Frozen nodes change that: reflowed nodes are stitched onto
-  // their frame by translation and can land on one, so the loose-node
-  // separation below has to run even in a group-less, boundary-less view.
-  if (overlayClusters.length === 0 && frozenIds.size === 0) return nodes
-
-  const parentById = new Map<string, string | null>()
-  for (const cluster of overlayClusters) {
-    parentById.set(cluster.id, chooseClusterParent(cluster, overlayClusters))
+  type Item = { id: string; memberIds: Set<string>; cluster: Cluster | null }
+  const siblingsByParent = new Map<Cluster | null, Item[]>()
+  const addItem = (parent: Cluster | null, item: Item) => {
+    const siblings = siblingsByParent.get(parent) ?? []
+    siblings.push(item)
+    siblingsByParent.set(parent, siblings)
   }
-
-  const topLevelOverlayClusters = overlayClusters.filter((cluster) => parentById.get(cluster.id) === null)
-  const coveredTopLevelIds = new Set<string>()
-  for (const cluster of topLevelOverlayClusters) {
-    for (const id of cluster.memberIds) coveredTopLevelIds.add(id)
-  }
-
-  const looseNodeClusters: OverlayCluster[] = nodes
-    .filter((node) => !coveredTopLevelIds.has(node.id))
-    .map((node) => ({
-      id: `node:${node.id}`,
-      kind: 'node' as const,
-      memberIds: new Set([node.id]),
-    }))
-
-  const clusters = [...overlayClusters, ...looseNodeClusters]
-  if (clusters.length < 2) return nodes
-
-  const clusterById = new Map(clusters.map((cluster) => [cluster.id, cluster]))
-  for (const cluster of looseNodeClusters) parentById.set(cluster.id, null)
-
-  const childrenByParent = new Map<string | null, OverlayCluster[]>()
-  for (const cluster of clusters) {
-    const parentId = parentById.get(cluster.id) ?? null
-    const siblings = childrenByParent.get(parentId) ?? []
-    siblings.push(cluster)
-    childrenByParent.set(parentId, siblings)
-  }
+  for (const cluster of tree.clusters) addItem(cluster.parent, { id: cluster.id, memberIds: cluster.memberIds, cluster })
+  for (const node of nodes) addItem(tree.ownerOf.get(node.id) ?? null, { id: `node:${node.id}`, memberIds: new Set([node.id]), cluster: null })
 
   const positions = new Map(nodes.map((node) => [node.id, { ...node.position }]))
   let changed = false
 
-  const groupRect = (cluster: OverlayCluster, visiting = new Set<string>()): LayoutRect | null => {
-    if (visiting.has(cluster.id)) return null
-    visiting.add(cluster.id)
-    const memberRects = [...cluster.memberIds]
-      .map((id) => nodeLayoutRect(id, positions, sizeById))
-      .filter((rect): rect is LayoutRect => rect !== null)
-    if (memberRects.length < 2) {
-      visiting.delete(cluster.id)
-      return null
-    }
-
-    const nestedGroupRects = groupClusters
-      .filter((candidate) => groupsAreNested(candidate, cluster))
-      .map((candidate) => groupRect(candidate, visiting))
-      .filter((rect): rect is LayoutRect => rect !== null)
-    const raw = unionRects([...memberRects, ...nestedGroupRects])
-    visiting.delete(cluster.id)
-    return raw ? expandRect(raw, cluster.paddingX ?? GROUP_PADDING, cluster.paddingTop ?? GROUP_PADDING_TOP) : null
+  const itemRect = (item: Item): LayoutRect | null => {
+    if (item.cluster) return clusterRect(item.cluster, positions, sizeById)
+    const [id] = item.memberIds
+    const position = positions.get(id)
+    if (!position) return null
+    const size = sizeById.get(id) ?? { width: DEFAULT_NODE_WIDTH, height: DEFAULT_NODE_HEIGHT }
+    return { x: position.x, y: position.y, w: size.width, h: size.height }
   }
 
-  const clusterRect = (cluster: OverlayCluster): LayoutRect | null => {
-    if (cluster.kind === 'node') {
-      return nodeLayoutRect([...cluster.memberIds][0], positions, sizeById)
-    }
-
-    if (cluster.kind === 'group') return groupRect(cluster)
-
-    const memberRects = [...cluster.memberIds]
-      .map((id) => nodeLayoutRect(id, positions, sizeById))
-      .filter((rect): rect is LayoutRect => rect !== null)
-    const nestedGroupRects = groupClusters
-      .filter((group) => isSubset(group.memberIds, cluster.memberIds))
-      .map((group) => groupRect(group))
-      .filter((rect): rect is LayoutRect => rect !== null)
-    const raw = unionRects([...memberRects, ...nestedGroupRects])
-    return raw ? expandRect(raw, BOUNDARY_PADDING, BOUNDARY_PADDING_TOP) : null
-  }
-
-  const clusterIsMovable = (cluster: OverlayCluster) => {
-    for (const id of cluster.memberIds) {
+  const isMovable = (item: Item) => {
+    for (const id of item.memberIds) {
       if (frozenIds.has(id)) return false
     }
     return true
   }
 
-  const moveCluster = (cluster: OverlayCluster, dx: number, dy: number) => {
+  const moveItem = (item: Item, dx: number, dy: number) => {
     if (dx === 0 && dy === 0) return
-    for (const id of cluster.memberIds) {
+    for (const id of item.memberIds) {
       const position = positions.get(id)
       if (!position) continue
       positions.set(id, { x: position.x + dx, y: position.y + dy })
@@ -326,10 +365,11 @@ function separateOverlayClusters(
     changed = true
   }
 
-  const orderedSiblings = (siblings: OverlayCluster[]) => {
+  const orderedSiblings = (siblings: Item[]) => {
+    const rects = new Map(siblings.map((item) => [item, itemRect(item)]))
     return [...siblings].sort((a, b) => {
-      const aRect = clusterRect(a)
-      const bRect = clusterRect(b)
+      const aRect = rects.get(a)
+      const bRect = rects.get(b)
       if (!aRect || !bRect) return a.id.localeCompare(b.id)
       const dy = clusterCenter(aRect, 'y') - clusterCenter(bRect, 'y')
       if (Math.abs(dy) > 0.5) return dy
@@ -338,7 +378,7 @@ function separateOverlayClusters(
     })
   }
 
-  const separateSiblings = (siblings: OverlayCluster[]) => {
+  const separateSiblings = (siblings: Item[], parent: Cluster | null) => {
     if (siblings.length < 2) return
     for (let pass = 0; pass < MAX_CLUSTER_SEPARATION_PASSES; pass++) {
       let movedThisPass = false
@@ -347,20 +387,24 @@ function separateOverlayClusters(
         for (let j = i + 1; j < ordered.length; j++) {
           const a = ordered[i]
           const b = ordered[j]
+          // A box that only partly overlaps another must cross its edge.
           if (setsOverlap(a.memberIds, b.memberIds)) continue
 
-          const aRect = clusterRect(a)
-          const bRect = clusterRect(b)
-          if (!aRect || !bRect || !rectsOverlap(aRect, bRect, OVERLAY_CLUSTER_GAP)) continue
+          // Two cards of the same box sit closer than anything involving a
+          // box edge or cards of different boxes.
+          const gap = parent && !a.cluster && !b.cluster ? SAME_BOX_CARD_GAP : OVERLAY_CLUSTER_GAP
+          const aRect = itemRect(a)
+          const bRect = itemRect(b)
+          if (!aRect || !bRect || !rectsOverlap(aRect, bRect, gap)) continue
 
-          const shift = collisionShift(aRect, bRect)
+          const shift = collisionShift(aRect, bRect, gap)
           if (!shift) continue
 
-          if (clusterIsMovable(b)) {
-            moveCluster(b, shift.dx, shift.dy)
+          if (isMovable(b)) {
+            moveItem(b, shift.dx, shift.dy)
             movedThisPass = true
-          } else if (clusterIsMovable(a)) {
-            moveCluster(a, -shift.dx, -shift.dy)
+          } else if (isMovable(a)) {
+            moveItem(a, -shift.dx, -shift.dy)
             movedThisPass = true
           }
         }
@@ -369,14 +413,14 @@ function separateOverlayClusters(
     }
   }
 
-  const resolveChildren = (parentId: string | null) => {
-    for (const child of childrenByParent.get(parentId) ?? []) {
-      if (clusterById.has(child.id)) resolveChildren(child.id)
+  // Innermost boxes first, so a box is tidy before it moves as a unit.
+  const resolve = (parent: Cluster | null) => {
+    for (const item of siblingsByParent.get(parent) ?? []) {
+      if (item.cluster) resolve(item.cluster)
     }
-    separateSiblings(childrenByParent.get(parentId) ?? [])
+    separateSiblings(siblingsByParent.get(parent) ?? [], parent)
   }
-
-  resolveChildren(null)
+  resolve(null)
 
   if (!changed) return nodes
   return nodes.map((node) => {
@@ -392,44 +436,234 @@ export function spaceOverlayClusters(
   frozenIds: Set<string> = new Set(),
 ): Node[] {
   const sizeById = new Map(nodes.map((node) => [node.id, layoutSize(node)]))
-  return separateOverlayClusters(nodes, sizeById, frozenIds, groups, boundaryClusters)
+  const tree = buildClusterTree(nodes.map((node) => node.id), groups, boundaryClusters)
+  return separateClusters(nodes, sizeById, frozenIds, tree)
+}
+
+const offsetCache = new Map<string, Point[]>()
+
+/** Candidate shifts from the preferred spot, cheapest first. */
+function candidateOffsets(direction: string): Point[] {
+  const alongX = direction === 'TB' || direction === 'BT'
+  const key = alongX ? 'x' : 'y'
+  const cached = offsetCache.get(key)
+  if (cached) return cached
+  const offsets: Point[] = []
+  for (let i = -PLACEMENT_RINGS; i <= PLACEMENT_RINGS; i++) {
+    for (let j = -PLACEMENT_RINGS; j <= PLACEMENT_RINGS; j++) {
+      offsets.push({ x: i * PLACEMENT_STEP, y: j * PLACEMENT_STEP })
+    }
+  }
+  const cost = (p: Point) => alongX
+    ? Math.abs(p.x) + ACROSS_RANK_COST * Math.abs(p.y)
+    : Math.abs(p.y) + ACROSS_RANK_COST * Math.abs(p.x)
+  offsets.sort((a, b) => cost(a) - cost(b) || a.x - b.x || a.y - b.y)
+  offsetCache.set(key, offsets)
+  return offsets
+}
+
+/** Place every node that has no position yet, keeping placed ones fixed.
+ *
+ *  The rule: a node goes where a fresh layout (`proposed`) puts it relative
+ *  to its anchor — its nearest placed neighbour in that fresh layout, or its
+ *  nearest placed node when no neighbour is placed — and, if that spot is
+ *  taken, to the closest free spot (sliding along its rank before leaving
+ *  it). A spot is free when the card keeps clear of every other card and
+ *  every box it is not a member of, and the boxes it is a member of, grown to
+ *  take it in, keep clear of every other box and card. Nodes are placed
+ *  nearest-first, so each one can anchor the next. */
+function placeUnpositioned(
+  nodes: Node[],
+  edges: Edge[],
+  proposed: (id: string) => Point,
+  placed: Map<string, Point>,
+  sizeById: Map<string, Size>,
+  tree: ClusterTree,
+  direction: string,
+): Map<string, Point> {
+  const positions = new Map(placed)
+  const size = (id: string) => sizeById.get(id) ?? { width: DEFAULT_NODE_WIDTH, height: DEFAULT_NODE_HEIGHT }
+  const nodeRect = (id: string, at: Point): LayoutRect => ({ x: at.x, y: at.y, w: size(id).width, h: size(id).height })
+  const center = (id: string) => {
+    const p = proposed(id)
+    return { x: p.x + size(id).width / 2, y: p.y + size(id).height / 2 }
+  }
+
+  const neighbours = new Map<string, Set<string>>()
+  for (const edge of edges) {
+    if (edge.source === edge.target) continue
+    for (const [a, b] of [[edge.source, edge.target], [edge.target, edge.source]]) {
+      const set = neighbours.get(a) ?? new Set<string>()
+      set.add(b)
+      neighbours.set(a, set)
+    }
+  }
+
+  // Drawn box geometry for the placed nodes: raw = the union of the box's
+  // placed member cards, before padding. Kept up to date as nodes are placed.
+  const raw = new Map<Cluster, LayoutRect | null>()
+  const drawnCache = new Map<Cluster, LayoutRect | null>()
+  const rectOf = (cluster: Cluster): LayoutRect | null => {
+    const cached = drawnCache.get(cluster)
+    if (cached !== undefined) return cached
+    const r = raw.get(cluster)
+    let rect: LayoutRect | null = null
+    if (r) {
+      const childRects: LayoutRect[] = []
+      for (const child of cluster.children) {
+        const childRect = rectOf(child)
+        if (childRect) childRects.push(childRect)
+      }
+      rect = paddedClusterRect(cluster, r, childRects)
+    }
+    drawnCache.set(cluster, rect)
+    return rect
+  }
+  const bySizeAscending = [...tree.clusters].sort((a, b) => a.memberIds.size - b.memberIds.size || b.index - a.index)
+  for (const cluster of bySizeAscending) {
+    const rects: LayoutRect[] = []
+    for (const id of cluster.memberIds) {
+      const p = positions.get(id)
+      if (p) rects.push(nodeRect(id, p))
+    }
+    raw.set(cluster, unionRects(rects))
+  }
+  const containing = new Map<string, Cluster[]>()
+  for (const node of nodes) {
+    containing.set(node.id, bySizeAscending.filter((cluster) => cluster.memberIds.has(node.id)))
+  }
+
+  /** The raw and drawn rect of each box holding `id` once the card sits at
+   *  `r`, innermost box first. */
+  const grownRects = (id: string, r: LayoutRect): Map<Cluster, { raw: LayoutRect; drawn: LayoutRect }> => {
+    const grown = new Map<Cluster, { raw: LayoutRect; drawn: LayoutRect }>()
+    for (const cluster of containing.get(id) ?? []) {
+      const current = raw.get(cluster)
+      const grownRaw = current ? unionRects([r, current])! : r
+      const childRects: LayoutRect[] = []
+      for (const child of cluster.children) {
+        const rect = grown.get(child)?.drawn ?? rectOf(child)
+        if (rect) childRects.push(rect)
+      }
+      grown.set(cluster, { raw: grownRaw, drawn: paddedClusterRect(cluster, grownRaw, childRects) })
+    }
+    return grown
+  }
+
+  const isFree = (id: string, r: LayoutRect, cardsOnly: boolean): boolean => {
+    for (const [otherId, p] of positions) {
+      if (rectsOverlap(r, nodeRect(otherId, p), OVERLAY_CLUSTER_GAP)) return false
+    }
+    if (cardsOnly) return true
+    for (const cluster of tree.clusters) {
+      if (cluster.memberIds.has(id)) continue
+      const rect = rectOf(cluster)
+      if (rect && rectsOverlap(r, rect, OVERLAY_CLUSTER_GAP)) return false
+    }
+    for (const [cluster, { drawn: grown }] of grownRects(id, r)) {
+      // Growing must not squeeze a box closer to a neighbour than it already
+      // is: a neighbour already nearer than the gap (arranged by hand) only
+      // rules out spots that would make it worse, not every spot.
+      const current = rectOf(cluster)
+      for (const [otherId, p] of positions) {
+        if (cluster.memberIds.has(otherId)) continue
+        const other = nodeRect(otherId, p)
+        if (rectsOverlap(grown, other, growthGap(current, other))) return false
+      }
+      for (const other of tree.clusters) {
+        if (setsOverlap(other.memberIds, cluster.memberIds)) continue
+        const rect = rectOf(other)
+        if (rect && rectsOverlap(grown, rect, growthGap(current, rect))) return false
+      }
+    }
+    return true
+  }
+
+  // Anchor bookkeeping: rank 0 = anchored on a placed neighbour, 1 = on the
+  // nearest placed node. Updated incrementally as nodes are placed.
+  type Anchor = { id: string; rank: 0 | 1; distance: number }
+  const order = new Map(nodes.map((node, i) => [node.id, i]))
+  const pending = nodes.map((node) => node.id).filter((id) => !positions.has(id))
+  const anchorOf = new Map<string, Anchor>()
+  const offer = (id: string, anchorId: string) => {
+    const rank: 0 | 1 = neighbours.get(id)?.has(anchorId) ? 0 : 1
+    const a = center(id)
+    const b = center(anchorId)
+    const distance = Math.hypot(a.x - b.x, a.y - b.y)
+    const current = anchorOf.get(id)
+    if (!current || rank < current.rank || (rank === current.rank && distance < current.distance)) {
+      anchorOf.set(id, { id: anchorId, rank, distance })
+    }
+  }
+  for (const id of pending) {
+    for (const placedId of positions.keys()) offer(id, placedId)
+  }
+
+  const offsets = candidateOffsets(direction)
+  const remaining = new Set(pending)
+  while (remaining.size > 0) {
+    let next: string | null = null
+    for (const id of remaining) {
+      if (next === null) { next = id; continue }
+      const a = anchorOf.get(id)!
+      const b = anchorOf.get(next)!
+      if (a.rank < b.rank || (a.rank === b.rank && (a.distance < b.distance
+        || (a.distance === b.distance && order.get(id)! < order.get(next)!)))) next = id
+    }
+    const id = next!
+    remaining.delete(id)
+
+    const anchor = anchorOf.get(id)!
+    const anchorAt = positions.get(anchor.id)!
+    const anchorProposed = proposed(anchor.id)
+    const own = proposed(id)
+    const preferred = { x: own.x + anchorAt.x - anchorProposed.x, y: own.y + anchorAt.y - anchorProposed.y }
+
+    let spot: Point | null = null
+    for (const cardsOnly of [false, true]) {
+      for (const offset of offsets) {
+        const candidate = { x: preferred.x + offset.x, y: preferred.y + offset.y }
+        if (isFree(id, nodeRect(id, candidate), cardsOnly)) { spot = candidate; break }
+      }
+      if (spot) break
+    }
+    spot ??= preferred
+
+    for (const [cluster, grown] of grownRects(id, nodeRect(id, spot))) raw.set(cluster, grown.raw)
+    drawnCache.clear()
+    positions.set(id, spot)
+    for (const other of remaining) offer(other, id)
+  }
+  return positions
 }
 
 /** Auto-layout nodes that don't yet have a saved position.
  *
  *  Any node with saved x/y is treated as **frozen** — already placed by a prior
  *  layout (or by the user) and left untouched. Only nodes whose positions are
- *  undefined get a fresh dagre placement. This is what makes adding a single
- *  new element feel local: the rest of the graph doesn't shift.
+ *  undefined get placed. This is what makes adding an element feel local: the
+ *  rest of the graph doesn't shift. It is also the whole API for placing new
+ *  elements: give them no position and every placed node stays put.
  *
  *  `locked=true` is a separate concept — it means "survive a full re-layout".
  *  It needs nothing here: `resetAndRelayout` and `setLayoutDirection` clear x/y
  *  on every *unlocked* element, so a locked one still holds a saved position
  *  when this runs and is frozen by the rule above, while everything else flows
- *  back into a fresh dagre run.
+ *  back into a fresh layout.
  *
  *  (`pinned` is a third thing again, and not a layout concept at all — it marks
  *  a position as hand-authored so the sidecar knows to persist it.)
  *
- *  Coordinate-frame stitching: dagre lays out from its own origin, so its
- *  output coordinates have no relation to the saved positions of frozen nodes.
- *  Stitching happens per connected component. A component that contains frozen
- *  nodes is translated by the average `(saved - dagre)` offset of those nodes,
- *  so its unfrozen members land in the existing frame (splitting the error
- *  between multiple frozen anchors rather than obeying only the first). A
- *  component with no frozen member can't be stitched — dagre placed it
- *  relative to its own origin, typically far from the content the user is
- *  looking at — so it's parked, internal layout intact, just below the frozen
- *  bbox. Residual collisions against frozen nodes are resolved by the final
- *  cluster-separation pass, which treats frozen nodes as immovable.
+ *  Boundaries (the scope system or container, foreign systems' boundaries,
+ *  nested deployment nodes) and groups form one tree of boxes. Dagre gets that
+ *  tree as compound parents, so each box's members are laid out together.
+ *  Dagre does not know how far a drawn box extends past its members, so a
+ *  final pass pushes apart whatever still overlaps, one level of the tree at
+ *  a time, moving boxes as units.
  *
- *  Groups are expressed as dagre compound-graph parents so that members cluster
- *  together in the final layout and the group rectangle (drawn afterwards around
- *  member bounds) stays tight without engulfing unrelated nodes.
- *
- *  The scope boundary (for container/component views) is also expressed as a
- *  compound parent so that internal nodes cluster together and external nodes
- *  are positioned outside the boundary area. */
+ *  With nothing placed yet, the dagre layout is the result. Otherwise dagre's
+ *  layout is a proposal and `placeUnpositioned` fits each new node into the
+ *  existing picture next to its nearest placed neighbour (see there). */
 export function applyAutoLayout(
   nodes: Node[],
   edges: Edge[],
@@ -450,168 +684,50 @@ export function applyAutoLayout(
   g.setDefaultEdgeLabel(() => ({}))
   g.setGraph({ rankdir: direction, ...spacing })
 
-  const sizeById = new Map<string, { width: number; height: number }>()
+  const sizeById = new Map(nodes.map((node) => [node.id, layoutSize(node)]))
   const nodeIds = new Set(nodes.map(n => n.id))
   const activeBoundaryClusters = makeBoundaryClusters(boundaryInternalIds, boundaryClusters, nodeIds)
+  const tree = buildClusterTree(nodes.map((node) => node.id), groups, activeBoundaryClusters)
 
-  // Create compound parents for every boundary that will be drawn after layout.
-  // Dagre only positions the element nodes, so a second pass below still spaces
-  // the rendered boundary rectangles; these parents keep members from being
-  // interleaved before that final collision pass.
-  const boundaryParentByChild = new Map<string, string>()
-  for (const cluster of activeBoundaryClusters) {
-    const parentId = `__boundary_${cluster.id}`
-    g.setNode(parentId, {})
-    for (const id of cluster.elementIds) {
-      if (!boundaryParentByChild.has(id)) boundaryParentByChild.set(id, parentId)
-    }
+  // One compound parent per drawn box, nested as the boxes nest, so members
+  // are not interleaved with outsiders before the final collision pass.
+  const compoundId = (cluster: Cluster) => cluster.kind === 'boundary'
+    ? `__boundary_${cluster.id.slice('boundary:'.length)}`
+    : `__group_${cluster.id.slice('group:'.length)}`
+  for (const cluster of tree.clusters) g.setNode(compoundId(cluster), {})
+  for (const cluster of tree.clusters) {
+    if (cluster.parent) g.setParent(compoundId(cluster), compoundId(cluster.parent))
   }
-
-  // Assign dagre parent clusters for groups that have ≥2 members present in this
-  // view. Matches the gate in buildGroupNodes so the layout and the drawn group
-  // rectangles agree on which groups are "active".
-  const parentByChild = new Map<string, string>()
-  for (const group of groups) {
-    const present = group.elementIds.filter(id => nodeIds.has(id))
-    if (present.length < 2) continue
-    const groupParentId = `__group_${group.id}`
-    g.setNode(groupParentId, {})
-    for (const id of present) parentByChild.set(id, groupParentId)
-    // Nest fully-internal groups inside the matching boundary parent.
-    const boundaryParentId = boundaryParentByChild.get(present[0])
-    if (boundaryParentId && present.every(id => boundaryParentByChild.get(id) === boundaryParentId)) {
-      g.setParent(groupParentId, boundaryParentId)
-    }
-  }
-
   for (const node of nodes) {
-    const size = layoutSize(node)
-    sizeById.set(node.id, size)
-    g.setNode(node.id, size)
-    const groupParentId = parentByChild.get(node.id)
-    if (groupParentId) {
-      g.setParent(node.id, groupParentId)
-    } else {
-      const boundaryParentId = boundaryParentByChild.get(node.id)
-      if (boundaryParentId) {
-        // Ungrouped internal node → child of its boundary
-        g.setParent(node.id, boundaryParentId)
-      }
-    }
+    g.setNode(node.id, sizeById.get(node.id))
+    const owner = tree.ownerOf.get(node.id)
+    if (owner) g.setParent(node.id, compoundId(owner))
   }
-  for (const edge of edges) {
+  const layoutEdges = edges.filter((edge) => nodeIds.has(edge.source) && nodeIds.has(edge.target))
+  for (const edge of layoutEdges) {
     g.setEdge(edge.source, edge.target)
   }
 
   dagre.layout(g)
 
-  const dagreTopLeft = (id: string): { x: number; y: number } | null => {
+  const proposed = (id: string): Point => {
     const pos = g.node(id)
-    if (!pos) return null
-    const size = sizeById.get(id) ?? { width: DEFAULT_NODE_WIDTH, height: DEFAULT_NODE_HEIGHT }
+    const size = sizeById.get(id)!
     return { x: pos.x - size.width / 2, y: pos.y - size.height / 2 }
   }
 
-  // Connected components over the element graph. Stitching decisions are made
-  // per component: dagre's relative placement is meaningful between any two
-  // nodes connected by *some* path, not only direct neighbors of a frozen
-  // node — judging each node by its direct edges would dump everything two or
-  // more hops from a locked node into the parking row below.
-  const adjacency = new Map<string, string[]>()
-  for (const edge of edges) {
-    if (!nodeIds.has(edge.source) || !nodeIds.has(edge.target)) continue
-    const forward = adjacency.get(edge.source) ?? []
-    forward.push(edge.target)
-    adjacency.set(edge.source, forward)
-    const backward = adjacency.get(edge.target) ?? []
-    backward.push(edge.source)
-    adjacency.set(edge.target, backward)
-  }
-  const componentOf = new Map<string, number>()
-  let componentCount = 0
+  const placed = new Map<string, Point>()
   for (const node of nodes) {
-    if (componentOf.has(node.id)) continue
-    const stack = [node.id]
-    componentOf.set(node.id, componentCount)
-    while (stack.length > 0) {
-      const id = stack.pop()!
-      for (const neighbor of adjacency.get(id) ?? []) {
-        if (componentOf.has(neighbor)) continue
-        componentOf.set(neighbor, componentCount)
-        stack.push(neighbor)
-      }
-    }
-    componentCount++
+    if (frozenIds.has(node.id)) placed.set(node.id, node.position)
+  }
+  if (placed.size === 0) {
+    const laidOut = nodes.map((node) => ({ ...node, position: proposed(node.id) }))
+    return separateClusters(laidOut, sizeById, frozenIds, tree)
   }
 
-  // Per-component translation from dagre's frame onto the canvas frame.
-  // Components holding frozen nodes average the (saved - dagre) offset over
-  // them, splitting the error between multiple anchors instead of placing
-  // everything relative to whichever frozen node happens to come first.
-  const savedById = new Map<string, { x: number; y: number }>()
-  for (const e of view.elements) {
-    if (e.x !== undefined && e.y !== undefined) savedById.set(e.id, { x: e.x, y: e.y })
-  }
-  const offsetByComponent = new Map<number, { x: number; y: number }>()
-  const offsetSums = new Map<number, { x: number; y: number; count: number }>()
-  for (const node of nodes) {
-    if (!frozenIds.has(node.id)) continue
-    const saved = savedById.get(node.id)
-    const dagrePos = dagreTopLeft(node.id)
-    if (!saved || !dagrePos) continue
-    const component = componentOf.get(node.id)!
-    const sum = offsetSums.get(component) ?? { x: 0, y: 0, count: 0 }
-    sum.x += saved.x - dagrePos.x
-    sum.y += saved.y - dagrePos.y
-    sum.count++
-    offsetSums.set(component, sum)
-  }
-  for (const [component, sum] of offsetSums) {
-    offsetByComponent.set(component, { x: sum.x / sum.count, y: sum.y / sum.count })
-  }
-
-  // Bbox of frozen nodes' saved positions. Components with no frozen member
-  // get parked just below this box rather than wherever dagre dumped them as
-  // a separate component (which is typically far off to the side, the symptom
-  // users see when adding a freshly-created person/system with no edges yet).
-  let bboxMinX = Infinity, bboxMaxY = -Infinity
-  if (frozenIds.size > 0) {
-    for (const e of view.elements) {
-      if (e.x === undefined || e.y === undefined) continue
-      const size = sizeById.get(e.id) ?? { width: DEFAULT_NODE_WIDTH, height: DEFAULT_NODE_HEIGHT }
-      bboxMinX = Math.min(bboxMinX, e.x)
-      bboxMaxY = Math.max(bboxMaxY, e.y + size.height)
-    }
-  }
-  if (isFinite(bboxMinX)) {
-    // Park unanchored components in a row below the frozen bbox, keeping each
-    // component's internal dagre layout intact.
-    let parkCursorX = bboxMinX
-    for (let component = 0; component < componentCount; component++) {
-      if (offsetByComponent.has(component)) continue
-      let minX = Infinity, minY = Infinity, maxX = -Infinity
-      for (const node of nodes) {
-        if (componentOf.get(node.id) !== component) continue
-        const topLeft = dagreTopLeft(node.id)
-        if (!topLeft) continue
-        const size = sizeById.get(node.id) ?? { width: DEFAULT_NODE_WIDTH, height: DEFAULT_NODE_HEIGHT }
-        minX = Math.min(minX, topLeft.x)
-        minY = Math.min(minY, topLeft.y)
-        maxX = Math.max(maxX, topLeft.x + size.width)
-      }
-      if (!isFinite(minX)) continue
-      offsetByComponent.set(component, { x: parkCursorX - minX, y: bboxMaxY + 120 - minY })
-      parkCursorX += (maxX - minX) + 120
-    }
-  }
-
-  const laidOutNodes = nodes.map((node) => {
-    if (frozenIds.has(node.id)) return node
-    const topLeft = dagreTopLeft(node.id)
-    if (!topLeft) return node
-    const offset = offsetByComponent.get(componentOf.get(node.id)!) ?? { x: 0, y: 0 }
-    return { ...node, position: { x: topLeft.x + offset.x, y: topLeft.y + offset.y } }
-  })
-
-  return separateOverlayClusters(laidOutNodes, sizeById, frozenIds, groups, activeBoundaryClusters)
+  const positions = placeUnpositioned(nodes, layoutEdges, proposed, placed, sizeById, tree, direction)
+  const laidOut = nodes.map((node) => (
+    frozenIds.has(node.id) ? node : { ...node, position: positions.get(node.id)! }
+  ))
+  return separateClusters(laidOut, sizeById, frozenIds, tree)
 }
