@@ -1643,11 +1643,37 @@ class SerializerContext {
         }
         for (const pair of excludedPairs) this.emit(`exclude "${pair}"`)
 
+        this.serializeAnimation(view, hasWildcard)
+
         // Auto layout
         if (view.autoLayout) {
             this.serializeAutoLayout(view.autoLayout)
         }
 
+        this.depth--
+        this.emit('}')
+    }
+
+    /** The view's `animation` block. A step names only elements the view
+     *  still shows (any known element in a wildcard view), each at most once
+     *  as Structurizr requires; a step left empty is dropped (TEA-411). */
+    private serializeAnimation(view: View, hasWildcard: boolean): void {
+        if (!view.animation) return
+        const shown = new Set(view.elements.map(e => e.id))
+        const seen = new Set<string>()
+        const steps: string[][] = []
+        for (const step of view.animation) {
+            const kept = step.filter(id => {
+                if (seen.has(id) || !this.idToVar.has(id) || !(hasWildcard || shown.has(id))) return false
+                seen.add(id)
+                return true
+            })
+            if (kept.length > 0) steps.push(kept)
+        }
+        if (steps.length === 0) return
+        this.emit('animation {')
+        this.depth++
+        for (const step of steps) this.emit(step.map(id => this.idToVar.get(id)!).join(' '))
         this.depth--
         this.emit('}')
     }

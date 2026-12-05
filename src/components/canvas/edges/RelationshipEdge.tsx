@@ -15,6 +15,7 @@ import { markerIdSuffix } from './edgeMarkers'
 import { useWorkspaceStore } from '@/store/workspace'
 import { findPerspective, perspectiveBadgeText, perspectiveColor } from '@/lib/perspectives'
 import { statusColor } from '@/lib/elementStatus'
+import { relationshipCssOpacity } from '@/lib/relationshipStyles'
 import type { PlaybackElementState } from '@/lib/flowPlayback'
 import { CornerUpLeft } from 'lucide-react'
 
@@ -24,6 +25,8 @@ interface RelationshipEdgeData {
   semanticZIndex?: number
   semanticAlpha?: number
   relationship: Relationship
+  /** The resolved style: tag cascade plus lifecycle/interaction defaults
+   *  (resolveRelationshipStyle). Selection and playback draw on top. */
   relationshipStyle?: RelationshipStyle
   /** Dynamic views: the ordered interaction sequence label ("1", "2", …). */
   order?: string
@@ -33,6 +36,9 @@ interface RelationshipEdgeData {
   highlighted?: boolean
   /** Dynamic view Flow Playback state when playback is active. */
   playbackState?: PlaybackElementState
+  /** Static-view build-up: the step being shown completes this arrow, so its
+   *  label fades in with it (TEA-412). */
+  buildUpNew?: boolean
   /** Dynamic views: a response step travelling back over a relationship. It
    *  gets its own curved lane, a dotted line and an open arrowhead so it never
    *  sits on top of the request it answers. */
@@ -83,7 +89,6 @@ function RelationshipEdge({
   // Dynamic-view steps may override the model relationship's description.
   const effectiveDescription = data?.stepDescription ?? relationship?.description
   const emphasized = !!selected
-  const isAsync = relationship?.interactionStyle === 'Asynchronous'
   const lineStyle = relationship?.lineStyle
   const status = relationship?.status
   const statusTint = status ? statusColor(status) : undefined
@@ -146,13 +151,17 @@ function RelationshipEdge({
   const markerSuffix = markerIdSuffix(id)
   const arrowId = `c4-arrow-${markerSuffix}`
   const dotId = `c4-dot-${markerSuffix}`
-  const strokeWidth = (isPlaybackActive ? Math.max(2.6, (relStyle?.thickness ?? 1.5) + 1) : emphasized ? 2 : (relStyle?.thickness ?? 1.5)) * semanticScale
-  const isDashed = isAsync || (relStyle?.dashed ?? (status === 'Planned'))
-  const statusOpacity = relStyle?.opacity !== undefined
-    ? 1
-    : status === 'Removed' ? 0.55
-    : status === 'Deprecated' ? 0.78
-    : 1
+  const baseThickness = relStyle?.thickness !== undefined && Number.isFinite(relStyle.thickness) && relStyle.thickness > 0
+    ? relStyle.thickness
+    : 1.5
+  const strokeWidth = (isPlaybackActive ? Math.max(2.6, baseThickness + 1) : emphasized ? 2 : baseThickness) * semanticScale
+  // Dash and opacity come resolved from the style cascade, which already
+  // folds in lifecycle status and interaction style (resolveRelationshipStyle).
+  // Selection, playback and the highlighter recolour the line on top.
+  const isDashed = relStyle?.dashed === true
+  const labelFontSize = relStyle?.fontSize !== undefined && Number.isFinite(relStyle.fontSize) && relStyle.fontSize > 0
+    ? relStyle.fontSize
+    : undefined
   const openArrowId = `c4-open-arrow-${markerSuffix}`
   const lane = playbackState ? data?.lane : undefined
   const orderChipText = order ? (isPlaybackVisited ? '\u2713' : `${order}${lane ?? ''}`) : undefined
@@ -273,7 +282,7 @@ function RelationshipEdge({
             : isDashed ? `${6 * semanticScale} ${4 * semanticScale}` : undefined,
           strokeLinecap: isResponse ? 'round' : undefined,
           ...edgeStyle,
-          opacity: Number(edgeStyle?.opacity ?? relStyle?.opacity ?? 1) * statusOpacity * (data?.semanticAlpha ?? 1),
+          opacity: Number(edgeStyle?.opacity ?? 1) * relationshipCssOpacity(relStyle) * (data?.semanticAlpha ?? 1),
         }}
         markerStart={isResponse ? undefined : `url(#${dotId})`}
         markerEnd={`url(#${isResponse ? openArrowId : arrowId})`}
@@ -315,6 +324,7 @@ function RelationshipEdge({
             data-relationship-technology={relationship?.technology ?? ''}
             data-relationship-status={status ?? undefined}
             data-playback-state={playbackState}
+            data-build-new={data?.buildUpNew ? '' : undefined}
             style={{
               position: 'absolute',
               transform: `translate(-50%, -50%) translate(${labelX}px, ${labelY}px) scale(${semanticScale})`,
@@ -355,7 +365,9 @@ function RelationshipEdge({
                     className="text-[11px]"
                     title={labelDensity === 'compact' ? relationship?.description : undefined}
                     style={{
-                      color: 'var(--canvas-label-color, var(--color-text-secondary))',
+                      // Structurizr colours the description with the line.
+                      color: relStyle?.color ?? 'var(--canvas-label-color, var(--color-text-secondary))',
+                      ...(labelFontSize !== undefined && { fontSize: labelFontSize }),
                       overflowWrap: 'anywhere',
                       wordBreak: 'break-word',
                       maxWidth: '100%',

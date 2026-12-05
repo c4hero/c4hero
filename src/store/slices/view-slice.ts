@@ -1,6 +1,6 @@
 import { zoomLayoutOwner, zoomElements } from '@/lib/zoom/editing'
 import type { StateCreator } from 'zustand'
-import { current } from 'immer'
+import { current, original } from 'immer'
 import type { WorkspaceState } from '../workspace-types'
 import type { View } from '@/types/model'
 import { nanoid, pushUndoSnapshot } from '../internals'
@@ -12,6 +12,9 @@ import {
 import { viewExpressionsExclude } from '@/lib/dsl/wildcard'
 import { getFirstViewKey, getFocalScopeId } from '../workspace-selectors'
 import { getActiveCamera } from '@/lib/activeCamera'
+import { isReadOnlySource } from '@/lib/includeWriteback'
+import { announce } from '@/lib/announce'
+import { starterAnimationSteps } from '@/lib/buildUpPlayback'
 import { defaultViewTitle, uniqueViewTitle } from '../workspace-helpers'
 
 /** View management: create / delete / rename / duplicate views, plus the
@@ -22,7 +25,7 @@ export type ViewSlice = Pick<WorkspaceState,
   | 'addView' | 'deleteView' | 'pruneOrphanedViewLayout' | 'renameView' | 'duplicateView'
   | 'toggleElementInView' | 'removeElementsFromView' | 'removeRelationshipFromView' | 'restoreRelationshipToView' | 'setLayoutDirection' | 'resetAndRelayout'
   | 'updateNodePosition' | 'updateNodePositions' | 'syncAutoLayoutPositions'
-  | 'setElementsLocked' | 'unlockAllInView' | 'setViewLocked'
+  | 'setElementsLocked' | 'unlockAllInView' | 'setViewLocked' | 'addStarterAnimation'
   | 'layoutVersion'
 >
 
@@ -198,9 +201,14 @@ export const createViewSlice: StateCreator<
 
   syncAutoLayoutPositions: (viewKey, updates) => set((s) => {
     if (!s.workspace || updates.size === 0) return
+    // Positions computed on open are derived, not an edit: they are recomputed
+    // identically next open, so an untouched workspace stays untouched and the
+    // loaded reference follows it (TEA-355).
+    const pristine = !!s.loadedWorkspaceRef && original(s.workspace) === original(s.loadedWorkspaceRef)
     for (const key of VIEW_ARRAY_KEYS) {
       const view = (s.workspace.views[key] ?? []).find(v => v.key === viewKey)
       if (!view) continue
+      if (pristine) s.loadedWorkspaceRef = s.workspace
       for (const el of view.elements) {
         // Only fill in missing positions; never override saved ones (those
         // came from a drag, a load, or a prior sync).
@@ -457,6 +465,22 @@ export const createViewSlice: StateCreator<
     view.locked = locked || undefined
     if (view.zoomLayout) view.zoomLayout.locked = locked || undefined
   }),
+
+  addStarterAnimation: (viewKey) => {
+    let added = false
+    set((s) => {
+      if (!s.workspace) return
+      const view = findViewHelper(s.workspace, viewKey)
+      if (!view || view.type === 'dynamic' || (view.animation?.length ?? 0) > 0) return
+      if (isReadOnlySource(s.workspace, view.sourcePath)) { announce(`${view.title ?? view.key} is defined in a read-only file`); return }
+      const steps = starterAnimationSteps(s.workspace, view)
+      if (steps.length < 2) return
+      pushUndoSnapshot(s)
+      view.animation = steps
+      added = true
+    })
+    return added
+  },
 
   unlockAllInView: (viewKey) => set((s) => {
     if (!s.workspace) return

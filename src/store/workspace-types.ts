@@ -150,7 +150,15 @@ export interface WorkspaceState extends UndoState {
   revalidateScope: () => void
 
   // Workspace lifecycle
-  loadWorkspace: (workspace: Workspace) => void
+  /** The workspace object most recently set by loadWorkspace or
+   *  reloadWorkspaceFromDisk. While `workspace` is still this exact reference
+   *  nothing has edited it, so autosave must not rewrite the DSL file (TEA-355). */
+  loadedWorkspaceRef: Workspace | null
+  /** `fromDisk` marks a workspace just parsed from the file it is linked to:
+   *  only then is it "untouched", so autosave leaves the files alone. Every
+   *  other source (templates, AI output, crash recovery, imports) is not on
+   *  disk yet and keeps being written (TEA-355). */
+  loadWorkspace: (workspace: Workspace, options?: { fromDisk?: boolean }) => void
   /** Swap in a workspace re-read from disk (watch mode). Unlike loadWorkspace
    *  this keeps the active view when its key survives (else the nearest view
    *  of the same type, else the first), prunes view history, re-selects the
@@ -309,6 +317,11 @@ export interface WorkspaceState extends UndoState {
   /** Lock or unlock a whole view's layout: Auto-arrange and direction changes
    *  become no-ops and nothing can be dragged. Element locks are unaffected. */
   setViewLocked: (viewKey: string, locked: boolean) => void
+  /** Give a static or deployment view without `animation` steps a starter
+   *  set (people, the view's subject, its data stores, the rest), so it can
+   *  be built up. One undo step. Returns false when nothing was added: the
+   *  view already has steps, is read-only, or has too few elements (TEA-412). */
+  addStarterAnimation: (viewKey: string) => boolean
 
   // Layout epoch — increments on explicit relayout/direction change so Canvas can refit
   layoutVersion: number
@@ -331,6 +344,9 @@ export interface WorkspaceState extends UndoState {
   dismissClearedHighlightFiltersHint: () => void
   updateElementStyle: (style: import('@/types/model').ElementStyle) => void
   removeElementStyle: (tag: string) => void
+  /** Find-or-create the relationship style for `style.tag` and merge in the patch. */
+  updateRelationshipStyle: (style: import('@/types/model').RelationshipStyle) => void
+  removeRelationshipStyle: (tag: string) => void
   renameTag: (oldTag: string, newTag: string) => void
   removeTagGlobal: (tag: string) => void
   toggleMinimap: () => void

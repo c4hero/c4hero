@@ -97,6 +97,61 @@ describe('buildNodes theme styles', () => {
     expect(style.background).toBe('#441155')
     expect(style.stroke).toBe('#dd77ff')
   })
+  it('keeps a custom stroke and the non-color props whichever theme is active (TEA-254)', () => {
+    const custom: ElementStyle = { tag: 'VIP', stroke: '#ff00aa', strokeWidth: 5, border: 'Dotted', fontSize: 18, icon: 'data:image/png;base64,AAAA' }
+    for (const theme of [THEMES.structurizr, THEMES.light, THEMES.whiteboard]) {
+      expect(renderedStyle([custom], theme, ['Element', 'Person', 'VIP'])).toMatchObject({
+        stroke: '#ff00aa', strokeWidth: 5, border: 'Dotted', fontSize: 18, icon: 'data:image/png;base64,AAAA',
+      })
+    }
+  })
+
+  it('keeps non-color props on a built-in style whose colors the theme manages', () => {
+    const style = renderedStyle([{ ...personStyle(THEMES.readability), border: 'Dashed', fontSize: 20, icon: 'data:image/png;base64,AAAA' }], THEMES.light)
+    expect(style.background).toBe(personStyle(THEMES.light).background)
+    expect(style).toMatchObject({ border: 'Dashed', fontSize: 20, icon: 'data:image/png;base64,AAAA' })
+  })
+})
+
+describe('buildEdges relationship styles (TEA-254)', () => {
+  const dsl = `workspace {
+    model {
+      u = person "User"
+      s = softwareSystem "System"
+      p = softwareSystem "Partner"
+      u -> s "Uses" {
+        tags "Async"
+      }
+      s -> p "Plans to call" {
+        properties {
+          "c4hero.status" "Planned"
+        }
+      }
+    }
+    views {
+      systemLandscape "L" {
+        include *
+      }
+      styles {
+        relationship "Async" {
+          color #ff0000
+          thickness 4
+        }
+        relationship "Relationship" {
+          color #707070
+          dashed false
+        }
+      }
+    }
+  }`
+
+  it('passes each edge its resolved style: base, then lifecycle default, then own tags', () => {
+    const ws = parsed(dsl)
+    const edges = viewEdges(ws, 'L')
+    const styleOf = (description: string) => (edges.find((e) => (e.data as { relationship: Relationship }).relationship.description === description)!.data as { relationshipStyle?: RelationshipStyle }).relationshipStyle
+    expect(styleOf('Uses')).toMatchObject({ color: '#ff0000', thickness: 4, dashed: false })
+    expect(styleOf('Plans to call')).toMatchObject({ color: '#707070', dashed: true })
+  })
 })
 
 /** Hub system with `callerCount` systems wired into it from the left, so every

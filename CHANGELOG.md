@@ -28,6 +28,44 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
   hidden and `.gitignore`d folders, caps depth, entries and bytes, and reports
   what it scanned and skipped. Needs folder access (Chromium browsers);
   elsewhere it explains why (TEA-165).
+
+- **Style editor for relationships and every element style property.** The
+  Manage tags dialog now has two tabs. *Relationship styles* lists the built-in
+  `Relationship` tag and every relationship tag, with colour, thickness, a
+  dashed/solid line choice, label font size and opacity, and a line sample per
+  row. *Element styles* gains a per-row "More" section for stroke colour, stroke
+  width, font size and icon (an image URL kept for Structurizr, or a small image
+  file up to 64 KB embedded in the DSL). Everything you set renders on the
+  canvas: edges take their colour, thickness, dash and opacity and colour their
+  label to match; nodes take border style, stroke and stroke width, and an
+  embedded style icon sits in the icon slot. The interactive HTML export draws
+  the relationship styles, node stroke and stroke width, and the style icon. One
+  rule decides which icon a node shows: an element's own `c4hero.icon` choice,
+  then its tag style icon, then the technology logo. Relationship lines resolve
+  in one order too: the `Relationship` base style, then the relationship's
+  lifecycle status and interaction style, then its own tags, so a global
+  `dashed false` no longer hides a Planned dash while a style on the
+  relationship's own tag still can. Styles stay tag-scoped Structurizr `styles`
+  blocks and round-trip unchanged. Relationship opacity is now read as
+  Structurizr's 0-100 scale on the canvas (TEA-254).
+
+### Fixed
+
+- **Opening a workspace no longer rewrites its DSL file.** Loading a workspace,
+  or reloading it after the file changed on disk, used to trigger an autosave
+  that wrote the freshly parsed model back over the source, normalising any
+  hand-written formatting. Until you edit, the DSL file (and any `!include`d
+  fragments) is now left untouched, bytes and modification time. A node drag or
+  model edit, even one made within a second of opening, is still saved, and
+  crash recovery still updates. Opening also no longer creates a missing
+  `.c4hero.json` layout sidecar, or rewrites an existing one: c4hero only writes
+  after you change something, and the sidecar appears on your first edit or node
+  move (TEA-355).
+
+## [0.10.0] - 2026-12-04
+
+### Added
+
 - **Interactive Flow Playback and visual parallel-step editing on dynamic views.**
   Step through any dynamic view one interaction at a time directly on the
   canvas (including in presentation mode): launch playback from the tool rail,
@@ -65,6 +103,38 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
   and highlights matching relationships too. Interactive HTML exports show
   relationship status indicators, inspectable edge details, and status
   filtering; OKF bundles include a `Status` column in relationship tables (TEA-410).
+- **Structurizr animations play on static views as a build-up.** A landscape,
+  context, container, component or deployment view with `animation` steps gets
+  a **Build up view** button in the tool rail and grows one step at a time in
+  the playback bar, tagged **Build-up**: each step adds the elements it names,
+  which pop in ringed in the current step's colour, the relationships they
+  complete fade in once both of their ends are shown, nothing is dimmed, and
+  the caption says what the step adds ("Adds API Application, Database"). What
+  each step shows matches Structurizr's own export. Elements no step names
+  appear in a final step, as Structurizr shows them only once its animation
+  ends; a boundary appears with its first member, and a deployment node with
+  the first instance it holds. Autoplay, speed, loop, the step track, keyboard
+  shortcuts and the phone bottom sheet work as they do for flows, a build-up
+  keeps playing when you switch to presentation mode, starting one from Zoom
+  switches to the Diagram, Done or `Esc` shows the full diagram again, and the
+  offline HTML export plays the steps too. Every static view shows the button: on a view
+  without steps it offers starter steps (people, then what the view is about,
+  then its data stores, then everything else), lists them, and writes them to
+  the view's DSL as an `animation` block you can change. The command palette
+  has the same action, and the Microservices template's container view ships
+  with steps (TEA-412).
+
+### Fixed
+
+- **Saving no longer deletes a view's `animation` block.** The steps of an
+  `animation { ... }` block on a landscape, context, container, component, or
+  deployment view are now kept and written back in the same order. An element
+  that is deleted or removed from the view drops out of its step, and a step
+  left empty is dropped, so the saved file stays valid in Structurizr
+  (TEA-411).
+- **Escape closes the Auto-arrange menu and nothing else.** With the tool
+  rail's Auto-arrange menu open, Escape also went back to the previous view,
+  or cleared the selection. It now only closes the menu (TEA-412).
 
 ## [0.9.0] - 2026-12-02
 
@@ -729,6 +799,7 @@ Initial public release. c4hero is a local-first browser-based visual editor for 
 - Canvas interactions no longer trigger browser-back navigation on Backspace in non-text contexts.
 - Boundary-node E2E selectors now match the per-scope ID format.
 
+[0.10.0]: https://github.com/c4hero/c4hero/releases/tag/v0.10.0
 [0.9.0]: https://github.com/c4hero/c4hero/releases/tag/v0.9.0
 [0.8.0]: https://github.com/c4hero/c4hero/releases/tag/v0.8.0
 [0.7.0]: https://github.com/c4hero/c4hero/releases/tag/v0.7.0
