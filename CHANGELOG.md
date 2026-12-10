@@ -23,8 +23,9 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
   different edit had the same effect. c4hero now compares the diagram itself
   with what was last saved, so the save dot, the "changed on disk" prompt, and
   the replace warnings in Import and the AI chat all stay right however long
-  you work. Text you are still typing in the Inspector counts as unsaved too
-  (TEA-362).
+  you work. Text you are still typing in the Inspector counts as unsaved too,
+  and saving with Ctrl/Cmd+S or the command palette now turns the save dot
+  green straight away, as the Save button does (TEA-362).
 
 ## [0.11.0] - 2026-12-05
 
