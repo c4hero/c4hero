@@ -81,6 +81,12 @@ test.describe('Open a built-in example from a link (TEA-421)', () => {
     await page.goto('/?example=event-driven&view=Containers&zoom=1')
     await expect(page.locator('.react-flow__node').first()).toBeVisible({ timeout: 10000 })
     expect(await store(page)).toMatchObject({ name: 'Event-Driven Architecture', view: 'Containers', mode: 'zoom' })
+    // Nothing drew the diagram first, so the link frames the model itself.
+    const viewport = page.viewportSize()!
+    await expect.poll(async () => {
+      const boxes = await page.locator('.react-flow__node').evaluateAll((nodes) => nodes.map((n) => n.getBoundingClientRect().toJSON()))
+      return boxes.length > 0 && boxes.every((b) => b.left >= 0 && b.top >= 0 && b.right <= viewport.width && b.bottom <= viewport.height)
+    }, { timeout: 5000 }).toBe(true)
   })
 
   test('ignores zoom=1 on a view where Zoom does not apply', async ({ page }) => {

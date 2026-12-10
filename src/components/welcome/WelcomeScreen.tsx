@@ -31,7 +31,7 @@ import {
   NewCollectionDialog,
   ExampleLinkDialog,
 } from './WelcomeDialogs'
-import { hasExampleLink, parseExampleLink, resolveExampleView, isUntouchedExample, type ExampleLink } from './exampleLink'
+import { hasExampleLink, parseExampleLink, resolveExampleView, isUntouchedExample, fitZoomWhenReady, type ExampleLink } from './exampleLink'
 import type { FolderWorkspace } from './WelcomeLeaves'
 import StartupView from './StartupView'
 import CollectionView from './CollectionView'
@@ -492,7 +492,10 @@ export default function WelcomeScreen({ initialView }: { initialView?: 'startup'
     store.setActiveWorkspaceFilename(null)
     const viewKey = link ? resolveExampleView(ws, link.view) : null
     if (viewKey) store.setActiveView(viewKey)
-    if (link?.zoom) store.setRendererMode('zoom')
+    if (link?.zoom) {
+      store.setRendererMode('zoom')
+      fitZoomWhenReady()
+    }
   }
 
 	async function handleImportJSON(e: React.ChangeEvent<HTMLInputElement>) {

@@ -5,7 +5,8 @@
 // monolith, event-driven.
 
 import { TEMPLATES, type TemplateCard } from './templateCatalog'
-import { allViewsOf } from '@/store/workspace'
+import { allViewsOf, useWorkspaceStore } from '@/store/workspace'
+import { getActiveCamera } from '@/lib/activeCamera'
 import type { Workspace } from '@/types/model'
 
 export type ExampleLink = {
@@ -61,4 +62,22 @@ function canonicalModel(ws: Workspace): string {
     if (!value || typeof value !== 'object' || Array.isArray(value)) return value
     return Object.fromEntries(Object.entries(value).sort(([a], [b]) => a.localeCompare(b)))
   })
+}
+
+/** Zoom reveals from the viewport the diagram left, and a link turns it on
+ *  before the diagram ever drew, so nothing has framed the model. Fit it once
+ *  the Zoom camera is up. Gives up after about five seconds, or if Zoom is
+ *  turned off first. */
+export function fitZoomWhenReady(): void {
+  let tries = 50
+  const timer = setInterval(() => {
+    if (--tries < 0 || useWorkspaceStore.getState().rendererMode !== 'zoom') {
+      clearInterval(timer)
+      return
+    }
+    const camera = getActiveCamera()
+    if (!camera || !globalThis.document?.querySelector('.react-flow__node')) return
+    clearInterval(timer)
+    camera.fit()
+  }, 100)
 }
