@@ -447,3 +447,55 @@ export function NewCollectionDialog({
     </div>
   )
 }
+
+// ─── Example Link Dialog ────────────────────────────────────────────────────
+
+/** Asked before a "Try it" link (TEA-421) opens an example over a diagram this
+ *  browser still keeps for crash recovery, which may hold unsaved changes. */
+export function ExampleLinkDialog({
+  exampleLabel,
+  keptName,
+  onOpen,
+  onCancel,
+}: {
+  exampleLabel: string
+  keptName: string
+  onOpen: () => void
+  onCancel: () => void
+}) {
+  useEscapeKey(true, onCancel)
+  return (
+    <div
+      style={{ position: 'fixed', inset: 0, zIndex: 1000, background: 'rgba(0,0,0,0.65)', display: 'flex', alignItems: 'center', justifyContent: 'center' }}
+      onClick={onCancel}
+    >
+      <div
+        role="dialog"
+        aria-modal="true"
+        aria-labelledby="example-link-title"
+        aria-describedby="example-link-text"
+        style={{ width: 380, maxWidth: 'calc(100vw - 32px)', borderRadius: 16, background: 'var(--color-bg-panel,#0f1923)', border: '1px solid var(--color-border)', padding: '28px 28px 24px', display: 'flex', flexDirection: 'column', gap: 20, boxShadow: '0 24px 64px rgba(0,0,0,0.5)' }}
+        onClick={e => e.stopPropagation()}
+      >
+        <div style={{ display: 'flex', flexDirection: 'column', gap: 6 }}>
+          <span id="example-link-title" style={{ fontSize: 16, fontWeight: 700, color: 'var(--color-text-primary)' }}>
+            Open the {exampleLabel} example?
+          </span>
+          <span id="example-link-text" style={{ fontSize: 13, color: 'var(--color-text-muted)', lineHeight: 1.5 }}>
+            This browser still keeps a copy of “{keptName}”, the last diagram you opened here. If it has changes you haven’t saved to a file, opening the example replaces them.
+          </span>
+        </div>
+        <div style={{ display: 'flex', justifyContent: 'flex-end', gap: 8 }}>
+          <button className="btn-surface" onClick={onCancel} style={{ padding: '8px 18px' }}>Not now</button>
+          <button
+            onClick={onOpen}
+            autoFocus
+            style={{ padding: '8px 20px', borderRadius: 10, fontSize: 13, fontWeight: 600, background: 'var(--color-accent)', color: '#0d1117', border: 'none', cursor: 'pointer' }}
+          >
+            Open example
+          </button>
+        </div>
+      </div>
+    </div>
+  )
+}

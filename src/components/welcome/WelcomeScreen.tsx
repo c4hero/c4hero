@@ -3,7 +3,7 @@ import { useNavigate, useLocation, useParams } from 'react-router-dom'
 import { useWorkspaceStore } from '@/store/workspace'
 import type { WorkspaceScope } from '@/types/model'
 import { createBigBankSample, createBlankWorkspace } from '@/lib/templates'
-import { openDSLFile, hasFileSystemAccess, isWorkspaceShape, readTextFileWithLimit } from '@/lib/fileIO'
+import { openDSLFile, hasFileSystemAccess, isWorkspaceShape, readTextFileWithLimit, loadFromLocalStorage } from '@/lib/fileIO'
 import { createLogger } from '@/lib/logger'
 import {
   openFolder,
@@ -29,7 +29,9 @@ import {
   TemplateDialog,
   DuplicateCollectionDialog,
   NewCollectionDialog,
+  ExampleLinkDialog,
 } from './WelcomeDialogs'
+import { hasExampleLink, parseExampleLink, resolveExampleView, isUntouchedExample, type ExampleLink } from './exampleLink'
 import type { FolderWorkspace } from './WelcomeLeaves'
 import StartupView from './StartupView'
 import CollectionView from './CollectionView'
@@ -58,6 +60,32 @@ export default function WelcomeScreen({ initialView }: { initialView?: 'startup'
       const dirHandle = getCurrentDirHandle()
       navigate(dirHandle ? `/collection/${dirHandle.name}` : '/collection', { replace: true })
     }
+  // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, [location.search])
+
+  // A "Try it" link: /?example=<name>[&view=<key>][&zoom=1] (TEA-421). It
+  // opens the example the way "Explore an example" does. Opening it moves to
+  // the canvas route with `replace`, so the query leaves the address bar and
+  // Back never returns to it; a reload then restores the visitor's copy
+  // instead of reopening the example over it. An unknown name drops the query
+  // and stays on the first run. A diagram kept for crash recovery that isn't
+  // an untouched example may hold unsaved work, so the link asks first.
+  const exampleLinkHandled = useRef(false)
+  const [pendingExample, setPendingExample] = useState<{ link: ExampleLink; keptName: string } | null>(null)
+  useEffect(() => {
+    if (initialView !== 'startup' || exampleLinkHandled.current || !hasExampleLink(location.search)) return
+    exampleLinkHandled.current = true
+    const link = parseExampleLink(location.search)
+    if (!link || useWorkspaceStore.getState().workspace) {
+      navigate('/', { replace: true })
+      return
+    }
+    const kept = loadFromLocalStorage()
+    if (kept && !isUntouchedExample(kept)) {
+      setPendingExample({ link, keptName: kept.name || 'Untitled' })
+      return
+    }
+    handleOpenTemplateInMemory(link.template, link)
   // eslint-disable-next-line react-hooks/exhaustive-deps
   }, [location.search])
 
@@ -452,12 +480,19 @@ export default function WelcomeScreen({ initialView }: { initialView?: 'startup'
     useWorkspaceStore.getState().setActiveWorkspaceFilename(filename)
   }
 
-  /** Opens a template unsaved, for someone with no collection yet. */
-  function handleOpenTemplateInMemory(name: string) {
+  /** Opens a template unsaved, for someone with no collection yet. A "Try it"
+   *  link may also name a view and turn Zoom on; a view the example lacks
+   *  keeps its default, and Zoom stays off on a view it can't run on. */
+  function handleOpenTemplateInMemory(name: string, link?: Pick<ExampleLink, 'view' | 'zoom'>) {
     const t = TEMPLATES.find((x) => x.name === name)
     if (!t) return
-    loadWorkspace(t.fn())
-    useWorkspaceStore.getState().setActiveWorkspaceFilename(null)
+    const ws = t.fn()
+    loadWorkspace(ws)
+    const store = useWorkspaceStore.getState()
+    store.setActiveWorkspaceFilename(null)
+    const viewKey = link ? resolveExampleView(ws, link.view) : null
+    if (viewKey) store.setActiveView(viewKey)
+    if (link?.zoom) store.setRendererMode('zoom')
   }
 
 	async function handleImportJSON(e: React.ChangeEvent<HTMLInputElement>) {
@@ -662,6 +697,21 @@ export default function WelcomeScreen({ initialView }: { initialView?: 'startup'
             }}
           />
         </Suspense>
+      )}
+      {pendingExample && (
+        <ExampleLinkDialog
+          exampleLabel={TEMPLATES.find((t) => t.name === pendingExample.link.template)?.label ?? 'example'}
+          keptName={pendingExample.keptName}
+          onOpen={() => {
+            const { link } = pendingExample
+            setPendingExample(null)
+            handleOpenTemplateInMemory(link.template, link)
+          }}
+          onCancel={() => {
+            setPendingExample(null)
+            navigate('/', { replace: true })
+          }}
+        />
       )}
       {showTemplates && (
         <TemplateDialog
