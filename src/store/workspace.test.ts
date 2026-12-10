@@ -3255,6 +3255,29 @@ describe('updateNodePosition and updateNodePositions', () => {
     expect(view.elements.find(e => e.id === 'api')).toMatchObject({ x: 100, y: 0 })
   })
 
+  it('moves do not push an earlier edit out of undo in a normal session (TEA-362)', () => {
+    useWorkspaceStore.getState().updateWorkspaceMeta({ name: 'Renamed first' })
+    // Well past the 25 steps the history used to keep.
+    const moves = 60
+    expect(moves).toBeLessThan(MAX_UNDO)
+    for (let i = 1; i <= moves; i++) useWorkspaceStore.getState().updateNodePosition('alice', i * 10, i * 5)
+    expect(useWorkspaceStore.getState().undoStack).toHaveLength(moves + 1)
+    for (let i = 0; i <= moves; i++) useWorkspaceStore.getState().undo()
+    expect(useWorkspaceStore.getState().workspace!.name).not.toBe('Renamed first')
+    expect(useWorkspaceStore.getState().canUndo()).toBe(false)
+  })
+
+  it('a Zoom layout change that also moves top-level cards is one undo step', () => {
+    useWorkspaceStore.getState().updateZoomLayout({ elements: { api: { x: 0.5, y: 0.5, pinned: true } } }, [{ id: 'alice', x: 42, y: 99 }])
+    const view = () => useWorkspaceStore.getState().workspace!.views.systemLandscapeViews[0]
+    expect(view().elements.find(e => e.id === 'alice')).toMatchObject({ x: 42, y: 99, pinned: true })
+    expect(view().zoomLayout?.elements?.api).toBeDefined()
+    expect(useWorkspaceStore.getState().undoStack).toHaveLength(1)
+    useWorkspaceStore.getState().undo()
+    expect(view().elements.find(e => e.id === 'alice')).toMatchObject({ x: 0, y: 0 })
+    expect(view().zoomLayout).toBeUndefined()
+  })
+
   it('records nothing when nothing moved, or only locked elements would', () => {
     useWorkspaceStore.getState().updateNodePositions([])
     useWorkspaceStore.getState().updateNodePosition('alice', 0, 0)
@@ -4101,20 +4124,6 @@ describe('revalidateScope', () => {
     useWorkspaceStore.setState({ workspace: null, scopeViolations: [{ type: 'error', message: 'old' }] })
     useWorkspaceStore.getState().revalidateScope()
     expect(useWorkspaceStore.getState().scopeViolations).toHaveLength(0)
-  })
-})
-
-// ─── setLastSavedUndoLength ───────────────────────────────────────────
-
-describe('setLastSavedUndoLength', () => {
-  beforeEach(() => {
-    useWorkspaceStore.getState().loadWorkspace(makeWorkspace())
-  })
-
-  it('loadWorkspace resets lastSavedUndoLength to 0', () => {
-    useWorkspaceStore.getState().setLastSavedUndoLength(7)
-    useWorkspaceStore.getState().loadWorkspace(makeWorkspace())
-    expect(useWorkspaceStore.getState().lastSavedUndoLength).toBe(0)
   })
 })
 

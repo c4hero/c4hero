@@ -1,5 +1,5 @@
 import { describe, it, expect, beforeEach } from 'vitest'
-import { useWorkspaceStore } from './workspace'
+import { useWorkspaceStore, hasUnsavedChanges } from './workspace'
 import { parseDSL } from '@/lib/dsl'
 
 const BASE_DSL = `workspace "Test" {
@@ -75,10 +75,11 @@ describe('reloadWorkspaceFromDisk', () => {
   it('clears undo history and marks the workspace clean', () => {
     store().updateWorkspaceMeta({ name: 'Renamed' })
     expect(store().undoStack.length).toBe(1)
+    expect(hasUnsavedChanges(store())).toBe(true)
     store().reloadWorkspaceFromDisk(parse(BASE_DSL))
     expect(store().undoStack).toEqual([])
     expect(store().redoStack).toEqual([])
-    expect(store().lastSavedUndoLength).toBe(0)
+    expect(hasUnsavedChanges(store())).toBe(false)
     expect(store().canUndo()).toBe(false)
   })
 

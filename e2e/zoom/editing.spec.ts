@@ -44,6 +44,14 @@ test('dragging a root edits the shared view coordinates as one undo step', async
   expect((await node.boundingBox())!.x).toBeCloseTo(moved.x, 1)
   // As on the ordinary canvas, a finished move is exactly one undo step.
   expect(await undoDepth()).toBe(depth + 1)
+
+  // Undo puts the card back, in Zoom and on the ordinary canvas.
+  await page.getByRole('button', { name: 'Zoom', exact: true }).click()
+  await page.keyboard.press('ControlOrMeta+z')
+  await expect.poll(async () => (await node.boundingBox())!.x).toBeCloseTo(before.x, 1)
+  expect(await undoDepth()).toBe(depth)
+  await page.getByRole('button', { name: 'Zoom', exact: true }).click()
+  await expect.poll(async () => (await node.boundingBox())!.x).toBeCloseTo(before.x, 1)
 })
 
 test('shared add tools and undo keep Zoom enabled', async ({ page }) => {

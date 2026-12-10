@@ -81,7 +81,7 @@ function carryOverViewLayout(prev: Workspace, next: Workspace): void {
  *  the active filename used by folder-mode persistence. The workspace
  *  reference itself lives here as the single source of truth. */
 export type LifecycleSlice = Pick<WorkspaceState,
-  | 'workspace' | 'loadedWorkspaceRef'
+  | 'workspace' | 'loadedWorkspaceRef' | 'savedWorkspaceRef' | 'markWorkspaceSaved'
   | 'loadWorkspace' | 'closeWorkspace' | 'updateWorkspaceMeta'
   | 'reloadWorkspaceFromDisk'
   | 'replaceWorkspaceFromDSL'
@@ -97,10 +97,21 @@ export const createLifecycleSlice: StateCreator<
 > = (set, get) => ({
   workspace: null,
   loadedWorkspaceRef: null,
+  savedWorkspaceRef: null,
   scopeViolations: [],
   activeWorkspaceFilename: null,
 
   setActiveWorkspaceFilename: (name) => set({ activeWorkspaceFilename: name }),
+
+  markWorkspaceSaved: (written) => {
+    // A write can finish after the workspace it wrote was replaced (another
+    // file opened, a reload from disk). It says nothing about the open one,
+    // which can never get back to that object: only what is open now, or what
+    // undo and redo can return to, counts.
+    const s = get()
+    if (written !== s.workspace && !s.undoStack.includes(written) && !s.redoStack.includes(written)) return
+    set({ savedWorkspaceRef: written })
+  },
 
   revalidateScope: () => set((s) => {
     s.scopeViolations = s.workspace ? validateScope(s.workspace) : []
@@ -114,6 +125,9 @@ export const createLifecycleSlice: StateCreator<
     set({
       workspace,
       loadedWorkspaceRef: options?.fromDisk ? workspace : null,
+      // A workspace that was just opened has no unsaved changes, whatever was
+      // open before and whatever that one's last save was.
+      savedWorkspaceRef: workspace,
       rendererMode: 'diagram',
       activeViewKey: firstView,
       viewHistory: [],
@@ -136,7 +150,6 @@ export const createLifecycleSlice: StateCreator<
       diskFileMissing: false,
       undoStack: [],
       redoStack: [],
-      lastSavedUndoLength: 0, // reset so the save indicator doesn't inherit a stale saved position
       // Clear view filters so they don't bleed from a previous workspace
       activeTagFilter: [],
       activeStatusFilter: [],
@@ -157,6 +170,7 @@ export const createLifecycleSlice: StateCreator<
 
       s.workspace = workspace
       s.loadedWorkspaceRef = workspace
+      s.savedWorkspaceRef = workspace
       // Keep the user's place: same key, else the nearest view of the same
       // type, else the first view — never dump them onto a random diagram.
       if (s.activeViewKey && findViewHelper(workspace, s.activeViewKey)) {
@@ -177,7 +191,6 @@ export const createLifecycleSlice: StateCreator<
       s.impactTargetIds = null
       s.undoStack = []
       s.redoStack = []
-      s.lastSavedUndoLength = 0
       s.diskConflict = null
       s.diskFileMissing = false
       s.scopeViolations = validateScope(workspace)
@@ -188,6 +201,7 @@ export const createLifecycleSlice: StateCreator<
     set({
       workspace: null,
       loadedWorkspaceRef: null,
+      savedWorkspaceRef: null,
       rendererMode: 'diagram',
       activeWorkspaceFilename: null,
       activeViewKey: null,

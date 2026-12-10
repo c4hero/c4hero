@@ -144,12 +144,11 @@ describe('a workspace that did not come from the linked file', () => {
 })
 
 describe('an edit right after loading is never swallowed', () => {
-  it('persists a node drag inside the debounce window (no undo entry is recorded)', async () => {
+  it('persists a node drag inside the debounce window', async () => {
     render(<Harness />)
     open()
     await advance(300)
     act(() => { useWorkspaceStore.getState().updateNodePosition(firstNodeId(), 1234, 5678) })
-    expect(useWorkspaceStore.getState().undoStack).toHaveLength(0)
     await settle()
     expect(rig.content['shop.c4hero.json']).toContain('1234')
     expect(rig.content['shop.c4hero.json']).toContain('5678')

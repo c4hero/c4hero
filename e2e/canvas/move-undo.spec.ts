@@ -56,7 +56,6 @@ async function centre(page: Page, selector: string) {
 }
 
 async function undo(page: Page) {
-  // Keyboard shortcuts are ignored while focus sits in a text field; click empty canvas first.
   await page.keyboard.press('ControlOrMeta+z')
   await page.waitForTimeout(150)
 }
@@ -126,6 +125,40 @@ test.describe('Undoing moves on the canvas', () => {
     const restored = await positions(page)
     expect(restored.api).toEqual(before.api)
     expect(restored.bff).toEqual(before.bff)
+  })
+
+  test('a scope boundary move is one undo step that restores every member', async ({ page }) => {
+    const before = await positions(page)
+    const depth = await undoDepth(page)
+    // The boundary moves by its label; its body is click-through.
+    const label = (await page.locator('.react-flow__node[data-id="__scope_boundary__shop"] .c4-overlay-drag-handle').boundingBox())!
+    await drag(page, { x: label.x + 12, y: label.y + label.height / 2 }, 80, 50)
+    const after = await positions(page)
+    for (const id of ['spa', 'bff', 'api', 'db']) expect(after[id].x).not.toBe(before[id].x)
+    expect(await undoDepth(page)).toBe(depth + 1)
+
+    await undo(page)
+    expect(await positions(page)).toEqual(before)
+  })
+
+  test('an align is one undo step', async ({ page }) => {
+    // Give the two cards different heights on the canvas first.
+    await drag(page, await centre(page, '.react-flow__node[data-id="api"] .c4-node'), 0, 90)
+    const before = await positions(page)
+    expect(before.api.y).not.toBe(before.db.y)
+    await page.locator('.react-flow__node[data-id="api"] .c4-node').click()
+    await page.locator('.react-flow__node[data-id="db"] .c4-node').click({ modifiers: ['ControlOrMeta'] })
+    await expect.poll(() => page.evaluate(() =>
+      [...(window as unknown as { __testStore(): WorkspaceState }).__testStore().selectedElementIds].sort())).toEqual(['api', 'db'])
+    const depth = await undoDepth(page)
+
+    await page.locator('button[title="Align elements"]').click()
+    await page.getByRole('button', { name: 'Align top' }).click()
+    await expect.poll(async () => { const p = await positions(page); return p.api.y === p.db.y }).toBe(true)
+    expect(await undoDepth(page)).toBe(depth + 1)
+
+    await undo(page)
+    expect(await positions(page)).toEqual(before)
   })
 
   test('a click without movement adds no undo step', async ({ page }) => {
