@@ -1,6 +1,6 @@
 import { useRef, useState } from 'react'
 import { Save } from 'lucide-react'
-import { useWorkspaceStore } from '@/store/workspace'
+import { useWorkspaceStore, hasUnsavedChanges } from '@/store/workspace'
 import { serializeRoot } from '@/lib/includeWriteback'
 import { saveDSLFile, hasFileSystemAccess } from '@/lib/fileIO'
 import { isWorkspaceLinked, writeLinkedWorkspace } from '@/lib/workspaceSave'
@@ -11,13 +11,10 @@ export default function SaveIndicator() {
   // primitives that change when save status actually changes. Keeps this
   // component out of the inspector-typing re-render fanout.
   const activeFilename = useWorkspaceStore((s) => s.activeWorkspaceFilename)
-  const currentUndoLength = useWorkspaceStore((s) => s.undoStack.length)
-  const isDirty = currentUndoLength > 0
-  const lastSavedUndoLength = useWorkspaceStore((s) => s.lastSavedUndoLength)
+  const isFileDirty = useWorkspaceStore(hasUnsavedChanges)
   const watchDisk = useWorkspaceStore((s) => s.watchDisk)
 
   const [saveStatus, setSaveStatus] = useState<'idle' | 'saving' | 'saved' | 'error'>('idle')
-  const [savedUndoLength, setSavedUndoLength] = useState(lastSavedUndoLength)
   const savedFlashTimer = useRef<ReturnType<typeof setTimeout>>(null)
   const hasFileHandle = isWorkspaceLinked(activeFilename)
   const canLinkFiles = hasFileSystemAccess()
@@ -37,9 +34,9 @@ export default function SaveIndicator() {
         ? await writeLinkedWorkspace(workspace, filename)
         : await saveDSLFile(serializeRoot(workspace), `${workspace.name ?? 'workspace'}.dsl`)
       if (!ok) throw new Error('Save failed')
-      const n = useWorkspaceStore.getState().undoStack.length
-      setSavedUndoLength(n)
-      useWorkspaceStore.getState().setLastSavedUndoLength(n)
+      // The object that was written, not the workspace as it is now: an edit
+      // made while the write was in flight is still unsaved (TEA-362).
+      useWorkspaceStore.getState().markWorkspaceSaved(workspace)
       setSaveStatus('saved')
       announce('File saved')
       if (savedFlashTimer.current) clearTimeout(savedFlashTimer.current)
@@ -52,7 +49,6 @@ export default function SaveIndicator() {
     }
   }
 
-  const isFileDirty = isDirty && currentUndoLength !== savedUndoLength && currentUndoLength !== lastSavedUndoLength
   const dotColor =
     saveStatus === 'saving' ? 'var(--color-info)'
     : saveStatus === 'saved' ? 'var(--color-success)'

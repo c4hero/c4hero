@@ -1,6 +1,6 @@
 import { describe, it, expect, beforeEach, afterEach, vi } from 'vitest'
 import { getCommands, CATEGORY_ORDER, CATEGORY_LABELS, type Command } from './commands'
-import { useWorkspaceStore, getAllViews } from '@/store/workspace'
+import { useWorkspaceStore, getAllViews, hasUnsavedChanges } from '@/store/workspace'
 import { saveDSLFile, writeSidecarToHandle } from '@/lib/fileIO'
 import { downloadFile, downloadBlob, exportCanvasAsPNG, exportCanvasAsSVG } from '@/lib/exportUtils'
 import type { ReactFlowInstance } from '@xyflow/react'
@@ -488,6 +488,34 @@ describe('export commands', () => {
     // The landscape view has a pinned element, so a sidecar exists.
     expect(writeSidecarToHandle).toHaveBeenCalledOnce()
     expect(vi.mocked(writeSidecarToHandle).mock.calls[0][0]).toContain('"pinned": true')
+  })
+
+  // TEA-362: every save path tells the store which object it wrote.
+  it('save marks the workspace saved after a successful write', async () => {
+    store().updateElement('api', { name: 'Renamed' })
+    expect(hasUnsavedChanges(store())).toBe(true)
+    await command('save').execute()
+    expect(hasUnsavedChanges(store())).toBe(false)
+  })
+
+  it('save leaves the workspace unsaved when the picker is cancelled', async () => {
+    store().updateElement('api', { name: 'Renamed' })
+    vi.mocked(saveDSLFile).mockResolvedValueOnce(false)
+    await command('save').execute()
+    expect(hasUnsavedChanges(store())).toBe(true)
+  })
+
+  it('save keeps an edit made while the write is in flight unsaved', async () => {
+    let finish!: (result: boolean) => void
+    vi.mocked(saveDSLFile).mockReturnValueOnce(new Promise(resolve => { finish = resolve }))
+    store().updateElement('api', { name: 'Renamed' })
+    const saving = command('save').execute()
+    store().updateElement('api', { name: 'Renamed again' })
+    finish(true)
+    await saving
+    expect(hasUnsavedChanges(store())).toBe(true)
+    store().undo()
+    expect(hasUnsavedChanges(store())).toBe(false)
   })
 
   it('save does nothing without a workspace', async () => {

@@ -1,4 +1,5 @@
 import { test, expect } from '../fixtures/workspace'
+import { MAX_UNDO } from '../../src/store/workspace-types'
 
 // Real File System Access handles can't be driven from Playwright, so these
 // tests use the dev-only `window.__testFileSource` stand-in: an in-memory
@@ -116,6 +117,45 @@ test.describe('Watch mode', () => {
     const name = await page.evaluate(() =>
       (window as unknown as { __testGetWorkspace: () => { name?: string } }).__testGetWorkspace().name)
     expect(name).toBe('Watch')
+  })
+
+  test('a move made after a save is still unsaved when the undo history is full (TEA-362)', async ({ workspace }) => {
+    const page = workspace.page
+    await workspace.parseAndLoad(BASE)
+    await fileSource(page).install('watch.dsl', BASE)
+
+    // More undoable edits than the history keeps, then a save. No handle is
+    // linked here, so the store is told what a finished write tells it.
+    const depth = await page.evaluate((max) => {
+      type Store = { workspace: object; undoStack: unknown[]; updateWorkspaceMeta: (p: { name: string }) => void; markWorkspaceSaved: (w: object) => void }
+      const store = () => (window as unknown as { __testStore: () => Store }).__testStore()
+      for (let i = 0; i < max + 3; i++) store().updateWorkspaceMeta({ name: `Edit ${i}` })
+      store().markWorkspaceSaved(store().workspace)
+      return store().undoStack.length
+    }, MAX_UNDO)
+    expect(depth).toBe(MAX_UNDO)
+
+    // One real drag on the canvas. The history stays at its limit.
+    const node = await workspace.getNodeByName('User')
+    let last = ''
+    await expect.poll(async () => {
+      const box = JSON.stringify(await node.boundingBox())
+      const stable = box === last
+      last = box
+      return stable
+    }, { intervals: [250] }).toBe(true)
+    const card = (await node.boundingBox())!
+    await page.mouse.move(card.x + card.width / 2, card.y + card.height / 2)
+    await page.mouse.down()
+    await page.mouse.move(card.x + card.width / 2 + 60, card.y + card.height / 2 + 40, { steps: 8 })
+    await page.mouse.up()
+
+    // The file changes underneath: the move must not be reloaded away.
+    await fileSource(page).set(WITH_PAYMENTS)
+    const bar = page.locator('[data-disk-conflict-bar]')
+    await expect(bar).toBeVisible({ timeout: 6000 })
+    await expect(bar).toHaveAttribute('data-reason', 'dirty')
+    await expect(await workspace.getNodeByName('Payments')).toHaveCount(0)
   })
 
   test('broken text on disk is reported, not applied', async ({ workspace }) => {

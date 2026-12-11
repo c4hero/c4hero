@@ -123,6 +123,34 @@ it('steps out one level at a time with Escape once nothing is selected', () => {
   } finally { camera.dispose() }
 })
 
+it('a move of top-level and nested cards together is one undo step (TEA-394)', () => {
+  const { camera } = setup()
+  const unregister = registerActiveCamera(camera)
+  try {
+    const view = () => {
+      const s = useWorkspaceStore.getState()
+      return s.workspace!.views.systemLandscapeViews.find(v => v.key === s.activeViewKey)!
+    }
+    const root = camera.layoutState.nodes.find(n => !n.parent && view().elements.some(e => e.id === n.id && !e.locked))!
+    const nested = camera.layoutState.byId.get('signinController')!
+    const rootBefore = { ...view().elements.find(e => e.id === root.id)! }
+    const depth = useWorkspaceStore.getState().undoStack.length
+
+    // What an align of a mixed selection hands the camera.
+    camera.moveNodes([
+      { id: root.id, x: root.x + 40, y: root.y + 25 },
+      { id: nested.id, x: nested.x + 1, y: nested.y + 1 },
+    ])
+    expect(view().elements.find(e => e.id === root.id)).toMatchObject({ x: root.x + 40, y: root.y + 25 })
+    expect(view().zoomLayout?.elements?.[nested.id]).toBeDefined()
+    expect(useWorkspaceStore.getState().undoStack).toHaveLength(depth + 1)
+
+    useWorkspaceStore.getState().undo()
+    expect(view().elements.find(e => e.id === root.id)).toEqual(rootBefore)
+    expect(view().zoomLayout?.elements?.[nested.id]).toBeUndefined()
+  } finally { unregister(); camera.dispose() }
+})
+
 it('arranging inside one card pins that card\'s contents and nothing else', () => {
   const { camera, workspace } = setup()
   const unregister = registerActiveCamera(camera)

@@ -1,5 +1,6 @@
 import { render, fireEvent, act, waitFor } from '@testing-library/react'
-import { useWorkspaceStore } from '@/store/workspace'
+import { useWorkspaceStore, hasUnsavedChanges } from '@/store/workspace'
+import { MAX_UNDO } from '@/store/workspace-types'
 import { saveDSLFile, getCurrentFileHandle, hasFileSystemAccess, writeToCurrentHandle } from '@/lib/fileIO'
 import { getCurrentDirHandle, writeDSLFile } from '@/lib/folderIO'
 import type { Workspace } from '@/types/model'
@@ -45,7 +46,7 @@ function indicatorButton(container: HTMLElement): HTMLButtonElement {
   return btn as HTMLButtonElement
 }
 
-/** Push one undo entry so the workspace counts as dirty. */
+/** One undoable edit, so the workspace has an unsaved change. */
 function makeDirty() {
   act(() => {
     useWorkspaceStore.getState().addGroup('Dirty Group', ['alice'])
@@ -127,7 +128,7 @@ describe('SaveIndicator', () => {
     expect(saveDSLFile).not.toHaveBeenCalled()
   })
 
-  it('saves on click, flashes "Saved to file", records the saved undo length, then returns to idle', async () => {
+  it('saves on click, flashes "Saved to file", marks the workspace saved, then returns to idle', async () => {
     vi.useFakeTimers()
     try {
       vi.mocked(hasFileSystemAccess).mockReturnValue(true)
@@ -143,7 +144,7 @@ describe('SaveIndicator', () => {
       expect(writeToCurrentHandle).toHaveBeenCalledTimes(1)
       expect(saveDSLFile).not.toHaveBeenCalled()
       expect(indicatorButton(container).getAttribute('aria-label')).toBe('Saved to file')
-      expect(useWorkspaceStore.getState().lastSavedUndoLength).toBe(1)
+      expect(hasUnsavedChanges(useWorkspaceStore.getState())).toBe(false)
 
       act(() => { vi.advanceTimersByTime(2000) })
       expect(indicatorButton(container).getAttribute('aria-label')).toBe('All changes saved')
@@ -166,11 +167,87 @@ describe('SaveIndicator', () => {
       await act(async () => { await Promise.resolve() })
 
       expect(indicatorButton(container).getAttribute('aria-label')).toBe('Save failed — click to retry')
-      // Save failed, so the saved undo length must not advance
-      expect(useWorkspaceStore.getState().lastSavedUndoLength).toBe(0)
+      // Save failed, so the workspace must still read as unsaved
+      expect(hasUnsavedChanges(useWorkspaceStore.getState())).toBe(true)
 
       act(() => { vi.advanceTimersByTime(3000) })
       expect(indicatorButton(container).getAttribute('aria-label')).toBe('Unsaved changes — click to save')
+    } finally {
+      vi.useRealTimers()
+    }
+  })
+
+  it('reads an edit after a save as unsaved once the undo history is full (TEA-362)', async () => {
+    vi.useFakeTimers()
+    try {
+      vi.mocked(hasFileSystemAccess).mockReturnValue(true)
+      vi.mocked(getCurrentFileHandle).mockReturnValue({} as FileSystemFileHandle)
+      vi.mocked(writeToCurrentHandle).mockResolvedValue(true)
+      useWorkspaceStore.getState().loadWorkspace(makeWs())
+      const { container } = render(<SaveIndicator />)
+      // More undoable edits than the history keeps, so its length has stopped changing.
+      act(() => {
+        for (let i = 0; i < MAX_UNDO + 3; i++) useWorkspaceStore.getState().updateWorkspaceMeta({ name: `Edit ${i}` })
+      })
+      expect(useWorkspaceStore.getState().undoStack).toHaveLength(MAX_UNDO)
+
+      fireEvent.click(indicatorButton(container))
+      await act(async () => { await Promise.resolve(); await Promise.resolve() })
+      act(() => { vi.advanceTimersByTime(2000) })
+      expect(indicatorButton(container).getAttribute('aria-label')).toBe('All changes saved')
+
+      act(() => { useWorkspaceStore.getState().updateWorkspaceMeta({ name: 'One more' }) })
+      expect(indicatorButton(container).getAttribute('aria-label')).toBe('Unsaved changes — click to save')
+    } finally {
+      vi.useRealTimers()
+    }
+  })
+
+  it('keeps an edit made while the save is in flight unsaved (TEA-362)', async () => {
+    vi.useFakeTimers()
+    try {
+      vi.mocked(hasFileSystemAccess).mockReturnValue(true)
+      vi.mocked(getCurrentFileHandle).mockReturnValue({} as FileSystemFileHandle)
+      let finishWrite: (ok: boolean) => void = () => {}
+      vi.mocked(writeToCurrentHandle).mockImplementationOnce(() => new Promise<boolean>((resolve) => { finishWrite = resolve }))
+      useWorkspaceStore.getState().loadWorkspace(makeWs())
+      const { container } = render(<SaveIndicator />)
+      makeDirty()
+
+      fireEvent.click(indicatorButton(container))
+      act(() => { useWorkspaceStore.getState().updateWorkspaceMeta({ name: 'Typed during the write' }) })
+      await act(async () => { finishWrite(true); await Promise.resolve(); await Promise.resolve() })
+      act(() => { vi.advanceTimersByTime(2000) })
+
+      expect(indicatorButton(container).getAttribute('aria-label')).toBe('Unsaved changes — click to save')
+    } finally {
+      vi.useRealTimers()
+    }
+  })
+
+  it('reads as unsaved after undoing a saved edit, and as saved again after redoing it (TEA-362)', async () => {
+    vi.useFakeTimers()
+    try {
+      vi.mocked(hasFileSystemAccess).mockReturnValue(true)
+      vi.mocked(getCurrentFileHandle).mockReturnValue({} as FileSystemFileHandle)
+      vi.mocked(writeToCurrentHandle).mockResolvedValue(true)
+      useWorkspaceStore.getState().loadWorkspace(makeWs())
+      const { container } = render(<SaveIndicator />)
+      makeDirty()
+      fireEvent.click(indicatorButton(container))
+      await act(async () => { await Promise.resolve(); await Promise.resolve() })
+      act(() => { vi.advanceTimersByTime(2000) })
+      expect(indicatorButton(container).getAttribute('aria-label')).toBe('All changes saved')
+
+      // The file holds the edit; undo leaves the undo history empty, which
+      // used to read as "nothing to save".
+      act(() => { useWorkspaceStore.getState().undo() })
+      expect(useWorkspaceStore.getState().undoStack).toHaveLength(0)
+      expect(indicatorButton(container).getAttribute('aria-label')).toBe('Unsaved changes — click to save')
+
+      // Redo hands back the very object that was written.
+      act(() => { useWorkspaceStore.getState().redo() })
+      expect(indicatorButton(container).getAttribute('aria-label')).toBe('All changes saved')
     } finally {
       vi.useRealTimers()
     }

@@ -37,6 +37,7 @@ export {
   getCreatableTypes,
   isFocalScopeElement,
   getFocalScopeId,
+  hasUnsavedChanges,
 } from './workspace-selectors'
 
 /**

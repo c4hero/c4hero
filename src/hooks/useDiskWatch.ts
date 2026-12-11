@@ -1,5 +1,5 @@
 import { useEffect, useRef, useSyncExternalStore } from 'react'
-import { useWorkspaceStore } from '@/store/workspace'
+import { useWorkspaceStore, hasUnsavedChanges } from '@/store/workspace'
 import { getCurrentFileHandle, readCurrentFile } from '@/lib/fileIO'
 import { getCurrentDirHandle, readDSLFileForWatch, readDSLFileAt } from '@/lib/folderIO'
 import { createFileWatcher, type SnapshotHashes, type WatchedSnapshot } from '@/lib/fileWatch'
@@ -29,7 +29,7 @@ function currentFilename(activeFilename: string | null, workspaceName: string | 
 /** The workspace store's dirty signal, plus the code pane's own buffer. */
 function hasUnsavedLocalEdits(): boolean {
   const s = useWorkspaceStore.getState()
-  return s.undoStack.length !== s.lastSavedUndoLength || s.codePaneDirty
+  return hasUnsavedChanges(s) || s.codePaneDirty
 }
 
 /** Parse what's on disk and swap it in. Returns false (and raises a conflict)

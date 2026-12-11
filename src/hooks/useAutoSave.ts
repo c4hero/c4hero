@@ -65,15 +65,17 @@ export function useAutoSave() {
         // workspace is ever marked saved: an unlinked one must stay dirty so
         // the disk watcher still treats local edits as unsaved.
         if (!isWorkspaceLinked(state.activeWorkspaceFilename)) return
-        const undoLength = state.undoStack.length
         // Still the exact object loadWorkspace / reloadWorkspaceFromDisk put in
         // the store: nothing has changed it, so disk already is the truth and
         // nothing is written, DSL or sidecar (TEA-355). Identity, not a flag or
-        // an undo-stack gate: a drag pushes no undo entry, and any edit swaps
-        // the reference, so it can never be swallowed.
+        // an undo-stack gate: typing in a field pushes no undo entry, and any
+        // edit swaps the reference, so it can never be swallowed.
         if (state.workspace === state.loadedWorkspaceRef) return
-        writeLinkedWorkspace(state.workspace, state.activeWorkspaceFilename).then(
-          (ok) => { if (ok) useWorkspaceStore.getState().setLastSavedUndoLength(undoLength) },
+        // What is marked saved is the object handed to the write, so an edit
+        // made while the write is in flight still reads as unsaved (TEA-362).
+        const written = state.workspace
+        writeLinkedWorkspace(written, state.activeWorkspaceFilename).then(
+          (ok) => { if (ok) useWorkspaceStore.getState().markWorkspaceSaved(written) },
           // Manual save/export surfaces the same actionable message. Avoid
           // turning an invalid legacy overlap into an unhandled idle-task
           // exception while still leaving the workspace marked unsaved.
