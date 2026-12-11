@@ -7,6 +7,19 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ## [Unreleased]
 
+### Added
+
+- **Open a built-in example from a link.** `/?example=microservices` opens
+  that example unsaved, the same way "Explore an example" does on the first
+  run, so a page about a feature can link straight to it. Add
+  `&view=Containers` to open on a view (by its key) and `&zoom=1` to turn
+  Zoom on. The examples are `big-bank`, `microservices`, `monolith` and
+  `event-driven`. An unknown example opens the first run without an error, an
+  unknown view opens the example's first view, and Zoom stays off on a view
+  it can't run on. The link leaves the address bar once the example opens, so
+  Back and reload never reopen it. If this browser still keeps a diagram that
+  isn't an untouched example, c4hero asks before replacing it. (TEA-421)
+
 ## [0.11.0] - 2026-12-05
 
 ### Added
