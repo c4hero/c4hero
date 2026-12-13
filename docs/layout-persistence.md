@@ -43,6 +43,12 @@ Absence alone must not delete that content on the next save.
   view-less DSL would delete every generated diagram at the next parse.
   Structurizr's implicit-views convention is all-or-nothing.
 
+The sidecar's `views` map also carries each view's Zoom layout (`zoomLayout`:
+direction, hidden ids and card positions Zoom places inside a view) and its
+view-level `locked` flag. The `elements` and `relationships` maps (`status`,
+`owner`, `lineStyle`) are read only to migrate files written before those
+fields moved into the DSL; `extractSidecar` no longer writes them.
+
 The sidecar stays at version 1. Each saved view entry gains an optional `view`
 object containing `type`, scope fields, the complete `elementIds` membership
 and `key` for named views or a generated key written before a header description.

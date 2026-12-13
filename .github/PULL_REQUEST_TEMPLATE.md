@@ -28,10 +28,10 @@ Thanks for contributing! A few things to save us both time:
 <!-- How did you verify this? What should a reviewer click through?
      Include manual test steps for UI changes. -->
 
-- [ ] `npm run lint` passes
+- [ ] `npm run lint` and `npm run typecheck` pass
 - [ ] `npm test` passes
 - [ ] `npm run build` passes
-- [ ] Relevant e2e specs run locally (`npx playwright test`)
+- [ ] Relevant e2e specs run locally (`npm run test:e2e`)
 - [ ] Manually exercised the affected flow in the browser
 
 ## Screenshots / recordings

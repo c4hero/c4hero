@@ -11,6 +11,8 @@ data the app handles, where it lives, and what is sent over the network.
   written to your filesystem via the browser's native file APIs.
 - For crash recovery, c4hero also keeps a copy of your active workspace in
   your browser's `localStorage`. This data never leaves your device.
+- A `.c4hero.json` sidecar next to a saved `.dsl` file holds layout data, and is
+  written to the same place.
 - Nothing is uploaded to a c4hero server. There is no c4hero server in the
   data path. The browser app is a static bundle.
 
@@ -36,8 +38,9 @@ data the app handles, where it lives, and what is sent over the network.
   Cloudflare SPA route tracking is disabled so collection, workspace, and view
   slugs are not sent through the Web Analytics beacon.
 - The hosted app may use Sentry for client-side error reports. The integration
-  is configured with every default data-collection category switched off, no session replay, no performance
-  tracing, and route scrubbing that replaces collection/workspace/view slugs
+  is configured with every default data-collection category switched off, no
+  session replay, no performance tracing (`tracesSampleRate: 0`), and route
+  scrubbing that replaces collection/workspace/view slugs
   with placeholders before an error report is sent.
 - Cloudflare analytics and Sentry initialization both respect Global Privacy
   Control, Do Not Track, and a local opt-out flag at
@@ -72,7 +75,10 @@ data the app handles, where it lives, and what is sent over the network.
   browser, with read-only access. No source code is read and nothing from the
   folder is sent anywhere; what you apply becomes part of your workspace like
   any other edit.
-- No AI request is made unless you explicitly trigger a feature. Disabling AI in
+- While you have a key entered in AI settings, c4hero asks your provider's model
+  list endpoint (same three hosts) which models the key can use, and caches the
+  answer in `localStorage` for 24 hours. Otherwise no AI request is made unless
+  you explicitly trigger a feature. Disabling AI in
   settings hides the assistant; clearing site data removes the stored key.
 - **Voice-to-text** dictation (the mic button on AI text boxes) uses your
   browser's built-in Web Speech API. The audio is handled by the browser, not by
@@ -93,8 +99,10 @@ c4hero does not set cookies.
 | Data | Location | Cleared by |
 | --- | --- | --- |
 | Active workspace (crash recovery) | `localStorage` | Clearing site data; loading a different workspace |
-| Recent file/folder handles | `IndexedDB` | Clearing site data; revoking handle in the browser |
-| Settings (theme, panel state) | `localStorage` | Clearing site data |
+| File/folder handles | `IndexedDB` (`c4hero` database) | Clearing site data; revoking handle in the browser |
+| Settings (theme, panel state) | `localStorage` (`c4hero.json`) | Clearing site data |
+| Recent file and folder lists, code-pane position, hint and "What's new" dismissals, disk-watch toggle, canvas viewports | `localStorage` (keys starting `c4hero`) | Clearing site data |
+| Cached model lists from your AI provider (24 hours) | `localStorage` (`c4hero.ai.models.json`) | Clearing site data |
 | AI settings + API key (BYOK) | `localStorage` (`c4hero.ai.json`) | Clearing site data; clearing the key in AI settings |
 | Workspace files (`.dsl`, `.c4hero.json` sidecar) | Filesystem (your machine) | Deleting the files |
 
