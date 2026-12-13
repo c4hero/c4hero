@@ -33,12 +33,20 @@ export interface PendingDelete {
 
 // ─── Undo History ────────────────────────────────────────────────────
 
-export const MAX_UNDO = 25
+/** How many undo steps are kept. An ordinary step (a move, an edit) shares
+ *  everything it did not touch with its neighbours and costs 1 to 2 KB even on
+ *  a workspace of 9,000 elements, so moves cannot crowd edits out in a normal
+ *  session. The limit is there for the code pane: each text apply re-parses
+ *  the whole workspace and keeps a full copy (about 1.4 MB at 2,300 elements),
+ *  so the worst case is this many whole workspaces (TEA-362). */
+export const MAX_UNDO = 100
 
 export interface UndoState {
   undoStack: Workspace[]
   redoStack: Workspace[]
-  updateZoomLayout: (layout: ZoomLayout) => void
+  /** Save the positions of cards nested inside others in Zoom. `roots` are
+   *  top-level cards the same gesture moved: one gesture, one undo step. */
+  updateZoomLayout: (layout: ZoomLayout, roots?: { id: string; x: number; y: number }[]) => void
 }
 
 // ─── Highlighter ─────────────────────────────────────────────────────
@@ -97,8 +105,6 @@ export interface WorkspaceState extends UndoState {
   /** Optional defaults to pre-populate CreateViewDialog with, used by the zoom "Customize…" flow. */
   createViewDefaults: { type: ViewType; scopeId?: string } | null
   presentationMode: boolean
-  lastSavedUndoLength: number
-  setLastSavedUndoLength: (n: number) => void
 
   // Focus request — set to an element ID to center the canvas on it, then cleared.
   focusElementId: string | null
@@ -154,6 +160,15 @@ export interface WorkspaceState extends UndoState {
    *  reloadWorkspaceFromDisk. While `workspace` is still this exact reference
    *  nothing has edited it, so autosave must not rewrite the DSL file (TEA-355). */
   loadedWorkspaceRef: Workspace | null
+  /** The workspace object that was last written to a file, or the one that was
+   *  opened if nothing has been written since. `workspace` not being this exact
+   *  object is the unsaved-changes signal: read it through `hasUnsavedChanges`.
+   *  Every edit swaps the reference and undo hands the old one back, so the
+   *  signal does not depend on how long the undo history is (TEA-362). */
+  savedWorkspaceRef: Workspace | null
+  /** Record a finished write. `written` is the object that was serialized,
+   *  captured before the write started, never the workspace at completion. */
+  markWorkspaceSaved: (written: Workspace) => void
   /** `fromDisk` marks a workspace just parsed from the file it is linked to:
    *  only then is it "untouched", so autosave leaves the files alone. Every
    *  other source (templates, AI output, crash recovery, imports) is not on

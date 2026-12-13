@@ -44,7 +44,7 @@ vi.mock('@/lib/fileIO', () => ({ saveToLocalStorage: saves.saveToLocalStorage })
 
 import { writeLinkedWorkspace } from '@/lib/workspaceSave'
 import { saveToLocalStorage } from '@/lib/fileIO'
-import { useWorkspaceStore } from '@/store/workspace'
+import { useWorkspaceStore, hasUnsavedChanges } from '@/store/workspace'
 import { parseDSL } from '@/lib/dsl'
 import { useAutoSave } from './useAutoSave'
 
@@ -95,8 +95,7 @@ describe('autosave when the browser has no idle time', () => {
       openWorkspace()
       expect(useWorkspaceStore.getState().replaceWorkspaceFromDSL(DSL.replace('"API"', '"Updated API"')).ok).toBe(true)
     })
-    const savedUndoLength = useWorkspaceStore.getState().undoStack.length
-    expect(savedUndoLength).toBeGreaterThan(0)
+    expect(useWorkspaceStore.getState().undoStack.length).toBeGreaterThan(0)
 
     await advance(1000)
     expect(saveToLocalStorage).toHaveBeenCalledOnce()
@@ -110,10 +109,10 @@ describe('autosave when the browser has no idle time', () => {
     const [workspace, filename] = vi.mocked(writeLinkedWorkspace).mock.calls[0]
     expect(workspace.model.softwareSystems[0].containers[0].name).toBe('Updated API')
     expect(filename).toBe('workspace.dsl')
-    expect(useWorkspaceStore.getState().lastSavedUndoLength).toBe(0)
+    expect(hasUnsavedChanges(useWorkspaceStore.getState())).toBe(true)
 
     await act(async () => { complete(true); await Promise.resolve() })
-    expect(useWorkspaceStore.getState().lastSavedUndoLength).toBe(savedUndoLength)
+    expect(hasUnsavedChanges(useWorkspaceStore.getState())).toBe(false)
   })
 
   it('does not save a workspace closed while its idle callback is pending', async () => {

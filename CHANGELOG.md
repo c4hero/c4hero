@@ -22,6 +22,23 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ### Fixed
 
+- **Moving things on the canvas can be undone.** Ctrl/Cmd+Z now puts back a
+  moved card, group, multi-selection or software-system boundary, and an
+  Align, on the ordinary canvas and in Zoom. Each move is one undo step, and a
+  click that moves nothing adds none. Undo now keeps 100 steps instead of 25,
+  so arranging a diagram no longer pushes your earlier edits out of reach
+  (TEA-394, TEA-362).
+- **"Unsaved changes" stays right in a long session.** c4hero used to tell
+  saved from unsaved by counting undo steps. Once the undo history was full
+  the count stopped changing, so an edit made after a save could read as
+  saved: the save dot stayed green, and a change to the file on disk could
+  then be reloaded over that edit without asking. Undoing and then making a
+  different edit had the same effect. c4hero now compares the diagram itself
+  with what was last saved, so the save dot, the "changed on disk" prompt, and
+  the replace warnings in Import and the AI chat all stay right however long
+  you work. Text you are still typing in the Inspector counts as unsaved too,
+  and saving with Ctrl/Cmd+S or the command palette now turns the save dot
+  green straight away, as the Save button does (TEA-362).
 - **Zoom to fit keeps the diagram clear of the code pane.** With the DSL pane
   open, fitting now frames the diagram in the space beside it instead of
   partly underneath it, wherever you have moved the pane (TEA-425).

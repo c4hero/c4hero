@@ -86,7 +86,8 @@ test('pinch cancels a tentative node drag, handles cancellation, then allows one
   await client.send('Input.dispatchTouchEvent', { type: 'touchMove', touchPoints: [{ x: p.x + 20, y: p.y, id: 2 }] })
   await client.send('Input.dispatchTouchEvent', { type: 'touchMove', touchPoints: [{ x: p.x + 100, y: p.y, id: 2 }] })
   await client.send('Input.dispatchTouchEvent', { type: 'touchEnd', touchPoints: [] })
-  // The one-finger drag edits the layout; like any card move it is not an undo step.
+  // The one-finger drag edits the layout; like any card move it is one undo
+  // step. The drag the pinch cancelled above recorded none.
   await expect.poll(async () => (await state()).workspace).not.toBe(before.workspace)
-  expect((await state()).undo).toBe(before.undo)
+  expect((await state()).undo).toBe(before.undo + 1)
 })

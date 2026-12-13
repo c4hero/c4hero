@@ -563,13 +563,16 @@ export function getCommands(reactFlow: ReactFlowInstance | null): Command[] {
       shortcut: `${mod}S`,
       keywords: ['save', 'write'],
       execute: async () => {
-        const s = store()
-        if (!s.workspace) return
+        // The object that is written, not the workspace as it is when the write
+        // ends: an edit made while the write was in flight is still unsaved (TEA-362).
+        const written = store().workspace
+        if (!written) return
         try {
-          const dsl = serializeRoot(s.workspace)
-          if (!await saveDSLFile(dsl, `${s.workspace.name ?? 'workspace'}.dsl`)) return
-          const sidecar = extractSidecar(s.workspace) ?? { version: 1 as const, views: {} }
+          const dsl = serializeRoot(written)
+          if (!await saveDSLFile(dsl, `${written.name ?? 'workspace'}.dsl`)) return
+          const sidecar = extractSidecar(written) ?? { version: 1 as const, views: {} }
           await writeSidecarToHandle(serializeSidecar(sidecar))
+          store().markWorkspaceSaved(written)
         } catch (error) {
           announce(error instanceof Error ? error.message : 'Save failed')
         }

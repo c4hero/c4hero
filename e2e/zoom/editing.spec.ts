@@ -24,7 +24,7 @@ test.beforeEach(async ({ page, workspace }) => {
   await page.getByRole('button', { name: 'Zoom', exact: true }).click()
 })
 
-test('dragging a root edits the shared view coordinates without an undo entry', async ({ page }) => {
+test('dragging a root edits the shared view coordinates as one undo step', async ({ page }) => {
   const node = page.locator('.react-flow__node[data-id="b"]')
   const before = (await node.boundingBox())!
   const undoDepth = () => page.evaluate(() => (window as unknown as { __testStore(): WorkspaceState }).__testStore().undoStack.length)
@@ -42,8 +42,16 @@ test('dragging a root edits the shared view coordinates without an undo entry', 
   expect(position?.x).toBeDefined()
   await page.getByRole('button', { name: 'Zoom', exact: true }).click()
   expect((await node.boundingBox())!.x).toBeCloseTo(moved.x, 1)
-  // As on the ordinary canvas, moving a top-level card is not an undo step.
+  // As on the ordinary canvas, a finished move is exactly one undo step.
+  expect(await undoDepth()).toBe(depth + 1)
+
+  // Undo puts the card back, in Zoom and on the ordinary canvas.
+  await page.getByRole('button', { name: 'Zoom', exact: true }).click()
+  await page.keyboard.press('ControlOrMeta+z')
+  await expect.poll(async () => (await node.boundingBox())!.x).toBeCloseTo(before.x, 1)
   expect(await undoDepth()).toBe(depth)
+  await page.getByRole('button', { name: 'Zoom', exact: true }).click()
+  await expect.poll(async () => (await node.boundingBox())!.x).toBeCloseTo(before.x, 1)
 })
 
 test('shared add tools and undo keep Zoom enabled', async ({ page }) => {
