@@ -11,7 +11,7 @@
 
 **Website: [c4hero.com](https://c4hero.com) · Open the app: [app.c4hero.com](https://app.c4hero.com) · [What's new](CHANGELOG.md)**
 
-![c4hero canvas showing the Big Bank sample's container view — top pill with workspace + view picker, left tool rail, the rendered C4 diagram, and the right-side element inspector for "Personal Banking Customer"](docs/screenshots/canvas-hero.png)
+![c4hero canvas showing the Big Bank example's Containers view, with the top pill (workspace and view picker), the left tool rail, the highlighter bar, and the live DSL code pane beside the diagram](docs/screenshots/canvas-hero.png)
 
 ---
 

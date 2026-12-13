@@ -127,20 +127,15 @@ npm run check
 - `npm run test:e2e:preview` runs the preview-only specs (`*.preview.spec.ts`)
   against `vite preview`, so run `npm run build` first
 - `npm run test:conformance` checks serializer output against the real
-  Structurizr CLI. It skips itself when the CLI isn't installed; CI installs it
-  into `.structurizr-cli/` (Java required), and `STRUCTURIZR_CLI` points at an
-  install elsewhere
-- `npm run audit` runs `npm audit --json` through `scripts/audit-allowlist.mjs`,
-  which fails on moderate-or-higher advisories except the justified entries in
-  its allowlist
+  Structurizr CLI (Java required). It skips itself when the CLI isn't
+  installed; `STRUCTURIZR_CLI` points at an install
+- `npm run audit` runs `npm audit` with the justified exceptions in
+  `scripts/audit-allowlist.mjs`
 - `npm run check` runs the local release gate: lint, typecheck, unit tests, and build
 
-CI (`.github/workflows/ci.yml`) runs on pushes to `main` and on every pull
-request. Its jobs are `lint-and-typecheck`, `test`, `dsl-conformance`, `e2e`,
-`build`, `security`, `secret-scan` and, on pull requests only,
-`dependency-review`. CodeQL also runs on every pull request, through
-GitHub's default code-scanning setup. Unit tests live next to the code as `*.test.ts(x)` under
-`src/`; end-to-end specs live in `e2e/`.
+CI runs these, plus the security checks, on every pull request; the jobs are in
+`.github/workflows/ci.yml`. Unit tests live next to the code as
+`*.test.ts(x)` under `src/`; end-to-end specs live in `e2e/`.
 
 If you are changing canvas interactions, file import/export flows, DSL parsing,
 or onboarding behavior, please run the relevant tests and do a quick manual
@@ -170,15 +165,13 @@ browser check.
    only appears on builds that opt in with `VITE_WHATS_NEW=1` (the hosted app
    does; local and self-hosted builds are off by default).
 
-Commits and PR titles follow Conventional Commits, with the Linear ticket as
-the scope when there is one. Merged PRs end up on `main` with the PR number
-appended.
+Commits and PR titles follow Conventional Commits.
 
 Good commit examples:
 
 ```text
 feat: add keyboard shortcut hints to search
-fix(TEA-355): opening or reloading a workspace writes nothing to disk
+fix: preserve selection while editing relationships
 docs: clarify local development setup
 chore: update test dependencies
 ```

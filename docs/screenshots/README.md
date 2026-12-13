@@ -4,7 +4,11 @@ Visual assets for the project README and documentation.
 
 ## Files
 
-- **`canvas-hero.png`** — README hero. The Big Bank sample's container view rendered in c4hero, captured with full app chrome (top pill, tool rail, element inspector, highlighter bar, minimap). The file is 3200 × 2000 (a 2× capture), so it is above the width limit below.
+- **`canvas-hero.png`** — README hero, 1600 × 1000. The Big Bank example's
+  Containers view with the DSL code pane open. To retake it, open
+  `/?example=big-bank&view=Containers` in a 1280 × 800 window at 1.25× scale,
+  skip the canvas guide, press `mod+e`, click *Zoom to fit*, then pan the
+  diagram clear of the code pane.
 
 ## Conventions
 
