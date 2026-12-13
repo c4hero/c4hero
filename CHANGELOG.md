@@ -20,6 +20,12 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
   Back and reload never reopen it. If this browser still keeps a diagram that
   isn't an untouched example, c4hero asks before replacing it. (TEA-421)
 
+### Fixed
+
+- **Zoom to fit keeps the diagram clear of the code pane.** With the DSL pane
+  open, fitting now frames the diagram in the space beside it instead of
+  partly underneath it, wherever you have moved the pane (TEA-425).
+
 ## [0.11.0] - 2026-12-05
 
 ### Added
