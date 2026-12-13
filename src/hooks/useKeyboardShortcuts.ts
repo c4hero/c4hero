@@ -105,18 +105,22 @@ const GLOBAL_SHORTCUTS: Record<string, KeyHandler> = {
     }
   },
   'mod+s': async (store) => {
-    if (store.workspace) {
+    // The object that is written, not the workspace as it is when the write
+    // ends: an edit made while the write was in flight is still unsaved (TEA-362).
+    const written = store.workspace
+    if (written) {
       try {
         // Same rule as the Save button: write a linked workspace in place;
         // only an unlinked one goes through the picker / download (TEA-339).
         if (isWorkspaceLinked(store.activeWorkspaceFilename)) {
-          await writeLinkedWorkspace(store.workspace, store.activeWorkspaceFilename)
+          if (!await writeLinkedWorkspace(written, store.activeWorkspaceFilename)) return
         } else {
-          const dsl = serializeRoot(store.workspace)
-          if (!await saveDSLFile(dsl, `${store.workspace.name ?? 'workspace'}.dsl`)) return
-          const sidecar = extractSidecar(store.workspace) ?? { version: 1 as const, views: {} }
+          const dsl = serializeRoot(written)
+          if (!await saveDSLFile(dsl, `${written.name ?? 'workspace'}.dsl`)) return
+          const sidecar = extractSidecar(written) ?? { version: 1 as const, views: {} }
           await writeSidecarToHandle(serializeSidecar(sidecar))
         }
+        store.markWorkspaceSaved(written)
       } catch (error) {
         announce(error instanceof Error ? error.message : 'Save failed')
       }

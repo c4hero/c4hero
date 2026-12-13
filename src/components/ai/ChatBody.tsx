@@ -1,7 +1,7 @@
 import { useEffect, useMemo, useRef } from 'react'
 import { Check, CheckCircle2, FolderSearch, MessagesSquare, SendHorizontal, Wand2, X, AlertCircle, Loader2 } from 'lucide-react'
 import { useDocsStore } from '@/store/docs'
-import { useWorkspaceStore } from '@/store/workspace'
+import { useWorkspaceStore, hasUnsavedChanges } from '@/store/workspace'
 import { parseDSL } from '@/lib/dsl'
 import {
   answerQuestionStream, buildDocsContext, planEdit, generateDiagramStream,
@@ -125,9 +125,7 @@ export function ChatBody({ provider, workspace, scopeIds, onClose, onScan }: {
   const [input, setInput] = usePersistentState('chat.input', '')
   const run = useAiRun()
   const loadWorkspace = useWorkspaceStore((s) => s.loadWorkspace)
-  const undoLen = useWorkspaceStore((s) => s.undoStack.length)
-  const lastSaved = useWorkspaceStore((s) => s.lastSavedUndoLength)
-  const hasUnsaved = !!workspace && undoLen !== lastSaved
+  const hasUnsaved = useWorkspaceStore(hasUnsavedChanges)
 
   const chips = useMemo(() => buildChips(workspace, scopeIds), [workspace, scopeIds])
   const showChips = msgs.length === 0 && !run.loading

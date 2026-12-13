@@ -1,7 +1,7 @@
 import { useMemo, useRef, useState } from 'react'
 import { FileInput, Upload, AlertTriangle, Check } from 'lucide-react'
 import DialogShell from '@/components/shared/DialogShell'
-import { useWorkspaceStore } from '@/store/workspace'
+import { useWorkspaceStore, hasUnsavedChanges } from '@/store/workspace'
 import { readTextFileWithLimit } from '@/lib/fileIO'
 import { importForeign, ImportError, type ForeignImport } from '@/lib/import'
 import { announce } from '@/lib/announce'
@@ -43,7 +43,7 @@ export default function ImportDialog({ onClose, onImport, position = 'center' }:
   const inputRef = useRef<HTMLInputElement>(null)
   const hasWorkspace = useWorkspaceStore((s) => !!s.workspace)
   const workspaceName = useWorkspaceStore((s) => s.workspace?.name)
-  const isDirty = useWorkspaceStore((s) => s.undoStack.length !== s.lastSavedUndoLength)
+  const isDirty = useWorkspaceStore(hasUnsavedChanges)
 
   // Re-run the importer on every change; it is pure and fast.
   const outcome = useMemo<Outcome>(() => {

@@ -4,6 +4,7 @@ import type { WorkspaceState } from '../workspace-types'
 import { announce } from '@/lib/announce'
 import { validateScope } from '@/lib/scopeValidation'
 import { undoSnapshot, pushUndoSnapshot } from '../internals'
+import { moveElementsInActiveView } from './view-slice'
 import { findViewHelper, clearSelectionDraft, normalizeWorkspaceShape } from '../workspace-helpers'
 import { getFirstViewKey } from '../workspace-selectors'
 
@@ -12,7 +13,6 @@ import { getFirstViewKey } from '../workspace-selectors'
 export type UndoSlice = Pick<WorkspaceState,
   | 'undoStack' | 'redoStack'
   | 'undo' | 'redo' | 'canUndo' | 'canRedo' | 'resetWorkspaceTo'
-  | 'lastSavedUndoLength' | 'setLastSavedUndoLength'
   | 'updateZoomLayout'
 >
 
@@ -24,14 +24,13 @@ export const createUndoSlice: StateCreator<
 > = (set, get) => ({
   undoStack: [],
   redoStack: [],
-  lastSavedUndoLength: 0,
-  updateZoomLayout: (layout) => set(s => {
+  updateZoomLayout: (layout, roots) => set(s => {
     if (!s.workspace) return
     pushUndoSnapshot(s)
     zoomLayoutOwner(s.workspace, s.activeViewKey).zoomLayout = layout
+    // Top-level cards moved by the same gesture ride on its one undo step.
+    if (roots) moveElementsInActiveView(s, roots)
   }),
-
-  setLastSavedUndoLength: (n) => set({ lastSavedUndoLength: n }),
 
   undo: () => {
     set((s) => {

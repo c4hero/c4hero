@@ -43,6 +43,31 @@ export function clearUnlockedPositions(view: View): void {
   }
 }
 
+/**
+ * Move elements in the active view: a finished drag (one card, a
+ * multi-selection, a group or the scope boundary), an align, or a Zoom-mode
+ * move. Returns whether anything actually moved, so the caller records an
+ * undo step only then: a click, or a drag back to the start, records nothing.
+ * A locked view freezes every node, and locked nodes are the backstop for
+ * any path that moves them without a drag handle.
+ */
+export function moveElementsInActiveView(s: WorkspaceState, updates: { id: string; x: number; y: number }[]): boolean {
+  if (!s.workspace || !s.activeViewKey || updates.length === 0) return false
+  const view = findViewHelper(s.workspace, s.activeViewKey)
+  if (!view || view.locked) return false
+  const byId = new Map(updates.map((u) => [u.id, u]))
+  let moved = false
+  for (const el of view.elements) {
+    const u = byId.get(el.id)
+    if (!u || el.locked || (el.x === u.x && el.y === u.y)) continue
+    el.x = u.x
+    el.y = u.y
+    el.pinned = true
+    moved = true
+  }
+  return moved
+}
+
 export const createViewSlice: StateCreator<
   WorkspaceState,
   [['zustand/immer', never]],
@@ -162,43 +187,14 @@ export const createViewSlice: StateCreator<
     return newKey
   },
 
+  // Both run once per finished gesture, with every element it moved, so the
+  // gesture is exactly one undo step (TEA-394).
   updateNodePosition: (nodeId, x, y) => set((s) => {
-    if (!s.workspace || !s.activeViewKey) return
-    for (const key of VIEW_ARRAY_KEYS) {
-      const view = (s.workspace.views[key] ?? []).find(v => v.key === s.activeViewKey)
-      if (!view) continue
-      // A locked view freezes every node, locked or not.
-      if (view.locked) return
-      const el = view.elements.find(e => e.id === nodeId)
-      if (!el) return
-      // Locked nodes are marked undraggable in React Flow; this is the backstop
-      // for any path that moves nodes without going through a drag handle.
-      if (el.locked) return
-      el.x = x
-      el.y = y
-      el.pinned = true
-      return
-    }
-    // Don't push undo for every drag position — too noisy
+    if (moveElementsInActiveView(s, [{ id: nodeId, x, y }])) pushUndoSnapshot(s)
   }),
 
   updateNodePositions: (updates) => set((s) => {
-    if (!s.workspace || !s.activeViewKey) return
-    const updateMap = new Map(updates.map(u => [u.id, u]))
-    for (const key of VIEW_ARRAY_KEYS) {
-      const view = (s.workspace.views[key] ?? []).find(v => v.key === s.activeViewKey)
-      if (!view) continue
-      if (view.locked) return
-      for (const el of view.elements) {
-        if (el.locked) continue
-        const u = updateMap.get(el.id)
-        if (!u) continue
-        el.x = u.x
-        el.y = u.y
-        el.pinned = true
-      }
-      return
-    }
+    if (moveElementsInActiveView(s, updates)) pushUndoSnapshot(s)
   }),
 
   syncAutoLayoutPositions: (viewKey, updates) => set((s) => {
@@ -207,10 +203,14 @@ export const createViewSlice: StateCreator<
     // identically next open, so an untouched workspace stays untouched and the
     // loaded reference follows it (TEA-355).
     const pristine = !!s.loadedWorkspaceRef && original(s.workspace) === original(s.loadedWorkspaceRef)
+    // For the same reason they are not an unsaved change either: a workspace
+    // that read as saved before still does (TEA-362).
+    const saved = !!s.savedWorkspaceRef && original(s.workspace) === original(s.savedWorkspaceRef)
     for (const key of VIEW_ARRAY_KEYS) {
       const view = (s.workspace.views[key] ?? []).find(v => v.key === viewKey)
       if (!view) continue
       if (pristine) s.loadedWorkspaceRef = s.workspace
+      if (saved) s.savedWorkspaceRef = s.workspace
       for (const el of view.elements) {
         // Only fill in missing positions; never override saved ones (those
         // came from a drag, a load, or a prior sync).

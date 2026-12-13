@@ -199,7 +199,6 @@ export default function Canvas() {
   const storeSelectedElementIds = useWorkspaceStore((s) => s.selectedElementIds)
   const storeSelectedRelationshipId = useWorkspaceStore((s) => s.selectedRelationshipId)
   const storeSelectedGroupId = useWorkspaceStore((s) => s.selectedGroupId)
-  const updateNodePosition = useWorkspaceStore((s) => s.updateNodePosition)
   const updateNodePositions = useWorkspaceStore((s) => s.updateNodePositions)
   const syncAutoLayoutPositions = useWorkspaceStore((s) => s.syncAutoLayoutPositions)
   const addRelationship = useWorkspaceStore((s) => s.addRelationship)
@@ -1281,7 +1280,7 @@ export default function Canvas() {
   )
 
   const onNodeDragStop = useCallback(
-    (_event: MouseEvent | TouchEvent, node: Node) => {
+    (_event: MouseEvent | TouchEvent, node: Node, draggedNodes: Node[]) => {
       dragStartPositions.current = null
       if (touchPinching.current) { overlayDragRef.current = null; return }
       if (semantic.controller.current?.layoutState.byId.get(node.id)?.parent) {
@@ -1308,7 +1307,11 @@ export default function Canvas() {
       } else if (isScopeBoundaryNode(node)) {
         shouldRebuildOverlays = false
       } else {
-        updateNodePosition(node.id, node.position.x, node.position.y)
+        // A multi-selection drag moves every selected card, not just the one
+        // under the pointer: persist them all, in one call, so the whole drag
+        // is saved and undoes as a single step.
+        const moved = (draggedNodes.length > 0 ? draggedNodes : [node]).filter((n) => !isOverlayNode(n))
+        updateNodePositions(moved.map((n) => ({ id: n.id, x: n.position.x, y: n.position.y })))
       }
       // Rebuild overlays immediately so group and scope bounds do not disappear
       // for a frame between the drag stop and the store-driven refresh.
@@ -1322,7 +1325,7 @@ export default function Canvas() {
       // Reset drag flag slightly after stop so any trailing onSelectionChange is still suppressed
       setTimeout(() => { isDragging.current = false }, 50)
     },
-    [updateNodePosition, updateNodePositions, setNodes, semantic.controller],
+    [updateNodePositions, setNodes, semantic.controller],
   )
 
 

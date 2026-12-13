@@ -4,10 +4,26 @@ import type {
 } from '@/types/model'
 import { allViewsOf, findViewHelper, findElementHelper, getElementIndex } from './workspace-helpers'
 import { walkDeploymentNodes } from '@/lib/deployment'
+import type { WorkspaceState } from './workspace-types'
 const relationshipMapCache = new WeakMap<Workspace, Map<string, Relationship>>()
 
 function getFirstViewKey(workspace: Workspace): string | null {
   return allViewsOf(workspace)[0]?.key ?? null
+}
+
+/**
+ * The unsaved-changes signal: is the open workspace something other than
+ * what was last written to a file (or, with no write yet, what was opened)?
+ *
+ * It compares objects, not counts. Every edit produces a new workspace
+ * object, and undo and redo hand back the exact earlier ones, so this is
+ * right however long the undo history is, right after undo and redo, and it
+ * also sees edits that are not undo steps of their own (a field while it is
+ * being typed). Undoing back to the saved object reads as saved again, which
+ * is true: that object is what the file holds (TEA-362).
+ */
+export function hasUnsavedChanges(s: Pick<WorkspaceState, 'workspace' | 'savedWorkspaceRef'>): boolean {
+  return !!s.workspace && s.workspace !== s.savedWorkspaceRef
 }
 
 export function getAllViews(workspace: Workspace): View[] {

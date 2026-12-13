@@ -349,17 +349,17 @@ export class SemanticCamera implements ActiveCamera {
   moveNodes(positions: { id: string; x: number; y: number }[]) {
     const state = useWorkspaceStore.getState()
     const roots = positions.filter(p => !this.layoutState.byId.get(p.id)?.parent)
-    if (roots.length) state.updateNodePositions(roots)
     const nested: string[] = []
     for (const p of positions) {
       const node = this.layoutState.byId.get(p.id)
       if (!node?.parent || this.isLocked(p.id)) continue
       this.drag(p.id, p); nested.push(p.id)
     }
+    // One gesture is one undo step, whichever levels it moved (TEA-394).
     if (nested.length) {
-      state.updateZoomLayout(this.layout(nested))
+      state.updateZoomLayout(this.layout(nested), roots)
       this.changed()
-    }
+    } else if (roots.length) state.updateNodePositions(roots)
   }
   drag(id: string, position: Point) {
     const n = this.layoutState.byId.get(id)
