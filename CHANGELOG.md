@@ -39,6 +39,9 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
   you work. Text you are still typing in the Inspector counts as unsaved too,
   and saving with Ctrl/Cmd+S or the command palette now turns the save dot
   green straight away, as the Save button does (TEA-362).
+- **Zoom to fit keeps the diagram clear of the code pane.** With the DSL pane
+  open, fitting now frames the diagram in the space beside it instead of
+  partly underneath it, wherever you have moved the pane (TEA-425).
 
 ## [0.11.0] - 2026-12-05
 

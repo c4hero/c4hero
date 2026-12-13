@@ -94,6 +94,50 @@ describe('fitViewport', () => {
     expect(fitOptions).toEqual({ duration: 0 })
   })
 
+  it('keeps a fitted diagram clear of the code pane, without mirroring its width', () => {
+    const canvas = document.createElement('div')
+    canvas.className = 'react-flow'
+    document.body.append(canvas)
+    setElementRect(canvas, rect(0, 0, 1600, 1000))
+
+    const rail = document.createElement('div')
+    rail.setAttribute(CANVAS_FIT_CHROME_ATTRIBUTE, 'left')
+    // The code pane names no side: it can be dragged anywhere.
+    const pane = document.createElement('div')
+    pane.setAttribute(CANVAS_FIT_CHROME_ATTRIBUTE, '')
+    document.body.append(rail, pane)
+    setElementRect(rail, rect(14, 300, 44, 200))
+    setElementRect(pane, rect(1146, 64, 440, 866))
+
+    expect(getCanvasFitInsets(rect(0, 0, 1600, 1000))).toEqual({ top: 0, right: 468, bottom: 0, left: 72 })
+
+    const reactFlow = { setViewport: vi.fn() } as unknown as ReactFlowInstance
+    fitNodesToViewport(reactFlow, [makeNode('a', 0, 0, 400, 800)], { duration: 0, padding: 0, maxZoom: 10 })
+
+    // The rail mirrors to 72 on the right, but the pane's 468 wins there and
+    // is not mirrored to the left: the usable area is x 72..1132.
+    const [viewport] = vi.mocked(reactFlow.setViewport).mock.calls[0]
+    const zoom = viewport.zoom
+    const left = viewport.x
+    const right = viewport.x + 400 * zoom
+    expect(left).toBeGreaterThanOrEqual(72)
+    expect(right).toBeLessThanOrEqual(1132)
+    expect((left + right) / 2).toBeCloseTo((72 + 1132) / 2)
+  })
+
+  it('reserves the side a moved code pane sits nearest, and nothing when it is maximized', () => {
+    const canvas = rect(0, 0, 1600, 1000)
+    const pane = document.createElement('div')
+    pane.setAttribute(CANVAS_FIT_CHROME_ATTRIBUTE, '')
+    document.body.append(pane)
+
+    setElementRect(pane, rect(14, 64, 440, 866))
+    expect(getCanvasFitInsets(canvas)).toEqual({ top: 0, right: 0, bottom: 0, left: 468 })
+
+    vi.mocked(pane.getBoundingClientRect).mockReturnValue(rect(14, 14, 1572, 972))
+    expect(getCanvasFitInsets(canvas)).toEqual({ top: 0, right: 0, bottom: 0, left: 0 })
+  })
+
   it('fits all visible nodes, including group and scope boundaries', () => {
     const canvas = document.createElement('div')
     canvas.className = 'react-flow'

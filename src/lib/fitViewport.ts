@@ -87,11 +87,14 @@ export function fitViewportFor(
   options: FitOptions = {},
 ): { x: number; y: number; zoom: number } {
   const padding = options.padding ?? DEFAULT_PADDING
-  const insets = getCanvasFitInsets(canvas)
+  const { fixed, floating } = collectCanvasFitInsets(canvas)
   // Mirror horizontal insets so single-sided chrome (e.g. tool rail on the
   // left, no panel on the right) doesn't push the fitted diagram off-center.
-  const horizontal = Math.max(insets.left, insets.right)
-  insets.left = insets.right = horizontal
+  const horizontal = Math.max(fixed.left, fixed.right)
+  fixed.left = fixed.right = horizontal
+  // Floating panels (the code pane) are not mirrored: a wide pane on one side
+  // would otherwise reserve its width on both and squeeze the diagram.
+  const insets = maxInsets(fixed, floating)
   // Fixed bottom margin — vertical asymmetry is intentional: the top pill
   // reserves what it needs, the bottom only reserves a minimum gutter.
   insets.bottom = Math.max(insets.bottom, 16)
@@ -108,30 +111,64 @@ export function fitViewportFor(
   return { x: usableCenterX - bounds.centerX * zoom, y: usableCenterY - bounds.centerY * zoom, zoom }
 }
 
+/** Space each side of `canvas` that floating chrome covers, before mirroring. */
 export function getCanvasFitInsets(canvas: RectLike): FitInsets {
-  const insets: FitInsets = { top: 0, right: 0, bottom: 0, left: 0 }
-  if (typeof document === 'undefined') return insets
+  const { fixed, floating } = collectCanvasFitInsets(canvas)
+  return maxInsets(fixed, floating)
+}
+
+/** Chrome names its side in the attribute ("top", "left", …). A panel the user
+ *  can move, such as the code pane, leaves the value empty: it reserves the
+ *  side of the canvas it sits nearest, and nothing when it covers most of the
+ *  canvas (maximized), since there is then no free area to fit into. */
+function collectCanvasFitInsets(canvas: RectLike): { fixed: FitInsets; floating: FitInsets } {
+  const fixed: FitInsets = { top: 0, right: 0, bottom: 0, left: 0 }
+  const floating: FitInsets = { top: 0, right: 0, bottom: 0, left: 0 }
+  if (typeof document === 'undefined') return { fixed, floating }
 
   const chromeElements = document.querySelectorAll<HTMLElement>(`[${CANVAS_FIT_CHROME_ATTRIBUTE}]`)
   for (const element of chromeElements) {
-    const side = element.getAttribute(CANVAS_FIT_CHROME_ATTRIBUTE) as ChromeSide | null
-    if (!side) continue
-
+    const named = element.getAttribute(CANVAS_FIT_CHROME_ATTRIBUTE)
     const rect = element.getBoundingClientRect()
     if (rect.width <= 0 || rect.height <= 0 || !rectsOverlap(canvas, rect)) continue
 
-    if (side === 'top') {
-      insets.top = Math.max(insets.top, Math.max(0, rect.bottom - canvas.top + TOP_CHROME_CLEARANCE))
-    } else if (side === 'right') {
-      insets.right = Math.max(insets.right, Math.max(0, canvas.right - rect.left + CHROME_CLEARANCE))
-    } else if (side === 'bottom') {
-      insets.bottom = Math.max(insets.bottom, Math.max(0, canvas.bottom - rect.top + CHROME_CLEARANCE))
-    } else if (side === 'left') {
-      insets.left = Math.max(insets.left, Math.max(0, rect.right - canvas.left + CHROME_CLEARANCE))
+    const reserve = {
+      top: Math.max(0, rect.bottom - canvas.top + TOP_CHROME_CLEARANCE),
+      right: Math.max(0, canvas.right - rect.left + CHROME_CLEARANCE),
+      bottom: Math.max(0, canvas.bottom - rect.top + CHROME_CLEARANCE),
+      left: Math.max(0, rect.right - canvas.left + CHROME_CLEARANCE),
     }
+    if (named === 'top' || named === 'right' || named === 'bottom' || named === 'left') {
+      fixed[named] = Math.max(fixed[named], reserve[named])
+      continue
+    }
+    const side = nearestSide(reserve, canvas)
+    if (side) floating[side] = Math.max(floating[side], reserve[side])
   }
 
-  return insets
+  return { fixed, floating }
+}
+
+/** The side whose reserve costs the least of the canvas, or null when even
+ *  that would leave less than a third of the canvas free. */
+function nearestSide(reserve: FitInsets, canvas: RectLike): ChromeSide | null {
+  let best: ChromeSide | null = null
+  let bestFree = 0
+  for (const side of ['right', 'left', 'bottom', 'top'] as const) {
+    const span = side === 'left' || side === 'right' ? canvas.width : canvas.height
+    const free = (span - reserve[side]) / span
+    if (free > bestFree) { best = side; bestFree = free }
+  }
+  return bestFree >= 1 / 3 ? best : null
+}
+
+function maxInsets(a: FitInsets, b: FitInsets): FitInsets {
+  return {
+    top: Math.max(a.top, b.top),
+    right: Math.max(a.right, b.right),
+    bottom: Math.max(a.bottom, b.bottom),
+    left: Math.max(a.left, b.left),
+  }
 }
 
 function getReactFlowCanvasRect(): DOMRect | null {
