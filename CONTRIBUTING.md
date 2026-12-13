@@ -38,6 +38,11 @@ Optional variables are documented in `.env.example`:
   add that origin to the deployment CSP `connect-src`
 - `VITE_WHATS_NEW`, to enable the in-app "What's new" release-notes pill
   (disabled by default; self-hosted builds show nothing without it)
+- `VITE_ALLOWED_HOSTS`, extra hostnames the dev server accepts
+  (comma-separated), for tunnel or reverse-proxy domains
+- `VITE_CLOUDFLARE_ANALYTICS_TOKEN`, `VITE_SENTRY_DSN` and
+  `VITE_SENTRY_ENVIRONMENT`, for hosted-app analytics and error reporting; leave
+  them unset for local and self-hosted builds
 
 Keep local overrides out of git.
 
@@ -51,7 +56,7 @@ local development, CI, and static app builds, and `package.json` stays marked
 
 - React 19
 - TypeScript
-- Vite 7
+- Vite 8
 - Tailwind CSS v4
 - Zustand
 - React Router 7
@@ -63,23 +68,31 @@ local development, CI, and static app builds, and `package.json` stays marked
 ```text
 src/
 ├── components/
+│   ├── ai/
 │   ├── canvas/
+│   ├── code-pane/
 │   ├── command-palette/
 │   ├── dialogs/
+│   ├── docs/
+│   ├── impact/
 │   ├── layout/
 │   ├── search/
 │   ├── settings/
 │   ├── shared/
 │   ├── views/
-│   └── welcome/
+│   ├── welcome/
+│   └── whatsnew/
 ├── hooks/
 ├── lib/
-│   └── dsl/
+│   ├── ai/
+│   ├── dsl/
+│   └── observability/
 ├── store/
 └── types/
 
 e2e/                     # Playwright end-to-end coverage
-docs/                    # Historical design notes and architecture references
+docs/                    # Deployment, features and architecture references
+scripts/                 # Build and CI helpers (for example the audit allowlist)
 public/                  # Static assets
 ```
 
@@ -93,7 +106,10 @@ npm run lint
 npm run typecheck
 npm test
 npm run build
+npm run test:coverage
 npm run test:e2e
+npm run test:e2e:preview
+npm run test:conformance
 npm run audit
 npm run check
 ```
@@ -105,9 +121,21 @@ npm run check
 - `npm run typecheck` runs the TypeScript project build without emitting files
 - `npm test` runs Vitest in non-watch mode
 - `npm run build` runs the TypeScript build and Vite production build
-- `npm run test:e2e` runs Playwright tests from `e2e/`
-- `npm run audit` runs `npm audit --audit-level=moderate`
+- `npm run test:coverage` runs Vitest with v8 coverage (CI runs this instead of
+  `npm test`)
+- `npm run test:e2e` runs Playwright tests from `e2e/` against the dev server
+- `npm run test:e2e:preview` runs the preview-only specs (`*.preview.spec.ts`)
+  against `vite preview`, so run `npm run build` first
+- `npm run test:conformance` checks serializer output against the real
+  Structurizr CLI (Java required). It skips itself when the CLI isn't
+  installed; `STRUCTURIZR_CLI` points at an install
+- `npm run audit` runs `npm audit` with the justified exceptions in
+  `scripts/audit-allowlist.mjs`
 - `npm run check` runs the local release gate: lint, typecheck, unit tests, and build
+
+CI runs these, plus the security checks, on every pull request; the jobs are in
+`.github/workflows/ci.yml`. Unit tests live next to the code as
+`*.test.ts(x)` under `src/`; end-to-end specs live in `e2e/`.
 
 If you are changing canvas interactions, file import/export flows, DSL parsing,
 or onboarding behavior, please run the relevant tests and do a quick manual
@@ -136,6 +164,8 @@ browser check.
    for fixes and chores — an unchanged entry shows nobody anything. The pill
    only appears on builds that opt in with `VITE_WHATS_NEW=1` (the hosted app
    does; local and self-hosted builds are off by default).
+
+Commits and PR titles follow Conventional Commits.
 
 Good commit examples:
 

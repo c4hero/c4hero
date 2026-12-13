@@ -9,15 +9,15 @@
 
 *I built c4hero because I wanted to design C4 diagrams in a real editor — drag, drop, connect — and still get Structurizr's portable plain-text format on disk.*
 
-**Website: [c4hero.com](https://c4hero.com) · Open the app: [app.c4hero.com](https://app.c4hero.com) · [What's new in 0.5.0](CHANGELOG.md)**
+**Website: [c4hero.com](https://c4hero.com) · Open the app: [app.c4hero.com](https://app.c4hero.com) · [What's new](CHANGELOG.md)**
 
-![c4hero canvas showing the Big Bank sample's container view — top pill with workspace + view picker, left tool rail, the rendered C4 diagram, and the right-side element inspector for "Personal Banking Customer"](docs/screenshots/canvas-hero.png)
+![c4hero canvas showing the Big Bank example's Containers view, with the top pill (workspace and view picker), the left tool rail, the highlighter bar, and the live DSL code pane beside the diagram](docs/screenshots/canvas-hero.png)
 
 ---
 
 ## How it works
 
-1. **Open a folder or a `.dsl` file.** Existing Structurizr DSL loads as-is, no conversion. Or start from a built-in sample (Big Bank, microservices, monolith, event-driven).
+1. **Open a folder or a `.dsl` file.** Existing Structurizr DSL loads as-is, no conversion. Or start from a built-in example (Big Bank, microservices, monolith, event-driven), which opens unsaved; link straight to one with `/?example=microservices`.
 2. **Model on the canvas.** Add people, systems, containers, and components, wire relationships, drill between levels, let auto-layout do the tidying.
 3. **Save.** What lands on disk is plain Structurizr DSL, ready to commit and review like any other file:
 
@@ -105,7 +105,7 @@ React 19 + TypeScript (strict), Vite, Zustand + immer, React Flow (`@xyflow/reac
 
 ### Package distribution
 
-c4hero is distributed as a source-available static app, not as an npm package. `package.json` is marked `private` to prevent accidental `npm publish` while still using npm for local development, CI, and builds.
+c4hero is distributed as an open-source (Apache-2.0) static app, not as an npm package. `package.json` is marked `private` to prevent accidental `npm publish` while still using npm for local development, CI, and builds.
 
 ## Deployment
 
