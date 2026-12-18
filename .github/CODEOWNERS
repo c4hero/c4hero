@@ -1,1 +1,8 @@
 * @kevnord
+
+# No code owner for npm manifests, so Dependabot patch/minor PRs approved by
+# .github/workflows/dependabot-auto-merge.yml can auto-merge. They still need
+# one approval and every required check. A PR that touches any other file
+# still needs a code-owner review.
+/package.json
+/package-lock.json
