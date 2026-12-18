@@ -1,0 +1,71 @@
+name: Dependabot auto-merge
+
+# Turns on GitHub auto-merge (squash) for Dependabot npm PRs that only bump
+# patch or minor versions, security updates included. Auto-merge still waits
+# for every required check and review in the main ruleset, so nothing merges
+# until CI, the audit, secret-scan and CodeQL are green.
+#
+# Major bumps, GitHub Actions bumps and updates where the package's
+# maintainers changed are left alone for a human to review.
+
+on:
+  pull_request:
+    types: [opened, reopened, synchronize]
+
+permissions:
+  contents: read
+
+jobs:
+  auto-merge:
+    # Dependabot is the PR author and the actor on its own pushes. Checking
+    # both stops this from running when someone else pushes to its branch.
+    if: >-
+      github.event.pull_request.user.login == 'dependabot[bot]' &&
+      github.actor == 'dependabot[bot]' &&
+      github.repository == 'c4hero/c4hero'
+    runs-on: ubuntu-latest
+    permissions:
+      contents: write
+      pull-requests: write
+    steps:
+      - name: Fetch Dependabot metadata
+        id: meta
+        uses: dependabot/fetch-metadata@v3
+        with:
+          github-token: ${{ secrets.GITHUB_TOKEN }}
+
+      - name: Decide
+        id: decide
+        env:
+          ECOSYSTEM: ${{ steps.meta.outputs.package-ecosystem }}
+          UPDATE_TYPE: ${{ steps.meta.outputs.update-type }}
+          MAINTAINER_CHANGES: ${{ steps.meta.outputs.maintainer-changes }}
+        run: |
+          echo "ecosystem=$ECOSYSTEM update-type=$UPDATE_TYPE maintainer-changes=$MAINTAINER_CHANGES"
+          eligible=false
+          if [ "$ECOSYSTEM" = "npm_and_yarn" ] \
+            && [ "$MAINTAINER_CHANGES" != "true" ] \
+            && { [ "$UPDATE_TYPE" = "version-update:semver-patch" ] \
+                 || [ "$UPDATE_TYPE" = "version-update:semver-minor" ]; }; then
+            eligible=true
+          fi
+          echo "eligible=$eligible" >> "$GITHUB_OUTPUT"
+          echo "Eligible for auto-merge: $eligible"
+
+      # Needs "Allow GitHub Actions to create and approve pull requests" in
+      # the repo's Actions settings. Without it this step fails softly and
+      # the PR waits for a human approval, then merges on its own.
+      - name: Approve
+        if: steps.decide.outputs.eligible == 'true'
+        continue-on-error: true
+        env:
+          GH_TOKEN: ${{ secrets.GITHUB_TOKEN }}
+          PR_URL: ${{ github.event.pull_request.html_url }}
+        run: gh pr review --approve --body "Patch/minor Dependabot update; approved for auto-merge once required checks pass." "$PR_URL"
+
+      - name: Enable auto-merge
+        if: steps.decide.outputs.eligible == 'true'
+        env:
+          GH_TOKEN: ${{ secrets.GITHUB_TOKEN }}
+          PR_URL: ${{ github.event.pull_request.html_url }}
+        run: gh pr merge --auto --squash "$PR_URL"
